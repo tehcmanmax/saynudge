@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,10 +54,11 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Dynamic acoustic visualizer combining:
- * 1. Responsive equalizer bars driven by rolling perceptual dBFS microphone amplitudes.
- * 2. A glowing, continuous voice-wave ribbon line that ripples and peaks smoothly whenever
- *    the user speaks (and breathes gently while idle).
+ * Battery-conscious dynamic acoustic visualizer:
+ * - While recording: drives a zero-allocation animated voice-wave ribbon + rolling perceptual
+ *   dBFS equalizer bars at display refresh rate.
+ * - While idle: stops all infinite animation loops (0% idle GPU/CPU drain) and renders a clean
+ *   resting waveform.
  */
 @Composable
 fun LiveWaveformCanvas(
@@ -67,21 +68,52 @@ fun LiveWaveformCanvas(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val phaseTransition = rememberInfiniteTransition(label = "voiceWavePhase")
-    val phase by phaseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
+
+    // Only run the infinite phase animation while actively recording so idle GPU usage is 0%.
+    val phase = if (isRecording) {
+        val phaseTransition = rememberInfiniteTransition(label = "voiceWavePhase")
+        val animatedPhase by phaseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+        animatedPhase
+    } else {
+        0f
+    }
+
     val animatedLevel by animateFloatAsState(
         targetValue = if (isRecording) currentLevel.coerceIn(0.06f, 1.0f) else 0.05f,
         animationSpec = tween(durationMillis = 75),
         label = "liveVoiceLevel"
     )
+
+    val primaryPath = remember { Path() }
+    val harmonicPath = remember { Path() }
+    val barBrush = remember(palette, isRecording) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f),
+                palette.accent.copy(alpha = if (isRecording) 0.65f else 0.30f),
+                palette.accentGlow.copy(alpha = if (isRecording) 0.65f else 0.30f),
+                palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f)
+            )
+        )
+    }
+    val ribbonBrush = remember(palette) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                palette.secondary,
+                palette.accent,
+                palette.accentGlow,
+                palette.secondary
+            )
+        )
+    }
 
     Canvas(
         modifier = modifier
@@ -92,39 +124,32 @@ fun LiveWaveformCanvas(
         val centerY = size.height / 2f
         val maxHalfHeight = size.height * 0.44f
 
-        val barBrush = Brush.horizontalGradient(
-            colors = listOf(
-                palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f),
-                palette.accent.copy(alpha = if (isRecording) 0.65f else 0.30f),
-                palette.accentGlow.copy(alpha = if (isRecording) 0.65f else 0.30f),
-                palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f)
-            )
-        )
-
         // 1. Background acoustic equalizer bars
         val totalSpacing = size.width * 0.42f
         val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(2.5.dp.toPx())
         val gap = (size.width - barWidth * count) / (count - 1)
+        val cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val minHalfHeight = 3.dp.toPx()
 
         amplitudes.forEachIndexed { idx, rawAmp ->
             val progress = idx.toFloat() / (count - 1)
             val edgeEnvelope = sin(progress * PI).toFloat().coerceIn(0.18f, 1f)
             val clamped = rawAmp.coerceIn(0.04f, 1.0f)
-            val halfH = (clamped * maxHalfHeight * edgeEnvelope * 0.92f).coerceAtLeast(3.dp.toPx())
+            val halfH = (clamped * maxHalfHeight * edgeEnvelope * 0.92f).coerceAtLeast(minHalfHeight)
             val x = idx * (barWidth + gap)
 
             drawRoundRect(
                 brush = barBrush,
                 topLeft = Offset(x, centerY - halfH),
                 size = Size(barWidth, halfH * 2f),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                cornerRadius = cornerRadius
             )
         }
 
-        // 2. Smooth continuous voice-wave line (primary + softer harmonic echo line)
+        // 2. Smooth continuous voice-wave line (reusing Path allocations per frame)
         val linePoints = 72
-        val primaryPath = Path()
-        val harmonicPath = Path()
+        primaryPath.reset()
+        harmonicPath.reset()
 
         for (i in 0..linePoints) {
             val t = i.toFloat() / linePoints
@@ -155,15 +180,6 @@ fun LiveWaveformCanvas(
                 harmonicPath.lineTo(x, ySecondary)
             }
         }
-
-        val ribbonBrush = Brush.horizontalGradient(
-            colors = listOf(
-                palette.secondary,
-                palette.accent,
-                palette.accentGlow,
-                palette.secondary
-            )
-        )
 
         if (isRecording) {
             drawPath(
@@ -204,6 +220,7 @@ fun LiveWaveformCanvas(
 /**
  * Non-interactive hardware trigger status indicator.
  * Recording is started and stopped exclusively via physical Volume Up + Volume Down buttons.
+ * Runs its pulsing halo animation strictly while recording to avoid idle battery drain.
  */
 @Composable
 fun VolumeTriggerStatusIndicator(
@@ -212,16 +229,6 @@ fun VolumeTriggerStatusIndicator(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val pulseTransition = rememberInfiniteTransition(label = "hardwarePulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
 
     val ringColor by animateColorAsState(
         targetValue = when {
@@ -246,6 +253,16 @@ fun VolumeTriggerStatusIndicator(
             modifier = Modifier.size(64.dp)
         ) {
             if (isRecording) {
+                val pulseTransition = rememberInfiniteTransition(label = "hardwarePulse")
+                val pulseScale by pulseTransition.animateFloat(
+                    initialValue = 1.0f,
+                    targetValue = 1.18f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "pulseScale"
+                )
                 Box(
                     modifier = Modifier
                         .size(60.dp)

@@ -1,10 +1,12 @@
 package dev.tehcmanmax.saynudge
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
 import dev.tehcmanmax.saynudge.ai.VoskModelManager
 import dev.tehcmanmax.saynudge.audio.AudioPlayerController
+import dev.tehcmanmax.saynudge.audio.VoiceRecorderController
 import dev.tehcmanmax.saynudge.calendar.CalendarSyncManager
 import dev.tehcmanmax.saynudge.data.db.SaynudgeDatabase
 import dev.tehcmanmax.saynudge.data.prefs.SettingsRepository
@@ -24,34 +26,74 @@ class SaynudgeContainer(app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val offlineModeGate = OfflineModeGate(initialOffline = false)
 
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(OfflineGuardInterceptor(offlineModeGate))
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
+    val httpClient: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(offlineModeGate))
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 
-    val database: SaynudgeDatabase = SaynudgeDatabase.build(app)
-    val settingsRepository = SettingsRepository(app, offlineModeGate)
-    val reminderScheduler = ReminderScheduler(app)
-    val calendarSyncManager = CalendarSyncManager(app)
-    val voskModelManager = VoskModelManager(app, httpClient)
-    val onDeviceOfflineEngine = OnDeviceOfflineEngine(app, voskModelManager)
+    val database: SaynudgeDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SaynudgeDatabase.build(app)
+    }
 
-    val transcriptionRouter = TranscriptionRouter(
-        httpClient = httpClient,
-        offlineModeGate = offlineModeGate,
-        offlineEngine = onDeviceOfflineEngine
-    )
+    val settingsRepository: SettingsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SettingsRepository(app, offlineModeGate)
+    }
 
-    val reminderRepository = ReminderRepository(
-        dao = database.reminderDao(),
-        settingsRepository = settingsRepository,
-        scheduler = reminderScheduler,
-        calendarSyncManager = calendarSyncManager
-    )
+    val reminderScheduler: ReminderScheduler by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ReminderScheduler(app)
+    }
 
-    val audioPlayer = AudioPlayerController()
+    val calendarSyncManager: CalendarSyncManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CalendarSyncManager(app)
+    }
+
+    private val voskModelManagerLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        VoskModelManager(app, httpClient, appScope)
+    }
+    val voskModelManager: VoskModelManager by voskModelManagerLazy
+
+    val onDeviceOfflineEngine: OnDeviceOfflineEngine by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OnDeviceOfflineEngine(app, voskModelManager)
+    }
+
+    val transcriptionRouter: TranscriptionRouter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TranscriptionRouter(
+            httpClient = httpClient,
+            offlineModeGate = offlineModeGate,
+            offlineEngine = onDeviceOfflineEngine
+        )
+    }
+
+    val reminderRepository: ReminderRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ReminderRepository(
+            dao = database.reminderDao(),
+            settingsRepository = settingsRepository,
+            scheduler = reminderScheduler,
+            calendarSyncManager = calendarSyncManager
+        )
+    }
+
+    val audioPlayer: AudioPlayerController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AudioPlayerController()
+    }
+
+    /**
+     * Single process-wide microphone recorder so two Activities can never hold overlapping
+     * [android.media.AudioRecord] handles.
+     */
+    val voiceRecorder: VoiceRecorderController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        VoiceRecorderController(app, appScope)
+    }
+
+    fun releaseIdleNativeMemory() {
+        if (voskModelManagerLazy.isInitialized()) {
+            voskModelManager.releaseCachedModel()
+        }
+    }
 }
 
 class SaynudgeApplication : Application() {
@@ -61,14 +103,23 @@ class SaynudgeApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = SaynudgeContainer(this)
-        NotificationHelper.ensureChannels(this)
-        container.reminderScheduler.ensurePeriodicLifecycleWorker()
 
+        // Defer all disk/WorkManager/DB warm-up off the main thread so cold launch and
+        // Accessibility Service wakeups stay instant and lightweight.
         container.appScope.launch(Dispatchers.IO) {
+            NotificationHelper.ensureChannels(this@SaynudgeApplication)
+            container.reminderScheduler.ensurePeriodicLifecycleWorker()
             val settings = container.settingsRepository.currentSettings()
             container.offlineModeGate.setOffline(settings.offlineMode)
             container.reminderScheduler.scheduleNextDailyReset(resetTime = settings.resetTime)
             container.reminderRepository.runLifecycleSweep()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            container.releaseIdleNativeMemory()
         }
     }
 }

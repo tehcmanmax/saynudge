@@ -13,6 +13,7 @@ import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class CaptureBannerState(
     val reminder: ReminderEntity,
@@ -32,14 +34,17 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     private val app = application as SaynudgeApplication
     private val container = app.container
-    private val repository = container.reminderRepository
-    private val settingsRepo = container.settingsRepository
-    private val router = container.transcriptionRouter
-    private val calendarManager = container.calendarSyncManager
-    private val voskManager = container.voskModelManager
-    private val audioPlayer = container.audioPlayer
+    private val repository by lazy { container.reminderRepository }
+    private val settingsRepo by lazy { container.settingsRepository }
+    private val router by lazy { container.transcriptionRouter }
+    private val calendarManager by lazy { container.calendarSyncManager }
+    private val voskManager by lazy { container.voskModelManager }
+    private val audioPlayer by lazy { container.audioPlayer }
 
-    val recorder = VoiceRecorderController(application, viewModelScope)
+    /** Process-wide single microphone recorder shared safely across capture hosts. */
+    val recorder: VoiceRecorderController = container.voiceRecorder
+
+    private val stopInFlight = AtomicBoolean(false)
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -59,9 +64,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         initialValue = emptyList()
     )
 
-    val playingReminderId: StateFlow<Long?> = audioPlayer.playingReminderId
-    val offlineDownloadState: StateFlow<OfflineModelDownloadState> = voskManager.downloadState
-    val installedOfflineModelIds: StateFlow<Set<String>> = voskManager.installedModelIds
+    val playingReminderId: StateFlow<Long?> get() = audioPlayer.playingReminderId
+    val offlineDownloadState: StateFlow<OfflineModelDownloadState> get() = voskManager.downloadState
+    val installedOfflineModelIds: StateFlow<Set<String>> get() = voskManager.installedModelIds
 
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
@@ -86,7 +91,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleRecordingFromHardwareTrigger() {
-        if (_isProcessing.value) return
+        if (_isProcessing.value || stopInFlight.get()) return
         if (recorder.isRecording.value) {
             stopAndProcessRecording()
         } else {
@@ -95,6 +100,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startRecording(): Boolean {
+        if (_isProcessing.value || stopInFlight.get()) return false
         audioPlayer.stop()
         _lastCaptured.value = null
         val started = recorder.startRecording()
@@ -105,37 +111,60 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun stopAndProcessRecording() {
-        viewModelScope.launch {
-            val clip = recorder.stopRecording()
-            if (clip == null) {
-                _statusMessage.value = "Hold the button slightly longer while speaking."
-                return@launch
-            }
-            _isProcessing.value = true
+        if (!stopInFlight.compareAndSet(false, true)) return
+        // Immediately stop hardware AudioRecord synchronously (0 ms delay) before transcribing.
+        recorder.stopHardwareCaptureImmediately()
+        // Run on appScope so even if the lock-screen activity closes immediately after
+        // releasing the microphone, transcription and Room saving still complete cleanly.
+        container.appScope.launch {
             try {
-                val now = ZonedDateTime.now()
-                val currentSettings = settingsRepo.currentSettings()
-                val result = router.processAudio(
-                    audioFile = clip.file,
-                    settings = currentSettings,
-                    now = now
-                )
-                val saved = repository.createFromTranscription(
-                    audioFile = clip.file,
-                    durationMs = clip.durationMs,
-                    transcription = result,
-                    createdAt = now
-                )
-                _lastCaptured.value = CaptureBannerState(
-                    reminder = saved,
-                    warningMessage = result.warningMessage
-                )
-            } catch (error: Exception) {
-                _statusMessage.value = "Could not process recording: ${error.message ?: "unknown error"}"
+                val clip = recorder.stopRecording()
+                if (clip == null) {
+                    _statusMessage.value = "Speak briefly before pressing Vol+ & Vol− again."
+                    return@launch
+                }
+                _isProcessing.value = true
+                try {
+                    val now = ZonedDateTime.now()
+                    val currentSettings = settingsRepo.currentSettings()
+                    val result = router.processAudio(
+                        audioFile = clip.file,
+                        settings = currentSettings,
+                        now = now
+                    )
+                    val saved = repository.createFromTranscription(
+                        audioFile = clip.file,
+                        durationMs = clip.durationMs,
+                        transcription = result,
+                        createdAt = now
+                    )
+                    _lastCaptured.value = CaptureBannerState(
+                        reminder = saved,
+                        warningMessage = result.warningMessage
+                    )
+                } catch (error: Exception) {
+                    _statusMessage.value = "Could not process recording: ${error.message ?: "unknown error"}"
+                } finally {
+                    _isProcessing.value = false
+                }
             } finally {
-                _isProcessing.value = false
+                stopInFlight.set(false)
             }
         }
+    }
+
+    /**
+     * Ensures the microphone never stays active when the user backgrounds the app or turns
+     * the screen off mid-recording: stops hardware capture immediately and saves valid speech.
+     */
+    fun stopRecordingIfActiveOnBackground() {
+        if (recorder.isRecording.value) {
+            stopAndProcessRecording()
+        }
+    }
+
+    fun releaseMicrophoneImmediate() {
+        recorder.releaseImmediate()
     }
 
     fun clearLastCaptured() {
@@ -283,7 +312,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val current = settingsRepo.currentSettings()
             if (current.offlineMode) {
-                _statusMessage.value = "Temporarily turn OFF Offline Mode to download the ${option.displayName} model, then switch it back ON."
+                _statusMessage.value = "Temporarily switch Connection to Online to download the ${option.displayName} model, then switch back to Offline."
                 return@launch
             }
             val result = voskManager.downloadModel(option)
@@ -345,6 +374,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         audioPlayer.stop()
+        if (!HardwareTriggerBus.isCaptureForeground()) {
+            recorder.releaseImmediate()
+        }
         super.onCleared()
     }
 }

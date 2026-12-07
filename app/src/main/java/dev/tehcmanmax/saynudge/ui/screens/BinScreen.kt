@@ -134,6 +134,7 @@ fun BinScreen(
                         colors = CardDefaults.cardColors(containerColor = palette.surface),
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .border(1.dp, palette.border, RoundedCornerShape(18.dp))
                     ) {

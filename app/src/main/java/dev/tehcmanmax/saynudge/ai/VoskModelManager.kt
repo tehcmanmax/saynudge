@@ -2,10 +2,14 @@ package dev.tehcmanmax.saynudge.ai
 
 import android.content.Context
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
@@ -27,16 +31,18 @@ data class OfflineModelDownloadState(
 
 /**
  * Manages self-contained offline Vosk speech recognition models stored locally in app-private
- * storage (`filesDir/vosk_models/<id>`). Once downloaded, transcription runs 100% locally on CPU
- * with zero network calls and zero Google Play Services dependency.
+ * storage (`filesDir/vosk_models/<id>`). Automatically unloads native model memory after
+ * idle periods so Saynudge stays ultra-lightweight in RAM when not transcribing.
  */
 class VoskModelManager(
     private val context: Context,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val scope: CoroutineScope
 ) {
     companion object {
         private const val WAV_HEADER_BYTES = 44
         private const val SAMPLE_RATE_HZ = 16_000f
+        private const val IDLE_UNLOAD_MS = 20_000L
     }
 
     @Serializable
@@ -57,8 +63,13 @@ class VoskModelManager(
     @Volatile
     private var cachedModel: Model? = null
 
+    @Volatile
+    private var unloadJob: Job? = null
+
     init {
-        refreshInstalledModels()
+        scope.launch(Dispatchers.IO) {
+            refreshInstalledModels()
+        }
     }
 
     fun refreshInstalledModels(): Set<String> {
@@ -73,13 +84,22 @@ class VoskModelManager(
     fun isModelInstalled(modelId: String): Boolean {
         val dir = modelDirectory(modelId)
         if (!dir.isDirectory) return false
-        // Valid Vosk models contain am/ or conf/ or graph/ subdirectories
         return File(dir, "conf").isDirectory ||
             File(dir, "am").isDirectory ||
             File(dir, "model.conf").isFile
     }
 
     fun modelDirectory(modelId: String): File = File(modelsRoot, modelId)
+
+    fun releaseCachedModel() {
+        unloadJob?.cancel()
+        unloadJob = null
+        synchronized(this) {
+            runCatching { cachedModel?.close() }
+            cachedModel = null
+            cachedModelId = null
+        }
+    }
 
     suspend fun downloadModel(option: OfflineModelOption): Result<Unit> = withContext(Dispatchers.IO) {
         if (_downloadState.value.downloadingModelId != null) {
@@ -128,7 +148,6 @@ class VoskModelManager(
                 progressPercent = 90
             )
 
-            // Clean old install if any and extract zip cleanly (stripping single top-level folder)
             if (targetDir.exists()) targetDir.deleteRecursively()
             targetDir.mkdirs()
             extractModelZip(tempZip, targetDir)
@@ -175,29 +194,42 @@ class VoskModelManager(
 
         if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_BYTES) return@withContext null
 
+        unloadJob?.cancel()
         val model = getOrLoadModel(modelIdToUse) ?: return@withContext null
-        Recognizer(model, SAMPLE_RATE_HZ).use { recognizer ->
-            FileInputStream(wavFile).use { fis ->
-                var skipped = 0L
-                while (skipped < WAV_HEADER_BYTES) {
-                    val s = fis.skip(WAV_HEADER_BYTES - skipped)
-                    if (s <= 0) break
-                    skipped += s
+        try {
+            Recognizer(model, SAMPLE_RATE_HZ).use { recognizer ->
+                FileInputStream(wavFile).use { fis ->
+                    var skipped = 0L
+                    while (skipped < WAV_HEADER_BYTES) {
+                        val s = fis.skip(WAV_HEADER_BYTES - skipped)
+                        if (s <= 0) break
+                        skipped += s
+                    }
+                    val buffer = ByteArray(4096)
+                    while (true) {
+                        val read = fis.read(buffer)
+                        if (read <= 0) break
+                        recognizer.acceptWaveForm(buffer, read)
+                    }
                 }
-                val buffer = ByteArray(4096)
-                while (true) {
-                    val read = fis.read(buffer)
-                    if (read <= 0) break
-                    recognizer.acceptWaveForm(buffer, read)
-                }
+                val finalJson = recognizer.finalResult.orEmpty()
+                val text = runCatching {
+                    ExtractionJsonHelper.json
+                        .decodeFromString(VoskFinalResult.serializer(), finalJson)
+                        .text
+                }.getOrDefault("")
+                text.trim().ifBlank { null }
             }
-            val finalJson = recognizer.finalResult.orEmpty()
-            val text = runCatching {
-                ExtractionJsonHelper.json
-                    .decodeFromString(VoskFinalResult.serializer(), finalJson)
-                    .text
-            }.getOrDefault("")
-            text.trim().ifBlank { null }
+        } finally {
+            scheduleIdleUnload()
+        }
+    }
+
+    private fun scheduleIdleUnload() {
+        unloadJob?.cancel()
+        unloadJob = scope.launch(Dispatchers.IO) {
+            delay(IDLE_UNLOAD_MS)
+            releaseCachedModel()
         }
     }
 
@@ -223,7 +255,6 @@ class VoskModelManager(
             var entry = zis.nextEntry
             while (entry != null) {
                 val rawName = entry.name.trimStart('/')
-                // Strip the archive's root directory (e.g. "vosk-model-small-en-us-0.15/...")
                 val slashIdx = rawName.indexOf('/')
                 val relativePath = if (slashIdx >= 0) rawName.substring(slashIdx + 1) else rawName
                 if (relativePath.isNotBlank()) {

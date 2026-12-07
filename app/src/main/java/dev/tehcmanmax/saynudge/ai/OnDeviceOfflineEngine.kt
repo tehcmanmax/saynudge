@@ -5,6 +5,8 @@ import android.content.Intent
 import android.media.AudioFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -27,13 +29,15 @@ import kotlin.coroutines.resume
  * 100% local, zero-network speech recognition & date parsing engine.
  *
  * Strategy:
- * 1. Primary (Rock-Solid, Self-Contained): If an offline Vosk model is installed in Settings,
- *    transcribes the saved 16 kHz mono WAV file directly on CPU in <1 second with zero Play Services.
- * 2. Secondary (Android 13+ Built-in On-Device Recognizer): Streams the WAV PCM bytes at
- *    real-time pacing (32 KB/s = 1,600 bytes per 50 ms) with trailing silence padding into
- *    [SpeechRecognizer.createOnDeviceSpeechRecognizer] (requires `<queries>` in manifest).
+ * 1. Primary (Self-Contained, Zero Mic Re-Acquisition): If an offline Vosk model is installed
+ *    in Settings, transcribes the saved 16 kHz mono WAV file directly on CPU with zero Play
+ *    Services and zero microphone access.
+ * 2. Secondary (Android 13+ On-Device Audio-Source Recognizer ONLY): Streams the already-recorded
+ *    WAV PCM bytes into [SpeechRecognizer.createOnDeviceSpeechRecognizer] via `EXTRA_AUDIO_SOURCE`
+ *    (never invoking live-mic cloud recognizers) and strictly calls stopListening/cancel/destroy
+ *    on completion or timeout.
  * 3. Safe fallback: Always preserves the voice audio cleanly with an actionable hint to download
- *    a compact ~40 MB Vosk model in Settings if no offline engine recognized speech.
+ *    a compact ~40 MB Vosk model in Settings.
  */
 class OnDeviceOfflineEngine(
     private val context: Context,
@@ -43,10 +47,12 @@ class OnDeviceOfflineEngine(
     companion object {
         private const val WAV_HEADER_BYTES = 44
         private const val SAMPLE_RATE_HZ = 16_000
+        private const val BYTES_PER_SECOND = SAMPLE_RATE_HZ * 2
         private const val BYTES_PER_50MS_CHUNK = 1_600 // 16kHz * 2 bytes/sample * 0.05s
         private const val PACING_SLEEP_MS = 45L
-        private const val TRAILING_SILENCE_CHUNKS = 12 // 600ms silence flush for end-of-utterance
-        private const val OFFLINE_TIMEOUT_MS = 22_000L
+        private const val TRAILING_SILENCE_CHUNKS = 10 // 500ms silence flush for end-of-utterance
+        private const val MIN_TIMEOUT_MS = 4_500L
+        private const val MAX_TIMEOUT_MS = 12_000L
     }
 
     @Volatile
@@ -57,7 +63,7 @@ class OnDeviceOfflineEngine(
         now: ZonedDateTime,
         resetTime: LocalTime
     ): TranscriptionResult {
-        // 1. Try local self-contained Vosk offline model first
+        // 1. Local self-contained Vosk offline model (never touches mic or system speech service)
         val voskTranscript = runCatching {
             voskModelManager.transcribeWav(audioFile, preferredVoskModelId)
         }.getOrNull()
@@ -75,7 +81,7 @@ class OnDeviceOfflineEngine(
             )
         }
 
-        // 2. Fallback to Android 13+ built-in on-device recognizer with real-time PCM pacing
+        // 2. Android 13+ strictly on-device audio-source recognizer fallback
         val androidResult = if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             audioFile.exists() &&
@@ -127,9 +133,8 @@ class OnDeviceOfflineEngine(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return AndroidSttOutcome(null, "API < 33")
         }
-        val onDeviceAvailable = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        val systemAvailable = SpeechRecognizer.isRecognitionAvailable(context)
-        if (!onDeviceAvailable && !systemAvailable) {
+        // Strictly use on-device recognizer only; never create a default cloud/live-mic recognizer
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             return AndroidSttOutcome(null, "on-device speech service not installed")
         }
 
@@ -138,7 +143,10 @@ class OnDeviceOfflineEngine(
         val readEnd = pipe[0]
         val writeEnd = pipe[1]
 
-        // Stream raw PCM bytes at real-time pace (~32 KB/s) so Android's recognizer never overflows
+        val pcmBytes = (wavFile.length() - WAV_HEADER_BYTES).coerceAtLeast(0L)
+        val clipDurationMs = (pcmBytes * 1_000L) / BYTES_PER_SECOND
+        val timeoutMs = (clipDurationMs + 3_500L).coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+
         val writerThread = Thread {
             runCatching {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
@@ -157,7 +165,6 @@ class OnDeviceOfflineEngine(
                             out.flush()
                             Thread.sleep(PACING_SLEEP_MS)
                         }
-                        // Append 600ms of silence so recognizer detects end-of-speech cleanly
                         val silence = ByteArray(BYTES_PER_50MS_CHUNK)
                         repeat(TRAILING_SILENCE_CHUNKS) {
                             if (Thread.currentThread().isInterrupted) return@repeat
@@ -175,32 +182,42 @@ class OnDeviceOfflineEngine(
         }
 
         return try {
-            withTimeoutOrNull(OFFLINE_TIMEOUT_MS) {
+            withTimeoutOrNull(timeoutMs) {
                 withContext(Dispatchers.Main) {
                     suspendCancellableCoroutine<AndroidSttOutcome> { continuation ->
                         val recognizer = runCatching {
-                            if (onDeviceAvailable) {
-                                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                            } else {
-                                SpeechRecognizer.createSpeechRecognizer(context)
-                            }
+                            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
                         }.getOrNull()
 
                         if (recognizer == null) {
                             runCatching { readEnd.close() }
                             if (continuation.isActive) {
-                                continuation.resume(AndroidSttOutcome(null, "recognizer unavailable"))
+                                continuation.resume(AndroidSttOutcome(null, "on-device recognizer unavailable"))
                             }
                             return@suspendCancellableCoroutine
                         }
 
                         var finished = false
                         var latestPartial: String? = null
+                        val mainHandler = Handler(Looper.getMainLooper())
+                        fun releaseRecognizer() {
+                            val teardown = {
+                                runCatching { recognizer.stopListening() }
+                                runCatching { recognizer.cancel() }
+                                runCatching { recognizer.destroy() }
+                                runCatching { readEnd.close() }
+                            }
+                            if (Looper.myLooper() == Looper.getMainLooper()) {
+                                teardown()
+                            } else {
+                                mainHandler.post { teardown() }
+                            }
+                        }
+
                         fun finishWith(outcome: AndroidSttOutcome) {
                             if (finished) return
                             finished = true
-                            runCatching { recognizer.destroy() }
-                            runCatching { readEnd.close() }
+                            releaseRecognizer()
                             if (continuation.isActive) continuation.resume(outcome)
                         }
 
@@ -257,9 +274,8 @@ class OnDeviceOfflineEngine(
                         }
 
                         continuation.invokeOnCancellation {
-                            runCatching { recognizer.cancel() }
-                            runCatching { recognizer.destroy() }
-                            runCatching { readEnd.close() }
+                            finished = true
+                            releaseRecognizer()
                         }
 
                         runCatching { recognizer.startListening(intent) }
@@ -268,8 +284,9 @@ class OnDeviceOfflineEngine(
                 }
             } ?: AndroidSttOutcome(null, "offline speech recognition timed out")
         } finally {
-            runCatching { readEnd.close() }
             runCatching { writerThread.interrupt() }
+            runCatching { writeEnd.close() }
+            runCatching { readEnd.close() }
         }
     }
 

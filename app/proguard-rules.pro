@@ -21,3 +21,12 @@
 -keepclassmembers class * extends com.sun.jna.** { *; }
 -dontwarn com.sun.jna.**
 
+# Keep WorkManager worker constructor referenced by reflection
+-keep class dev.tehcmanmax.saynudge.reminders.DailyLifecycleWorker { *; }
+
+# Keep OkHttp optional platform warnings quiet under R8 full mode
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

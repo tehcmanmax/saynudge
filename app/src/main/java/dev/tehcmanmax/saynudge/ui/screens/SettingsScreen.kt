@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -131,26 +131,28 @@ fun SettingsScreen(
         }
     }
 
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .background(palette.background),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Privacy & Settings",
-            style = MaterialTheme.typography.headlineMedium,
-            color = palette.textPrimary
-        )
+        item(key = "header") {
+            Text(
+                text = "Privacy & Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.textPrimary
+            )
+        }
 
         // 1. Appearance & Multi-Theme Picker (Default: Amethyst Purple)
-        SectionCard(
-            title = "Appearance & Theme",
-            icon = Icons.Rounded.Palette,
-            accent = palette.accent
-        ) {
+        item(key = "theme") {
+            SectionCard(
+                title = "Appearance & Theme",
+                icon = Icons.Rounded.Palette,
+                accent = palette.accent
+            ) {
             Text(
                 text = "Choose your preferred color palette. Amethyst Purple is the default.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -215,14 +217,16 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // 2. Customizable Daily Reset Time
-        SectionCard(
-            title = "Daily Reset Time",
-            icon = Icons.Rounded.Schedule,
-            accent = palette.secondary
-        ) {
+        item(key = "reset_time") {
+            SectionCard(
+                title = "Daily Reset Time",
+                icon = Icons.Rounded.Schedule,
+                accent = palette.secondary
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -270,14 +274,16 @@ fun SettingsScreen(
                     label = { Text("Custom…") }
                 )
             }
+            }
         }
 
         // 3. Connection Mode (Online default / Offline — shared animated theme styling)
-        SectionCard(
-            title = "Connection",
-            icon = Icons.Rounded.WifiOff,
-            accent = palette.accent
-        ) {
+        item(key = "connection") {
+            SectionCard(
+                title = "Connection",
+                icon = Icons.Rounded.WifiOff,
+                accent = palette.accent
+            ) {
             val isOnline = !settings.offlineMode
             Row(
                 modifier = Modifier
@@ -322,14 +328,16 @@ fun SettingsScreen(
                     color = palette.textSecondary
                 )
             }
+            }
         }
 
         // 4. Free & Generous AI Speech Recognition Provider
-        SectionCard(
-            title = "Speech Recognition & Date AI",
-            icon = Icons.Rounded.PrivacyTip,
-            accent = palette.accent
-        ) {
+        item(key = "ai_provider") {
+            SectionCard(
+                title = "Speech Recognition & Date AI",
+                icon = Icons.Rounded.PrivacyTip,
+                accent = palette.accent
+            ) {
             AiProviderType.entries.forEach { provider ->
                 val selected = settings.aiProvider == provider
                 Row(
@@ -529,14 +537,16 @@ fun SettingsScreen(
                     color = if (status.startsWith("Connected")) palette.success else palette.danger
                 )
             }
+            }
         }
 
         // 5. Self-Contained Offline Speech Models (Vosk)
-        SectionCard(
-            title = "Offline Speech Models (Vosk)",
-            icon = Icons.Rounded.RecordVoiceOver,
-            accent = palette.success
-        ) {
+        item(key = "vosk_models") {
+            SectionCard(
+                title = "Offline Speech Models (Vosk)",
+                icon = Icons.Rounded.RecordVoiceOver,
+                accent = palette.success
+            ) {
             Text(
                 text = "Download a compact language model once for fast, 100% offline transcription with zero Google services or internet.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -623,14 +633,16 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // 6. Hardware Volume Up + Volume Down Capture Trigger (Only Recording Trigger)
-        SectionCard(
-            title = "Volume Up + Down Trigger",
-            icon = Icons.Rounded.Lock,
-            accent = palette.secondary
-        ) {
+        item(key = "volume_trigger") {
+            SectionCard(
+                title = "Volume Up + Down Trigger",
+                icon = Icons.Rounded.Lock,
+                accent = palette.secondary
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -669,14 +681,16 @@ fun SettingsScreen(
                     color = palette.onAccent
                 )
             }
+            }
         }
 
         // 7. Optional Calendar & DAVx5 Sync
-        SectionCard(
-            title = "Calendar & DAVx5 Synchronization",
-            icon = Icons.Rounded.CalendarMonth,
-            accent = palette.success
-        ) {
+        item(key = "calendar_sync") {
+            SectionCard(
+                title = "Calendar & DAVx5 Synchronization",
+                icon = Icons.Rounded.CalendarMonth,
+                accent = palette.success
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -787,14 +801,16 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // 8. Daily Reset & Privacy Audit
-        SectionCard(
-            title = "Reset & Privacy Guarantee",
-            icon = Icons.Rounded.Security,
-            accent = palette.secondary
-        ) {
+        item(key = "privacy_audit") {
+            SectionCard(
+                title = "Reset & Privacy Guarantee",
+                icon = Icons.Rounded.Security,
+                accent = palette.secondary
+            ) {
             PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Bin.")
             PrivacyBullet("Items in Bin are permanently deleted (text + audio files) after 30 days.")
             PrivacyBullet("Zero analytics, zero telemetry, zero ads, no camera / location / contacts permissions.")
@@ -826,9 +842,12 @@ fun SettingsScreen(
             ) {
                 Text("Visit Saynudge Landing Page")
             }
+            }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        item(key = "bottom_spacer") {
+            Spacer(modifier = Modifier.height(16.dp))
+        }
     }
 
     if (showResetTimePicker) {

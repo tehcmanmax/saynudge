@@ -9,16 +9,23 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.ui.screens.CaptureScreen
 
 fun ComponentActivity.applySaynudgeSystemBars(isLight: Boolean) {
@@ -28,6 +35,14 @@ fun ComponentActivity.applySaynudgeSystemBars(isLight: Boolean) {
         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
     }
     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+}
+
+fun ComponentActivity.setKeepScreenOn(enabled: Boolean) {
+    if (enabled) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
 }
 
 fun Context.hasRecordAudioPermission(): Boolean =
@@ -52,6 +67,29 @@ fun Context.buzzHardwareConfirmation() {
     }
 }
 
+/**
+ * Collects [HardwareTriggerBus.toggleEvents] strictly while the hosting Activity is RESUMED
+ * and matches [hostToken], ensuring a backgrounded Activity can never receive a chord event
+ * or accidentally start microphone capture.
+ */
+@Composable
+fun CollectForegroundHardwareTrigger(
+    hostToken: String,
+    onTriggered: () -> Unit
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnTriggered by rememberUpdatedState(onTriggered)
+    LaunchedEffect(lifecycleOwner, hostToken) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            HardwareTriggerBus.toggleEvents.collect { event ->
+                if (event.targetHostToken == hostToken) {
+                    currentOnTriggered()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun SaynudgeCaptureHost(
     viewModel: SaynudgeViewModel,
@@ -65,13 +103,13 @@ fun SaynudgeCaptureHost(
     onCloseLockScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isRecording by viewModel.recorder.isRecording.collectAsState()
-    val amplitudes by viewModel.recorder.amplitudes.collectAsState()
-    val currentLevel by viewModel.recorder.currentLevel.collectAsState()
-    val elapsedMs by viewModel.recorder.elapsedMs.collectAsState()
-    val isProcessing by viewModel.isProcessing.collectAsState()
-    val lastCaptured by viewModel.lastCaptured.collectAsState()
-    val playingId by viewModel.playingReminderId.collectAsState()
+    val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
+    val amplitudes by viewModel.recorder.amplitudes.collectAsStateWithLifecycle()
+    val currentLevel by viewModel.recorder.currentLevel.collectAsStateWithLifecycle()
+    val elapsedMs by viewModel.recorder.elapsedMs.collectAsStateWithLifecycle()
+    val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+    val lastCaptured by viewModel.lastCaptured.collectAsStateWithLifecycle()
+    val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
 
     CaptureScreen(
         settings = settings,

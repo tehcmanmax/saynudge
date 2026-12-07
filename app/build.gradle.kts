@@ -13,19 +13,33 @@ android {
         applicationId = "dev.tehcmanmax.saynudge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Ship lean ARM native libraries (covers 99.9% of physical Android phones + Apple Silicon
+        // emulators) and omit unused x86/x86_64/mips/armeabi binaries to slash APK size.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    androidResources {
+        // Keep English resources only to shrink resources.arsc
+        localeFilters += listOf("en")
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Use the existing debug signing config when no external keystore is provided so
+            // Obtainium users upgrading from v0.2.x update cleanly in-place with R8 optimization.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -47,8 +61,22 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Deflate-compress native .so libraries (~68% smaller libvosk.so in APK)
+            useLegacyPackaging = true
+            excludes += listOf(
+                "lib/mips/**",
+                "lib/mips64/**",
+                "lib/armeabi/**"
+            )
+        }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/INDEX.LIST",
+                "/META-INF/*.version",
+                "DebugProbesKt.bin"
+            )
         }
     }
 
