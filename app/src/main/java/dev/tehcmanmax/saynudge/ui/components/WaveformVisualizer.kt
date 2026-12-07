@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +106,12 @@ fun HoldToRecordButton(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val currentIsRecording by rememberUpdatedState(isRecording)
+    val currentIsProcessing by rememberUpdatedState(isProcessing)
+    val currentHandsFree by rememberUpdatedState(handsFreeActive)
+    val currentOnPressStart by rememberUpdatedState(onPressStart)
+    val currentOnPressRelease by rememberUpdatedState(onPressRelease)
+    val currentOnTapStopHandsFree by rememberUpdatedState(onTapStopHandsFree)
     val pulseTransition = rememberInfiniteTransition(label = "recordPulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1.0f,
@@ -167,20 +174,23 @@ fun HoldToRecordButton(
                         color = if (isRecording) SaynudgeColors.Amber else SaynudgeColors.Border,
                         shape = CircleShape
                     )
-                    .pointerInput(isProcessing, handsFreeActive, isRecording) {
-                        if (isProcessing) return@pointerInput
+                    .pointerInput(Unit) {
                         detectTapGestures(
                             onPress = {
-                                if (handsFreeActive && isRecording) {
+                                if (currentIsProcessing) return@detectTapGestures
+                                if (currentHandsFree && currentIsRecording) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onTapStopHandsFree()
+                                    currentOnTapStopHandsFree()
                                     return@detectTapGestures
                                 }
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onPressStart()
-                                tryAwaitRelease()
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onPressRelease()
+                                currentOnPressStart()
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    currentOnPressRelease()
+                                }
                             }
                         )
                     }
