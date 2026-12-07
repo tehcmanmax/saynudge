@@ -1,6 +1,12 @@
 package dev.tehcmanmax.saynudge.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +48,7 @@ import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.CaptureBannerState
+import dev.tehcmanmax.saynudge.ui.components.FinishRecordingCrossButton
 import dev.tehcmanmax.saynudge.ui.components.LiveWaveformCanvas
 import dev.tehcmanmax.saynudge.ui.components.VolumeTriggerStatusIndicator
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
@@ -66,6 +73,7 @@ fun CaptureScreen(
     isVolumeShortcutEnabled: Boolean,
     onRequestMicPermission: () -> Unit,
     onOpenVolumeShortcutSettings: () -> Unit,
+    onFinishRecording: () -> Unit,
     onPlayReminder: (ReminderEntity) -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
     onUndoToBin: (Long) -> Unit,
@@ -178,8 +186,19 @@ fun CaptureScreen(
             }
         }
 
-        // Captured confirmation card (appears right after stopping via Vol+ & Vol-)
-        AnimatedVisibility(visible = lastCaptured != null) {
+        // Centered cross (×) button shown only while recording to finish & save immediately
+        AnimatedVisibility(
+            visible = isRecording,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                scaleIn(initialScale = 0.82f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+        ) {
+            FinishRecordingCrossButton(onFinishRecording = onFinishRecording)
+        }
+
+        // Captured confirmation card (appears right after stopping via × or Vol+ & Vol-)
+        AnimatedVisibility(visible = lastCaptured != null && !isRecording) {
             lastCaptured?.let { banner ->
                 CapturedConfirmationCard(
                     banner = banner,

@@ -12,6 +12,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -30,14 +43,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
@@ -59,6 +74,8 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: SaynudgeViewModel by viewModels()
     private val chordDetector = VolumeChordDetector()
+    private val hostToken: String by lazy { "main_${System.identityHashCode(this)}" }
+
     private var hasMicPermissionState by mutableStateOf(false)
     private var hasCalendarPermissionState by mutableStateOf(false)
     private var isVolumeShortcutEnabledState by mutableStateOf(false)
@@ -97,22 +114,27 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val settings by viewModel.settings.collectAsState()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
             var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
-            val activeReminders by viewModel.activeReminders.collectAsState()
-            val binnedReminders by viewModel.binnedReminders.collectAsState()
-            val isTestingApi by viewModel.isTestingApi.collectAsState()
-            val apiTestStatus by viewModel.apiTestStatus.collectAsState()
-            val offlineDownloadState by viewModel.offlineDownloadState.collectAsState()
-            val installedOfflineModels by viewModel.installedOfflineModelIds.collectAsState()
-            val playingId by viewModel.playingReminderId.collectAsState()
-            val calendars by viewModel.deviceCalendars.collectAsState()
-            val statusMsg by viewModel.statusMessage.collectAsState()
+            val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
+            val binnedReminders by viewModel.binnedReminders.collectAsStateWithLifecycle()
+            val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
+            val isTestingApi by viewModel.isTestingApi.collectAsStateWithLifecycle()
+            val apiTestStatus by viewModel.apiTestStatus.collectAsStateWithLifecycle()
+            val offlineDownloadState by viewModel.offlineDownloadState.collectAsStateWithLifecycle()
+            val installedOfflineModels by viewModel.installedOfflineModelIds.collectAsStateWithLifecycle()
+            val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
+            val calendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
+            val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
+            val tabStateHolder = rememberSaveableStateHolder()
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
             LaunchedEffect(settings.themePreset) {
                 applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
+            }
+            LaunchedEffect(isRecording) {
+                setKeepScreenOn(isRecording)
             }
             LaunchedEffect(statusMsg) {
                 statusMsg?.let {
@@ -120,15 +142,13 @@ class MainActivity : ComponentActivity() {
                     viewModel.consumeStatusMessage()
                 }
             }
-            LaunchedEffect(Unit) {
-                HardwareTriggerBus.toggleEvents.collect {
-                    selectedTab = MainTab.CAPTURE
-                    if (hasMicPermissionState) {
-                        buzzHardwareConfirmation()
-                        viewModel.toggleRecordingFromHardwareTrigger()
-                    } else {
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
+            CollectForegroundHardwareTrigger(hostToken = hostToken) {
+                selectedTab = MainTab.CAPTURE
+                if (hasMicPermissionState) {
+                    buzzHardwareConfirmation()
+                    viewModel.toggleRecordingFromHardwareTrigger()
+                } else {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
 
@@ -140,13 +160,22 @@ class MainActivity : ComponentActivity() {
                     bottomBar = {
                         NavigationBar(containerColor = palette.surface) {
                             MainTab.entries.forEach { tab ->
+                                val isSelected = selectedTab == tab
                                 val badgeCount = when (tab) {
                                     MainTab.REMINDERS -> activeReminders.size
                                     MainTab.BIN -> binnedReminders.size
                                     else -> 0
                                 }
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.1f else 1.0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "tabScale_${tab.name}"
+                                )
                                 NavigationBarItem(
-                                    selected = selectedTab == tab,
+                                    selected = isSelected,
                                     onClick = { selectedTab = tab },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = palette.accent,
@@ -162,12 +191,13 @@ class MainActivity : ComponentActivity() {
                                             MainTab.BIN -> Icons.Rounded.AutoDelete
                                             MainTab.SETTINGS -> Icons.Rounded.Settings
                                         }
+                                        val iconModifier = Modifier.scale(iconScale)
                                         if (badgeCount > 0) {
                                             BadgedBox(badge = { Badge { Text(badgeCount.toString()) } }) {
-                                                Icon(iconVector, contentDescription = tab.label)
+                                                Icon(iconVector, contentDescription = tab.label, modifier = iconModifier)
                                             }
                                         } else {
-                                            Icon(iconVector, contentDescription = tab.label)
+                                            Icon(iconVector, contentDescription = tab.label, modifier = iconModifier)
                                         }
                                     },
                                     label = { Text(tab.label) }
@@ -176,92 +206,115 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 ) { innerPadding ->
-                    when (selectedTab) {
-                        MainTab.CAPTURE -> SaynudgeCaptureHost(
-                            viewModel = viewModel,
-                            settings = settings,
-                            isLockScreenMode = false,
-                            hasMicPermission = hasMicPermissionState,
-                            isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
-                            onRequestMicPermission = {
-                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            },
-                            onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
-                            onEditReminder = { editingReminder = it },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        )
-
-                        MainTab.REMINDERS -> RemindersScreen(
-                            reminders = activeReminders,
-                            resetTime = settings.resetTime,
-                            playingReminderId = playingId,
-                            onPlayToggle = viewModel::togglePlayback,
-                            onEdit = { editingReminder = it },
-                            onShareIcs = { reminder ->
-                                shareIcs(viewModel.buildIcsForReminder(reminder), reminder.title)
-                            },
-                            onMoveToBin = viewModel::moveToBin,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        )
-
-                        MainTab.BIN -> BinScreen(
-                            binnedReminders = binnedReminders,
-                            resetTime = settings.resetTime,
-                            playingReminderId = playingId,
-                            onPlayToggle = viewModel::togglePlayback,
-                            onRestore = viewModel::restoreFromBin,
-                            onDeleteForever = viewModel::deleteForever,
-                            onEmptyBin = viewModel::emptyBin,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        )
-
-                        MainTab.SETTINGS -> SettingsScreen(
-                            settings = settings,
-                            calendars = calendars,
-                            hasCalendarPermissions = hasCalendarPermissionState,
-                            blockedOfflineRequests = viewModel.blockedOfflineRequestsCount(),
-                            isTestingApi = isTestingApi,
-                            apiTestStatus = apiTestStatus,
-                            offlineDownloadState = offlineDownloadState,
-                            installedOfflineModelIds = installedOfflineModels,
-                            isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
-                            onToggleOfflineMode = viewModel::setOfflineMode,
-                            onSelectThemePreset = viewModel::setThemePreset,
-                            onSetDailyResetTime = viewModel::setDailyResetTime,
-                            onSelectAiProvider = viewModel::setAiProvider,
-                            onSaveGroqKey = viewModel::setGroqApiKey,
-                            onSaveGeminiConfig = viewModel::setGeminiConfig,
-                            onSaveCustomEndpoint = viewModel::setCustomEndpoint,
-                            onTestActiveProvider = viewModel::testActiveAiProvider,
-                            onDownloadOfflineModel = viewModel::downloadOfflineModel,
-                            onSelectOfflineModel = viewModel::selectOfflineModel,
-                            onDeleteOfflineModel = viewModel::deleteOfflineModel,
-                            onOpenAccessibilitySettings = { openAccessibilitySettingsSafely() },
-                            onToggleCalendarSync = viewModel::setCalendarSyncEnabled,
-                            onRequestCalendarPermissions = {
-                                calendarPermissionsLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.READ_CALENDAR,
-                                        Manifest.permission.WRITE_CALENDAR
-                                    )
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            val movingRight = targetState.ordinal > initialState.ordinal
+                            val enterOffset: (Int) -> Int = { width -> if (movingRight) width / 8 else -width / 8 }
+                            val exitOffset: (Int) -> Int = { width -> if (movingRight) -width / 10 else width / 10 }
+                            val enter = slideInHorizontally(
+                                animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+                                initialOffsetX = enterOffset
+                            ) + fadeIn(
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                            ) + scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                            )
+                            val exit = slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                targetOffsetX = exitOffset
+                            ) + fadeOut(
+                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                            )
+                            (enter togetherWith exit).using(SizeTransform(clip = false))
+                        },
+                        label = "mainTabTransition",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) { tab ->
+                        tabStateHolder.SaveableStateProvider(key = tab.name) {
+                            when (tab) {
+                                MainTab.CAPTURE -> SaynudgeCaptureHost(
+                                    viewModel = viewModel,
+                                    settings = settings,
+                                    isLockScreenMode = false,
+                                    hasMicPermission = hasMicPermissionState,
+                                    isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
+                                    onRequestMicPermission = {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    },
+                                    onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
+                                    onEditReminder = { editingReminder = it },
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                            },
-                            onRefreshCalendars = viewModel::refreshCalendars,
-                            onSelectCalendar = viewModel::selectCalendar,
-                            onRunLifecycleSweepNow = viewModel::runLifecycleSweepNow,
-                            onOpenUrl = { url ->
-                                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        )
+
+                                MainTab.REMINDERS -> RemindersScreen(
+                                    reminders = activeReminders,
+                                    resetTime = settings.resetTime,
+                                    playingReminderId = playingId,
+                                    onPlayToggle = viewModel::togglePlayback,
+                                    onEdit = { editingReminder = it },
+                                    onShareIcs = { reminder ->
+                                        shareIcs(viewModel.buildIcsForReminder(reminder), reminder.title)
+                                    },
+                                    onMoveToBin = viewModel::moveToBin,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                MainTab.BIN -> BinScreen(
+                                    binnedReminders = binnedReminders,
+                                    resetTime = settings.resetTime,
+                                    playingReminderId = playingId,
+                                    onPlayToggle = viewModel::togglePlayback,
+                                    onRestore = viewModel::restoreFromBin,
+                                    onDeleteForever = viewModel::deleteForever,
+                                    onEmptyBin = viewModel::emptyBin,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                MainTab.SETTINGS -> SettingsScreen(
+                                    settings = settings,
+                                    calendars = calendars,
+                                    hasCalendarPermissions = hasCalendarPermissionState,
+                                    blockedOfflineRequests = viewModel.blockedOfflineRequestsCount(),
+                                    isTestingApi = isTestingApi,
+                                    apiTestStatus = apiTestStatus,
+                                    offlineDownloadState = offlineDownloadState,
+                                    installedOfflineModelIds = installedOfflineModels,
+                                    isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
+                                    onToggleOfflineMode = viewModel::setOfflineMode,
+                                    onSelectThemePreset = viewModel::setThemePreset,
+                                    onSetDailyResetTime = viewModel::setDailyResetTime,
+                                    onSelectAiProvider = viewModel::setAiProvider,
+                                    onSaveGroqKey = viewModel::setGroqApiKey,
+                                    onSaveGeminiConfig = viewModel::setGeminiConfig,
+                                    onSaveCustomEndpoint = viewModel::setCustomEndpoint,
+                                    onTestActiveProvider = viewModel::testActiveAiProvider,
+                                    onDownloadOfflineModel = viewModel::downloadOfflineModel,
+                                    onSelectOfflineModel = viewModel::selectOfflineModel,
+                                    onDeleteOfflineModel = viewModel::deleteOfflineModel,
+                                    onOpenAccessibilitySettings = { openAccessibilitySettingsSafely() },
+                                    onToggleCalendarSync = viewModel::setCalendarSyncEnabled,
+                                    onRequestCalendarPermissions = {
+                                        calendarPermissionsLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.READ_CALENDAR,
+                                                Manifest.permission.WRITE_CALENDAR
+                                            )
+                                        )
+                                    },
+                                    onRefreshCalendars = viewModel::refreshCalendars,
+                                    onSelectCalendar = viewModel::selectCalendar,
+                                    onRunLifecycleSweepNow = viewModel::runLifecycleSweepNow,
+                                    onOpenUrl = { url ->
+                                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -280,14 +333,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        HardwareTriggerBus.setCaptureForeground(true)
+        HardwareTriggerBus.onHostResumed(hostToken)
         refreshPermissionStates()
     }
 
     override fun onPause() {
-        HardwareTriggerBus.setCaptureForeground(false)
+        HardwareTriggerBus.onHostPaused(hostToken)
         chordDetector.reset()
         super.onPause()
+    }
+
+    override fun onStop() {
+        // Never leave the microphone recording in the background when leaving the app or locking screen.
+        viewModel.stopRecordingIfActiveOnBackground()
+        setKeepScreenOn(false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        HardwareTriggerBus.onHostPaused(hostToken)
+        if (!isChangingConfigurations && !HardwareTriggerBus.isCaptureForeground()) {
+            viewModel.releaseMicrophoneImmediate()
+        }
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

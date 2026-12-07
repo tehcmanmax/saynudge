@@ -1,6 +1,7 @@
 package dev.tehcmanmax.saynudge.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -16,40 +17,52 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
+import kotlinx.coroutines.delay
 
 /**
  * Single-screen, distraction-free voice capture activity launched directly over
  * the Android lock screen when pressing Volume Up + Volume Down together.
- * Pressing Volume Up + Volume Down again stops recording and transcribes immediately.
+ * Pressing Volume Up + Volume Down again stops recording immediately (releasing the mic),
+ * transcribes, schedules, clears keep-screen-on, and dismisses cleanly so the activity
+ * never lingers in the background draining battery.
  */
 class LockScreenCaptureActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_QUICK_CAPTURE = "dev.tehcmanmax.saynudge.action.QUICK_CAPTURE"
         const val EXTRA_FROM_HARDWARE_SHORTCUT = "extra_from_hardware_shortcut"
+        private const val AUTO_CLOSE_AFTER_SAVE_MS = 3_800L
     }
 
     private val viewModel: SaynudgeViewModel by viewModels()
     private val chordDetector = VolumeChordDetector()
+    private val hostToken: String by lazy { "lockscreen_${System.identityHashCode(this)}" }
+
     private var hasMicPermissionState by mutableStateOf(false)
     private var isVolumeShortcutEnabledState by mutableStateOf(false)
-    private var autoStartedThisLaunch = false
+    private var fromHardwareShortcutState by mutableStateOf(false)
+    private var hardwareLaunchNonce by mutableIntStateOf(0)
+    private var awaitingPermissionResult = false
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> hasMicPermissionState = granted }
+    ) { granted ->
+        awaitingPermissionResult = false
+        hasMicPermissionState = granted
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         configureLockScreenWindow()
@@ -58,16 +71,24 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
-        val fromHardwareShortcut = intent?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
+        handleIncomingIntent(intent)
 
         setContent {
-            val settings by viewModel.settings.collectAsState()
-            val statusMsg by viewModel.statusMessage.collectAsState()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
+            val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
+            val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+            val lastCaptured by viewModel.lastCaptured.collectAsStateWithLifecycle()
+            val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
             LaunchedEffect(settings.themePreset) {
                 applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
+            }
+            // Keep screen awake ONLY while actively recording or transcribing; clear immediately after.
+            LaunchedEffect(isRecording, isProcessing) {
+                setKeepScreenOn(isRecording || isProcessing)
             }
             LaunchedEffect(statusMsg) {
                 statusMsg?.let {
@@ -75,21 +96,43 @@ class LockScreenCaptureActivity : ComponentActivity() {
                     viewModel.consumeStatusMessage()
                 }
             }
-            LaunchedEffect(Unit) {
-                HardwareTriggerBus.toggleEvents.collect {
-                    if (hasMicPermissionState) {
-                        buzzHardwareConfirmation()
-                        viewModel.toggleRecordingFromHardwareTrigger()
-                    } else {
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
+            CollectForegroundHardwareTrigger(hostToken = hostToken) {
+                if (hasMicPermissionState) {
+                    buzzHardwareConfirmation()
+                    viewModel.toggleRecordingFromHardwareTrigger()
+                } else {
+                    awaitingPermissionResult = true
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
-            LaunchedEffect(hasMicPermissionState) {
-                if (fromHardwareShortcut && !autoStartedThisLaunch && hasMicPermissionState && !viewModel.recorder.isRecording.value) {
-                    autoStartedThisLaunch = true
+            var lastAutoStartedNonce by remember { mutableIntStateOf(0) }
+            LaunchedEffect(hardwareLaunchNonce, hasMicPermissionState) {
+                if (
+                    fromHardwareShortcutState &&
+                    hardwareLaunchNonce > lastAutoStartedNonce &&
+                    hasMicPermissionState &&
+                    !viewModel.recorder.isRecording.value
+                ) {
+                    lastAutoStartedNonce = hardwareLaunchNonce
                     buzzHardwareConfirmation()
                     viewModel.startRecording()
+                }
+            }
+            // Once lock-screen recording & transcription finish, dismiss cleanly after a short
+            // confirmation glance (unless the user is playing back audio or editing).
+            LaunchedEffect(lastCaptured?.reminder?.id, isRecording, isProcessing, editingReminder, playingId) {
+                if (
+                    fromHardwareShortcutState &&
+                    lastCaptured != null &&
+                    !isRecording &&
+                    !isProcessing &&
+                    editingReminder == null &&
+                    playingId == null
+                ) {
+                    delay(AUTO_CLOSE_AFTER_SAVE_MS)
+                    if (!viewModel.recorder.isRecording.value && !viewModel.isProcessing.value) {
+                        dismissLockScreenCleanly()
+                    }
                 }
             }
 
@@ -105,11 +148,12 @@ class LockScreenCaptureActivity : ComponentActivity() {
                         hasMicPermission = hasMicPermissionState,
                         isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
                         onRequestMicPermission = {
+                            awaitingPermissionResult = true
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
                         onEditReminder = { editingReminder = it },
-                        onCloseLockScreen = { finish() },
+                        onCloseLockScreen = { dismissLockScreenCleanly() },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
@@ -129,17 +173,43 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
-        HardwareTriggerBus.setCaptureForeground(true)
+        HardwareTriggerBus.onHostResumed(hostToken)
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
     }
 
     override fun onPause() {
-        HardwareTriggerBus.setCaptureForeground(false)
+        HardwareTriggerBus.onHostPaused(hostToken)
         chordDetector.reset()
         super.onPause()
+    }
+
+    override fun onStop() {
+        // Release the microphone synchronously if user turns off screen or navigates away mid-capture.
+        viewModel.stopRecordingIfActiveOnBackground()
+        setKeepScreenOn(false)
+        super.onStop()
+        // Never leave the lock-screen overlay sitting idle in the background/Recents;
+        // any in-flight transcription continues safely on appScope.
+        if (!isChangingConfigurations && !awaitingPermissionResult) {
+            dismissLockScreenCleanly()
+        }
+    }
+
+    override fun onDestroy() {
+        HardwareTriggerBus.onHostPaused(hostToken)
+        if (!isChangingConfigurations && viewModel.recorder.isRecording.value) {
+            viewModel.releaseMicrophoneImmediate()
+        }
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -149,6 +219,21 @@ class LockScreenCaptureActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        val fromShortcut = incoming?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
+        fromHardwareShortcutState = fromShortcut
+        if (fromShortcut) {
+            hardwareLaunchNonce++
+        }
+    }
+
+    private fun dismissLockScreenCleanly() {
+        setKeepScreenOn(false)
+        if (!isFinishing && !isDestroyed) {
+            finishAndRemoveTask()
+        }
     }
 
     private fun configureLockScreenWindow() {
@@ -162,6 +247,5 @@ class LockScreenCaptureActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }

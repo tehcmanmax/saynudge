@@ -22,11 +22,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Unit Tests & Build Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Run Unit Tests & Build Release APK
+        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: saynudge-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: saynudge-release-apk
+          path: app/build/outputs/apk/release/*.apk

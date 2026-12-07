@@ -8,8 +8,8 @@ import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 /**
@@ -65,34 +65,55 @@ class VolumeChordDetector(
 }
 
 /**
- * Process-wide bus bridging [VolumeShortcutAccessibilityService] and foreground capture activities
- * so pressing Volume Up + Volume Down starts/stops recording cleanly with zero double-triggers.
+ * Targeted hardware trigger event delivered exclusively to the single currently resumed
+ * capture host so a backgrounded activity can never accidentally start recording.
+ */
+data class HardwareToggleEvent(
+    val targetHostToken: String,
+    val timestampMs: Long
+)
+
+/**
+ * Process-wide bus bridging [VolumeShortcutAccessibilityService] and the single active
+ * foreground capture activity with strict foreground-host targeting and global debounce.
  */
 object HardwareTriggerBus {
     private const val GLOBAL_DEBOUNCE_MS = 750L
 
     private val lastDispatchedAt = AtomicLong(0L)
-    private val captureForeground = AtomicBoolean(false)
+    private val activeHostToken = AtomicReference<String?>(null)
 
-    private val _toggleEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-    val toggleEvents: SharedFlow<Unit> = _toggleEvents.asSharedFlow()
+    private val _toggleEvents = MutableSharedFlow<HardwareToggleEvent>(extraBufferCapacity = 2)
+    val toggleEvents: SharedFlow<HardwareToggleEvent> = _toggleEvents.asSharedFlow()
 
-    fun setCaptureForeground(visible: Boolean) {
-        captureForeground.set(visible)
+    fun onHostResumed(hostToken: String) {
+        activeHostToken.set(hostToken)
     }
 
-    fun isCaptureForeground(): Boolean = captureForeground.get()
+    fun onHostPaused(hostToken: String) {
+        activeHostToken.compareAndSet(hostToken, null)
+    }
+
+    fun currentForegroundHost(): String? = activeHostToken.get()
+
+    fun isCaptureForeground(): Boolean = activeHostToken.get() != null
 
     fun tryEmitToggle(nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        val target = activeHostToken.get() ?: return false
         val prev = lastDispatchedAt.get()
         if (nowMs - prev < GLOBAL_DEBOUNCE_MS) return false
         if (!lastDispatchedAt.compareAndSet(prev, nowMs)) return false
-        _toggleEvents.tryEmit(Unit)
+        _toggleEvents.tryEmit(HardwareToggleEvent(targetHostToken = target, timestampMs = nowMs))
         return true
     }
 
     fun markLaunchedExternally(nowMs: Long = SystemClock.elapsedRealtime()) {
         lastDispatchedAt.set(nowMs)
+    }
+
+    internal fun resetForTest() {
+        lastDispatchedAt.set(0L)
+        activeHostToken.set(null)
     }
 
     fun isVolumeAccessibilityServiceEnabled(context: Context): Boolean {

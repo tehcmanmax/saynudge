@@ -118,7 +118,7 @@ fun RemindersScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Switch to Capture or tap your lock-screen shortcut to speak a reminder.",
+                    text = "Press Vol+ & Vol− together anywhere to speak a reminder.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
@@ -139,7 +139,8 @@ fun RemindersScreen(
                             onPlayToggle = { onPlayToggle(reminder) },
                             onEdit = { onEdit(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
-                            onMoveToBin = { onMoveToBin(reminder.id) }
+                            onMoveToBin = { onMoveToBin(reminder.id) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
@@ -156,7 +157,8 @@ fun RemindersScreen(
                             onPlayToggle = { onPlayToggle(reminder) },
                             onEdit = { onEdit(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
-                            onMoveToBin = { onMoveToBin(reminder.id) }
+                            onMoveToBin = { onMoveToBin(reminder.id) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
@@ -184,13 +186,14 @@ private fun ActiveReminderCard(
     onPlayToggle: () -> Unit,
     onEdit: () -> Unit,
     onShareIcs: () -> Unit,
-    onMoveToBin: () -> Unit
+    onMoveToBin: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
     Card(
         colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .border(1.dp, palette.border, RoundedCornerShape(18.dp))
     ) {

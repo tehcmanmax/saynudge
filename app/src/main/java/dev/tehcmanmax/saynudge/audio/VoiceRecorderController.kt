@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,9 +31,9 @@ data class RecordedAudioClip(
 )
 
 /**
- * Records 16 kHz mono 16-bit PCM WAV files directly to app-private storage while emitting
- * responsive perceptual dBFS loudness samples (~30fps) so the live voice waveform ripples
- * visibly whenever the user speaks—even at conversational or quiet volume.
+ * Process-wide 16 kHz mono 16-bit PCM WAV recorder with deterministic, immediate hardware
+ * microphone release. Stopping immediately calls [AudioRecord.stop] to unblock any pending
+ * [AudioRecord.read] call and clears Android's microphone indicator without delay.
  */
 class VoiceRecorderController(
     private val context: Context,
@@ -47,10 +48,13 @@ class VoiceRecorderController(
         private const val MIN_VALID_DURATION_MS = 250L
     }
 
+    private val idleAmplitudes = List(WAVEFORM_SAMPLES) { 0.04f }
+    private val recorderLock = Any()
+
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
 
-    private val _amplitudes = MutableStateFlow(List(WAVEFORM_SAMPLES) { 0.04f })
+    private val _amplitudes = MutableStateFlow(idleAmplitudes)
     val amplitudes: StateFlow<List<Float>> = _amplitudes.asStateFlow()
 
     private val _currentLevel = MutableStateFlow(0.04f)
@@ -59,34 +63,47 @@ class VoiceRecorderController(
     private val _elapsedMs = MutableStateFlow(0L)
     val elapsedMs: StateFlow<Long> = _elapsedMs.asStateFlow()
 
+    @Volatile
+    private var activeAudioRecord: AudioRecord? = null
+
+    @Volatile
     private var recordJob: Job? = null
+
+    @Volatile
     private var activeFile: File? = null
+
+    @Volatile
     private var startedAtMs: Long = 0L
 
     @SuppressLint("MissingPermission")
     fun startRecording(): Boolean {
-        if (_isRecording.value) return true
+        val outputFile: File
+        val audioRecord: AudioRecord
 
-        val dir = File(context.filesDir, "voice_reminders").apply { mkdirs() }
-        val outputFile = File(
-            dir,
-            "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.wav"
-        )
+        synchronized(recorderLock) {
+            if (_isRecording.value || activeAudioRecord != null) return true
 
-        val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(2048)
+            val dir = File(context.filesDir, "voice_reminders").apply { mkdirs() }
+            outputFile = File(
+                dir,
+                "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.wav"
+            )
 
-        val audioRecord = createAudioRecord(minBuf * 2) ?: return false
+            val minBuf = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(2048)
 
-        activeFile = outputFile
-        startedAtMs = System.currentTimeMillis()
-        _elapsedMs.value = 0L
-        _currentLevel.value = 0.04f
-        _amplitudes.value = List(WAVEFORM_SAMPLES) { 0.04f }
-        _isRecording.value = true
+            audioRecord = createAudioRecord(minBuf * 2) ?: return false
+            activeAudioRecord = audioRecord
+            activeFile = outputFile
+            startedAtMs = System.currentTimeMillis()
+            _elapsedMs.value = 0L
+            _currentLevel.value = 0.04f
+            _amplitudes.value = idleAmplitudes
+            _isRecording.value = true
+        }
 
         recordJob = scope.launch(Dispatchers.IO) {
             val pcmBuffer = ShortArray(READ_CHUNK_SHORTS)
@@ -126,7 +143,6 @@ class VoiceRecorderController(
                             // Map -54 dBFS (quiet room) .. -12 dBFS (clear speech) -> 0.04..1.0
                             val target = ((db + 54.0) / 42.0).toFloat().coerceIn(0.04f, 1.0f)
 
-                            // Fast attack for crisp syllable spikes, gentle decay for fluid visuals
                             smoothed = if (target > smoothed) {
                                 smoothed + (target - smoothed) * 0.65f
                             } else {
@@ -138,18 +154,20 @@ class VoiceRecorderController(
                             _currentLevel.value = smoothed
                             _amplitudes.value = rolling.toList()
                             _elapsedMs.value = System.currentTimeMillis() - startedAtMs
+                        } else if (readShorts < 0) {
+                            break
                         }
                     }
                     fos.flush()
                 }
-                patchWavHeader(outputFile, totalDataBytes)
-            } finally {
-                runCatching {
-                    if (audioRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                        audioRecord.stop()
-                    }
+                if (totalDataBytes > 0L) {
+                    patchWavHeader(outputFile, totalDataBytes)
                 }
-                runCatching { audioRecord.release() }
+            } finally {
+                withContext(NonCancellable) {
+                    releaseAudioRecord(audioRecord)
+                    _isRecording.value = false
+                }
             }
         }
         return true
@@ -157,7 +175,6 @@ class VoiceRecorderController(
 
     @SuppressLint("MissingPermission")
     private fun createAudioRecord(bufferBytes: Int): AudioRecord? {
-        // Prefer standard MIC for full dynamic microphone gain; fall back to VOICE_RECOGNITION
         val sources = intArrayOf(
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.VOICE_RECOGNITION
@@ -186,18 +203,40 @@ class VoiceRecorderController(
         return null
     }
 
-    suspend fun stopRecording(): RecordedAudioClip? {
-        if (!_isRecording.value) return null
-        _isRecording.value = false
-        recordJob?.join()
-        recordJob = null
+    /**
+     * Synchronously stops hardware capture immediately on the calling thread so Android drops
+     * the microphone and privacy indicator with zero coroutine dispatch latency.
+     */
+    fun stopHardwareCaptureImmediately() {
+        synchronized(recorderLock) {
+            _isRecording.value = false
+            stopActiveHardwareLocked()
+        }
+    }
 
-        val duration = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
-        val file = activeFile
-        activeFile = null
-        _currentLevel.value = 0.04f
-        _amplitudes.value = List(WAVEFORM_SAMPLES) { 0.04f }
-        _elapsedMs.value = 0L
+    suspend fun stopRecording(): RecordedAudioClip? {
+        val jobToJoin: Job?
+        val file: File?
+        val duration: Long
+
+        synchronized(recorderLock) {
+            if (!_isRecording.value && recordJob == null && activeAudioRecord == null) return null
+            _isRecording.value = false
+            // Immediately stop hardware AudioRecord so read() unblocks and OS mic indicator turns off
+            stopActiveHardwareLocked()
+            jobToJoin = recordJob
+            file = activeFile
+            activeFile = null
+            duration = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+        }
+
+        jobToJoin?.join()
+        synchronized(recorderLock) {
+            if (recordJob === jobToJoin) recordJob = null
+            releaseActiveHardwareLocked()
+        }
+
+        resetUiMeters()
 
         if (file == null || !file.exists() || duration < MIN_VALID_DURATION_MS || file.length() <= 44L) {
             withContext(Dispatchers.IO) { file?.delete() }
@@ -209,6 +248,72 @@ class VoiceRecorderController(
     suspend fun cancelRecording() {
         val clip = stopRecording()
         withContext(Dispatchers.IO) { clip?.file?.delete() }
+    }
+
+    /**
+     * Synchronous non-blocking emergency release used from Activity/ViewModel teardown so
+     * the microphone hardware is guaranteed to stop immediately without waiting on UI frames.
+     */
+    fun releaseImmediate() {
+        val jobToCancel: Job?
+        val orphanFile: File?
+        synchronized(recorderLock) {
+            _isRecording.value = false
+            stopActiveHardwareLocked()
+            jobToCancel = recordJob
+            recordJob = null
+            orphanFile = activeFile
+            activeFile = null
+        }
+        jobToCancel?.cancel()
+        synchronized(recorderLock) {
+            releaseActiveHardwareLocked()
+        }
+        resetUiMeters()
+        if (orphanFile != null) {
+            scope.launch(Dispatchers.IO) { runCatching { orphanFile.delete() } }
+        }
+    }
+
+    private fun stopActiveHardwareLocked() {
+        activeAudioRecord?.let { rec ->
+            runCatching {
+                if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    rec.stop()
+                }
+            }
+        }
+    }
+
+    private fun releaseActiveHardwareLocked() {
+        val rec = activeAudioRecord ?: return
+        activeAudioRecord = null
+        runCatching {
+            if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                rec.stop()
+            }
+        }
+        runCatching { rec.release() }
+    }
+
+    private fun releaseAudioRecord(record: AudioRecord) {
+        synchronized(recorderLock) {
+            if (activeAudioRecord === record) {
+                activeAudioRecord = null
+            }
+        }
+        runCatching {
+            if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                record.stop()
+            }
+        }
+        runCatching { record.release() }
+    }
+
+    private fun resetUiMeters() {
+        _currentLevel.value = 0.04f
+        _amplitudes.value = idleAmplitudes
+        _elapsedMs.value = 0L
     }
 
     private fun patchWavHeader(file: File, pcmDataBytes: Long) {
