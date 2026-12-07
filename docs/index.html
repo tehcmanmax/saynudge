@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Saynudge — Open-Source Lock-Screen Voice Reminders for Android</title>
+  <meta name="description" content="Saynudge is an open-source, privacy-focused Android app for instant lock-screen voice reminders with free AI transcription, offline kill-switch, 4:00 AM daily reset, 30-day Bin, and DAVx5 calendar sync." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="./favicon.svg" alt="Saynudge icon" />
+        <span>Saynudge</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#lifecycle">4:00 AM Reset</a>
+        <a href="#ai">Free AI &amp; Offline</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <a class="btn btn-secondary btn-sm" href="https://github.com/tehcmanmax/saynudge" target="_blank" rel="noopener">
+        GitHub Repo ↗
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div>
+        <div class="pill">Open Source • Android Only • Privacy-First (GPL-3.0)</div>
+        <h1>Speak a reminder in <span>two seconds</span>, right from your lock screen.</h1>
+        <p class="lead">
+          Saynudge launches a single distraction-free waveform screen over your Android lock screen.
+          Hold to record, lift your finger to transcribe with the most generous free AI models (or 100% offline),
+          sync optionally with DAVx5, and let expired reminders sweep cleanly into a 30-day Bin at 4:00 AM.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/tehcmanmax/saynudge/releases" target="_blank" rel="noopener">
+            Download Android APK
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/tehcmanmax/saynudge" target="_blank" rel="noopener">
+            View Source on GitHub
+          </a>
+        </div>
+        <div class="hero-meta">
+          <span>✓ Zero analytics or ads</span>
+          <span>✓ Hard in-app Offline Mode</span>
+          <span>✓ DAVx5 CalDAV sync</span>
+          <span>✓ Android 8.0+ (Kotlin &amp; Compose)</span>
+        </div>
+      </div>
+
+      <!-- Interactive Lock-Screen Mockup -->
+      <div class="phone-shell" aria-label="Interactive Saynudge lock-screen preview">
+        <div class="phone-screen">
+          <div class="phone-topbar">
+            <span>Lock-Screen Capture</span>
+            <button id="modeChip" class="mode-chip" type="button" title="Toggle online vs offline preview">
+              Groq Whisper Free
+            </button>
+          </div>
+          <div id="phoneTimer" class="phone-timer">00:00</div>
+          <div id="waveBox" class="wave-box" aria-hidden="true"></div>
+          <div class="demo-result">
+            <strong id="demoTitle">Call dentist Friday at 15:00</strong>
+            <small id="demoMeta">Groq Whisper v3 Turbo • Nudge Fri 15:00 • Resets Sat 04:00 AM</small>
+          </div>
+          <button id="micBtn" class="mic-btn" type="button" aria-label="Hold to test recording">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.49 6-3.31 6-6.72h-1.7z"/>
+            </svg>
+          </button>
+          <div id="micHint" class="mic-hint">Hold button to try interactive capture</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section id="features">
+      <div class="section-header">
+        <h2>Built for zero-friction voice capture</h2>
+        <p>Android limits arbitrary buttons on secure lock screens—so Saynudge ships four native, privacy-safe triggers that all open straight into a single waveform screen.</p>
+      </div>
+      <div class="grid-3">
+        <article class="card">
+          <span class="tag tag-amber">Lock-Screen Capture</span>
+          <h3>One Screen, Hold &amp; Release</h3>
+          <p>Displays directly over the lock screen (<code>showWhenLocked</code>). Press and hold while speaking; lifting your finger stops capture, transcribes, parses any spoken date, and schedules the notification automatically.</p>
+        </article>
+        <article class="card">
+          <span class="tag tag-sky">4 Android Triggers</span>
+          <h3>Tile, Notification, Widget &amp; Volume Chord</h3>
+          <p>Launch instantly via Android's Quick Settings tile, an optional silent lock-screen shortcut notification, home/lock widget, or an opt-in Volume Up + Volume Down accessibility trigger (with zero screen-content access).</p>
+        </article>
+        <article class="card">
+          <span class="tag tag-emerald">Optional Sync</span>
+          <h3>Native Calendar &amp; DAVx5 Support</h3>
+          <p>Opt in to write reminders straight to Android's native Calendar Provider—highlighted and ready for <strong>DAVx5</strong> CalDAV accounts (Nextcloud, Radicale, Baikal, Fastmail)—or export any reminder as <code>.ics</code>.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4:00 AM Reset Lifecycle -->
+    <section id="lifecycle">
+      <div class="section-header">
+        <h2>A clean slate every morning at 4:00 AM</h2>
+        <p>Saynudge treats <strong>04:00 AM</strong> as the start of each new day so late-night reminders never vanish at midnight—while keeping your list effortlessly clutter-free.</p>
+      </div>
+      <div class="timeline">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Capture Voice + Text</h3>
+          <p>Both your transcribed reminder text and the original 16 kHz WAV voice recording are stored locally on your phone.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Active Until Date + 4 AM</h3>
+          <p>No date spoken? Active for 1 logical day until the next <strong>04:00 AM</strong>. Date spoken? Fires on time and stays active through that date until <strong>04:00 AM</strong> the next morning.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>04:00 AM Reset → Bin</h3>
+          <p>At 4:00 AM, expired reminders and their audio move safely to the <strong>Bin</strong> where you can still replay or restore them with one tap.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">4</div>
+          <h3>30-Day Permanent Wipe</h3>
+          <p>After 30 days in the Bin, Saynudge permanently deletes both the database entry and the local audio file from disk.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Free AI + Offline -->
+    <section id="ai">
+      <div class="section-header">
+        <h2>Most generous free AI models—or 0-byte Offline Mode</h2>
+        <p>Use free, no-credit-card AI tiers for studio-grade multilingual voice recognition, point to your own self-hosted Whisper server, or flip Offline Mode to sever every outbound byte.</p>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <span class="tag tag-amber">Default Online Free Tier</span>
+          <h3>Groq Free Tier (Whisper Large v3 Turbo + Llama 3.3)</h3>
+          <p>Up to <strong>8 hours of audio and 2,000 requests per day free</strong> with no credit card required. Sub-second Whisper transcription paired with structured natural-language date/time parsing.</p>
+        </article>
+        <article class="card">
+          <span class="tag tag-sky">Alternative Free &amp; Self-Hosted</span>
+          <h3>Google Gemini Free Tier &amp; Custom OpenAI</h3>
+          <p>Switch anytime to Google AI Studio's free <code>gemini-2.5-flash</code> single-pass multimodal audio parser, or enter any self-hosted OpenAI-compatible Whisper/Ollama endpoint.</p>
+        </article>
+      </div>
+      <div class="card" style="margin-top: 18px; border-color: rgba(16, 185, 129, 0.45);">
+        <span class="tag tag-emerald">Hard Network Kill-Switch</span>
+        <h3>In-App Offline Mode</h3>
+        <p>Flip <strong>Offline Mode</strong> inside the app (or right on the capture screen) and Saynudge's OkHttp <code>OfflineGuardInterceptor</code> immediately rejects every outbound network attempt before a socket ever opens—routing audio to Android's on-device speech recognizer and our deterministic local date/time parser.</p>
+      </div>
+    </section>
+
+    <!-- Privacy Audit Table -->
+    <section id="privacy">
+      <div class="section-header">
+        <h2>Auditable privacy by design</h2>
+        <p>No camera, no location, no contacts, no cloud backups, no analytics SDKs. Every permission in <code>AndroidManifest.xml</code> has a single clear job.</p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability / Permission</th>
+              <th>Status in Saynudge</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>RECORD_AUDIO</code></td>
+              <td class="badge-ok">Required (Core)</td>
+              <td>Capture hold-to-record voice reminders and drive the live waveform.</td>
+            </tr>
+            <tr>
+              <td><code>POST_NOTIFICATIONS</code></td>
+              <td class="badge-ok">Required (Android 13+)</td>
+              <td>Deliver scheduled reminder nudges and the optional lock-screen shortcut.</td>
+            </tr>
+            <tr>
+              <td><code>INTERNET</code></td>
+              <td class="badge-ok">Gated by Offline Mode</td>
+              <td>Only used for your chosen AI API when Offline Mode is OFF. Blocked at HTTP layer when ON.</td>
+            </tr>
+            <tr>
+              <td><code>READ_CALENDAR</code> / <code>WRITE_CALENDAR</code></td>
+              <td class="badge-ok">Strictly Opt-In</td>
+              <td>Requested only if you enable Calendar / DAVx5 synchronization in Settings.</td>
+            </tr>
+            <tr>
+              <td><code>CAMERA</code>, <code>LOCATION</code>, <code>CONTACTS</code>, <code>SMS</code></td>
+              <td class="badge-no">Never Requested</td>
+              <td>Not present anywhere in the manifest or codebase.</td>
+            </tr>
+            <tr>
+              <td>Analytics, Ads, Cloud Telemetry, Android Cloud Backup</td>
+              <td class="badge-no">Disabled / Absent</td>
+              <td><code>allowBackup="false"</code>; zero third-party tracking libraries.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <div>
+        <strong>Saynudge</strong> — Free &amp; Open Source Android Voice Reminders (GPL-3.0-or-later)
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/tehcmanmax/saynudge" target="_blank" rel="noopener">GitHub Repository</a>
+        <a href="https://github.com/tehcmanmax/saynudge/releases" target="_blank" rel="noopener">Releases / APK</a>
+        <a href="https://github.com/tehcmanmax/saynudge/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy Policy</a>
+        <a href="https://github.com/tehcmanmax/saynudge/issues" target="_blank" rel="noopener">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

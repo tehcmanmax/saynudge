@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left waveform bars -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M29,47 L33,47 A2,2 0 0,1 35,49 L35,59 A2,2 0 0,1 33,61 L29,61 A2,2 0 0,1 27,59 L27,49 A2,2 0 0,1 29,47 Z" />
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M39,39 L43,39 A2,2 0 0,1 45,41 L45,67 A2,2 0 0,1 43,69 L39,69 A2,2 0 0,1 37,67 L37,41 A2,2 0 0,1 39,39 Z" />
+    <!-- Center microphone / voice core -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M51,31 L57,31 A4,4 0 0,1 61,35 L61,61 A4,4 0 0,1 57,65 L51,65 A4,4 0 0,1 47,61 L47,35 A4,4 0 0,1 51,31 Z" />
+    <!-- Chime pulse dot -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M54,71 A4,4 0 1,0 54,79 A4,4 0 1,0 54,71 Z" />
+    <!-- Right waveform bars -->
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M65,39 L69,39 A2,2 0 0,1 71,41 L71,67 A2,2 0 0,1 69,69 L65,69 A2,2 0 0,1 63,67 L63,41 A2,2 0 0,1 65,39 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M75,47 L79,47 A2,2 0 0,1 81,49 L81,59 A2,2 0 0,1 79,61 L75,61 A2,2 0 0,1 73,59 L73,49 A2,2 0 0,1 75,47 Z" />
+</vector>

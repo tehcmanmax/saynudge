@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Saynudge" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">#0A0D12</item>
+    </style>
+
+    <style name="Theme.Saynudge.Capture" parent="Theme.Saynudge">
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowBackground">#070A0F</item>
+    </style>
+</resources>

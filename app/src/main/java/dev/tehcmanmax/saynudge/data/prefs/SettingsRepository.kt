@@ -1,0 +1,119 @@
+package dev.tehcmanmax.saynudge.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dev.tehcmanmax.saynudge.domain.AiProviderType
+import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.network.OfflineModeGate
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.saynudgeDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "saynudge_settings"
+)
+
+class SettingsRepository(
+    context: Context,
+    private val offlineModeGate: OfflineModeGate
+) {
+    private val dataStore = context.applicationContext.saynudgeDataStore
+
+    private object Keys {
+        val OFFLINE_MODE = booleanPreferencesKey("offline_mode")
+        val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val GROQ_API_KEY = stringPreferencesKey("groq_api_key")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val CUSTOM_BASE_URL = stringPreferencesKey("custom_base_url")
+        val CUSTOM_API_KEY = stringPreferencesKey("custom_api_key")
+        val CUSTOM_STT_MODEL = stringPreferencesKey("custom_stt_model")
+        val CUSTOM_LLM_MODEL = stringPreferencesKey("custom_llm_model")
+        val LOCK_SCREEN_NOTIF = booleanPreferencesKey("lock_screen_notif")
+        val AUTO_RECORD_LOCK_SCREEN = booleanPreferencesKey("auto_record_lock_screen")
+        val CALENDAR_SYNC_ENABLED = booleanPreferencesKey("calendar_sync_enabled")
+        val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
+        val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
+        val SELECTED_CALENDAR_ACCOUNT = stringPreferencesKey("selected_calendar_account")
+    }
+
+    val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
+        val offline = prefs[Keys.OFFLINE_MODE] ?: false
+        offlineModeGate.setOffline(offline)
+        AppSettings(
+            offlineMode = offline,
+            aiProvider = prefs[Keys.AI_PROVIDER]
+                ?.let { runCatching { AiProviderType.valueOf(it) }.getOrNull() }
+                ?: AiProviderType.GROQ_FREE,
+            groqApiKey = prefs[Keys.GROQ_API_KEY] ?: "",
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
+            customBaseUrl = prefs[Keys.CUSTOM_BASE_URL] ?: "",
+            customApiKey = prefs[Keys.CUSTOM_API_KEY] ?: "",
+            customSttModel = prefs[Keys.CUSTOM_STT_MODEL] ?: "whisper-1",
+            customLlmModel = prefs[Keys.CUSTOM_LLM_MODEL] ?: "llama3.2",
+            lockScreenNotificationEnabled = prefs[Keys.LOCK_SCREEN_NOTIF] ?: false,
+            autoStartRecordingOnLockScreen = prefs[Keys.AUTO_RECORD_LOCK_SCREEN] ?: false,
+            calendarSyncEnabled = prefs[Keys.CALENDAR_SYNC_ENABLED] ?: false,
+            selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
+            selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
+            selectedCalendarAccount = prefs[Keys.SELECTED_CALENDAR_ACCOUNT] ?: ""
+        )
+    }
+
+    suspend fun currentSettings(): AppSettings = settingsFlow.first()
+
+    suspend fun setOfflineMode(enabled: Boolean) {
+        offlineModeGate.setOffline(enabled)
+        dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
+    }
+
+    suspend fun setAiProvider(provider: AiProviderType) {
+        dataStore.edit { it[Keys.AI_PROVIDER] = provider.name }
+    }
+
+    suspend fun setGroqApiKey(apiKey: String) {
+        dataStore.edit { it[Keys.GROQ_API_KEY] = apiKey.trim() }
+    }
+
+    suspend fun setGeminiApiKey(apiKey: String) {
+        dataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
+    }
+
+    suspend fun setCustomEndpoint(baseUrl: String, apiKey: String, sttModel: String, llmModel: String) {
+        dataStore.edit {
+            it[Keys.CUSTOM_BASE_URL] = baseUrl.trim().trimEnd('/')
+            it[Keys.CUSTOM_API_KEY] = apiKey.trim()
+            it[Keys.CUSTOM_STT_MODEL] = sttModel.trim().ifEmpty { "whisper-1" }
+            it[Keys.CUSTOM_LLM_MODEL] = llmModel.trim().ifEmpty { "llama3.2" }
+        }
+    }
+
+    suspend fun setLockScreenNotificationEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.LOCK_SCREEN_NOTIF] = enabled }
+    }
+
+    suspend fun setAutoStartRecordingOnLockScreen(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_RECORD_LOCK_SCREEN] = enabled }
+    }
+
+    suspend fun setCalendarSyncEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.CALENDAR_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun setSelectedCalendar(id: Long?, name: String, account: String) {
+        dataStore.edit {
+            if (id == null) {
+                it.remove(Keys.SELECTED_CALENDAR_ID)
+            } else {
+                it[Keys.SELECTED_CALENDAR_ID] = id
+            }
+            it[Keys.SELECTED_CALENDAR_NAME] = name
+            it[Keys.SELECTED_CALENDAR_ACCOUNT] = account
+        }
+    }
+}

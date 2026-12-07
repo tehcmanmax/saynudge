@@ -1,0 +1,162 @@
+package dev.tehcmanmax.saynudge.ai
+
+import dev.tehcmanmax.saynudge.domain.NaturalDateParser
+import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.IOException
+import java.time.ZonedDateTime
+
+/**
+ * OpenAI-compatible speech-to-text + structured reminder extraction client.
+ * Defaults to Groq's generous free tier (Whisper Large v3 Turbo + Llama 3.3 70B),
+ * and also works with self-hosted Whisper / Ollama / LocalAI endpoints.
+ */
+class OpenAiCompatibleTranscriptionEngine(
+    private val httpClient: OkHttpClient,
+    private val baseUrl: String = GROQ_BASE_URL,
+    private val apiKey: String,
+    private val sttModel: String = "whisper-large-v3-turbo",
+    private val llmModel: String = "llama-3.3-70b-versatile",
+    private val label: String = "Groq Whisper v3 Turbo"
+) : SpeechTranscriptionEngine {
+
+    companion object {
+        const val GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val AUDIO_WAV_MEDIA_TYPE = "audio/wav".toMediaType()
+    }
+
+    @Serializable
+    private data class WhisperResponse(val text: String = "")
+
+    @Serializable
+    private data class ChatMessage(val role: String, val content: String)
+
+    @Serializable
+    private data class ResponseFormat(val type: String = "json_object")
+
+    @Serializable
+    private data class ChatRequest(
+        val model: String,
+        val messages: List<ChatMessage>,
+        val temperature: Double = 0.0,
+        val response_format: ResponseFormat = ResponseFormat()
+    )
+
+    @Serializable
+    private data class ChatChoice(val message: ChatMessage)
+
+    @Serializable
+    private data class ChatResponse(val choices: List<ChatChoice> = emptyList())
+
+    override suspend fun transcribeAndParse(audioFile: File, now: ZonedDateTime): TranscriptionResult =
+        withContext(Dispatchers.IO) {
+            val transcript = requestAudioTranscription(audioFile).trim()
+            if (transcript.isEmpty()) {
+                return@withContext TranscriptionResult(
+                    rawTranscript = "",
+                    reminderTitle = "Voice reminder",
+                    scheduledDate = null,
+                    scheduledTime = null,
+                    hasExplicitDate = false,
+                    engineLabel = label,
+                    usedNetwork = true,
+                    warningMessage = "No speech was detected in the recording."
+                )
+            }
+
+            val llmExtraction = runCatching { requestDateExtraction(transcript, now) }.getOrNull()
+            if (llmExtraction != null) {
+                ExtractionJsonHelper.parsePayloadToResult(
+                    jsonBody = llmExtraction,
+                    fallbackTranscript = transcript,
+                    now = now,
+                    engineLabel = label,
+                    usedNetwork = true
+                )
+            } else {
+                val localParsed = NaturalDateParser.parse(transcript, now)
+                TranscriptionResult(
+                    rawTranscript = transcript,
+                    reminderTitle = localParsed.cleanedText,
+                    scheduledDate = localParsed.scheduledDate,
+                    scheduledTime = localParsed.scheduledTime,
+                    hasExplicitDate = localParsed.hasExplicitDate,
+                    engineLabel = "$label + Local Date Parser",
+                    usedNetwork = true
+                )
+            }
+        }
+
+    private fun requestAudioTranscription(audioFile: File): String {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                name = "file",
+                filename = audioFile.name.ifBlank { "voice.wav" },
+                body = audioFile.asRequestBody(AUDIO_WAV_MEDIA_TYPE)
+            )
+            .addFormDataPart("model", sttModel)
+            .addFormDataPart("response_format", "json")
+            .build()
+
+        val requestBuilder = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/audio/transcriptions")
+            .post(multipart)
+        if (apiKey.isNotBlank()) {
+            requestBuilder.header("Authorization", "Bearer $apiKey")
+        }
+
+        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            val bodyString = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException("Transcription HTTP ${response.code}: ${bodyString.take(240)}")
+            }
+            return ExtractionJsonHelper.json
+                .decodeFromString(WhisperResponse.serializer(), bodyString)
+                .text
+        }
+    }
+
+    private fun requestDateExtraction(transcript: String, now: ZonedDateTime): String? {
+        if (llmModel.isBlank()) return null
+        val payload = ChatRequest(
+            model = llmModel,
+            messages = listOf(
+                ChatMessage(
+                    role = "system",
+                    content = "You are a precise JSON-only reminder extractor."
+                ),
+                ChatMessage(
+                    role = "user",
+                    content = ExtractionJsonHelper.buildExtractionPrompt(now, transcript)
+                )
+            )
+        )
+        val bodyJson = ExtractionJsonHelper.json.encodeToString(payload)
+        val requestBuilder = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/chat/completions")
+            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+        if (apiKey.isNotBlank()) {
+            requestBuilder.header("Authorization", "Bearer $apiKey")
+        }
+
+        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+            val bodyString = response.body?.string().orEmpty()
+            if (!response.isSuccessful) return null
+            val parsed = ExtractionJsonHelper.json
+                .decodeFromString(ChatResponse.serializer(), bodyString)
+            return parsed.choices.firstOrNull()?.message?.content
+        }
+    }
+}
