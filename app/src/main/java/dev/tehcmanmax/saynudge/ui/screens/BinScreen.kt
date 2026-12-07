@@ -40,12 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
+import java.time.LocalTime
 
 @Composable
 fun BinScreen(
     binnedReminders: List<ReminderEntity>,
+    resetTime: LocalTime,
     playingReminderId: Long?,
     onPlayToggle: (ReminderEntity) -> Unit,
     onRestore: (Long) -> Unit,
@@ -53,12 +55,14 @@ fun BinScreen(
     onEmptyBin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = SaynudgeThemeDefaults.palette
+    val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
     var confirmEmpty by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SaynudgeColors.Background)
+            .background(palette.background)
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(
@@ -70,18 +74,18 @@ fun BinScreen(
                 Text(
                     text = "Bin (30-Day Retention)",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = SaynudgeColors.TextPrimary
+                    color = palette.textPrimary
                 )
                 Text(
-                    text = "Reset at 4:00 AM • Permanently deleted with audio after 30 days.",
+                    text = "Daily reset at $resetLabel • Permanently deleted with audio after 30 days.",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.TextSecondary
+                    color = palette.textSecondary
                 )
             }
 
             if (binnedReminders.isNotEmpty()) {
                 TextButton(onClick = { confirmEmpty = true }) {
-                    Text("Empty Bin", color = SaynudgeColors.Rose)
+                    Text("Empty Bin", color = palette.danger)
                 }
             }
         }
@@ -99,20 +103,20 @@ fun BinScreen(
                 Icon(
                     imageVector = Icons.Rounded.AutoDelete,
                     contentDescription = null,
-                    tint = SaynudgeColors.Border,
+                    tint = palette.border,
                     modifier = Modifier.size(56.dp)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "Bin is empty",
                     style = MaterialTheme.typography.titleMedium,
-                    color = SaynudgeColors.TextPrimary
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Reminders moved here at the 4:00 AM reset remain restorable for 30 days.",
+                    text = "Reminders moved here at the $resetLabel reset remain restorable for 30 days.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SaynudgeColors.TextSecondary
+                    color = palette.textSecondary
                 )
             }
         } else {
@@ -127,11 +131,11 @@ fun BinScreen(
                     } ?: ReminderLifecyclePolicy.BIN_RETENTION_DAYS
 
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = SaynudgeColors.Surface),
+                        colors = CardDefaults.cardColors(containerColor = palette.surface),
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, SaynudgeColors.Border, RoundedCornerShape(18.dp))
+                            .border(1.dp, palette.border, RoundedCornerShape(18.dp))
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
@@ -143,13 +147,13 @@ fun BinScreen(
                                     Text(
                                         text = reminder.title,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = SaynudgeColors.TextPrimary
+                                        color = palette.textPrimary
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = "Permanently deletes in $daysLeft day(s) • ${formatDuration(reminder.audioDurationMs)}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = SaynudgeColors.Rose.copy(alpha = 0.9f)
+                                        color = palette.danger.copy(alpha = 0.9f)
                                     )
                                 }
 
@@ -157,7 +161,7 @@ fun BinScreen(
                                     Icon(
                                         imageVector = if (playingReminderId == reminder.id) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                         contentDescription = "Play audio",
-                                        tint = SaynudgeColors.Sky
+                                        tint = palette.secondary
                                     )
                                 }
                             }
@@ -172,21 +176,21 @@ fun BinScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Restore,
                                         contentDescription = null,
-                                        tint = SaynudgeColors.Emerald,
+                                        tint = palette.success,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Restore", color = SaynudgeColors.Emerald)
+                                    Text("Restore", color = palette.success)
                                 }
                                 TextButton(onClick = { onDeleteForever(reminder.id) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteForever,
                                         contentDescription = null,
-                                        tint = SaynudgeColors.Rose,
+                                        tint = palette.danger,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Delete Forever", color = SaynudgeColors.Rose)
+                                    Text("Delete Forever", color = palette.danger)
                                 }
                             }
                         }
@@ -199,17 +203,20 @@ fun BinScreen(
     if (confirmEmpty) {
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
-            containerColor = SaynudgeColors.Surface,
-            title = { Text("Empty Bin Permanently?") },
+            containerColor = palette.surface,
+            title = { Text("Empty Bin Permanently?", color = palette.textPrimary) },
             text = {
-                Text("This immediately deletes all binned reminders and wipes their voice audio files from storage.")
+                Text(
+                    "This immediately deletes all binned reminders and wipes their voice audio files from storage.",
+                    color = palette.textSecondary
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmEmpty = false
                     onEmptyBin()
                 }) {
-                    Text("Delete All", color = SaynudgeColors.Rose)
+                    Text("Delete All", color = palette.danger)
                 }
             },
             dismissButton = {

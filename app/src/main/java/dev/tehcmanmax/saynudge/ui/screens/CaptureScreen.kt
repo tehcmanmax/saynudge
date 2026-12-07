@@ -45,10 +45,11 @@ import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.CaptureBannerState
-import dev.tehcmanmax.saynudge.ui.components.HoldToRecordButton
 import dev.tehcmanmax.saynudge.ui.components.LiveWaveformCanvas
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
+import dev.tehcmanmax.saynudge.ui.components.VolumeTriggerStatusIndicator
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -58,18 +59,17 @@ fun CaptureScreen(
     settings: AppSettings,
     isRecording: Boolean,
     isProcessing: Boolean,
-    handsFreeActive: Boolean,
     amplitudes: List<Float>,
+    currentLevel: Float,
     elapsedMs: Long,
     lastCaptured: CaptureBannerState?,
     playingReminderId: Long?,
     isLockScreenMode: Boolean,
     hasMicPermission: Boolean,
+    isVolumeShortcutEnabled: Boolean,
     onRequestMicPermission: () -> Unit,
+    onOpenVolumeShortcutSettings: () -> Unit,
     onToggleOfflineMode: (Boolean) -> Unit,
-    onPressStartRecording: () -> Unit,
-    onPressReleaseRecording: () -> Unit,
-    onTapStopHandsFree: () -> Unit,
     onPlayReminder: (ReminderEntity) -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
     onUndoToBin: (Long) -> Unit,
@@ -77,12 +77,15 @@ fun CaptureScreen(
     onCloseLockScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val resetCountdownLabel = formatNextResetSummary()
+    val palette = SaynudgeThemeDefaults.palette
+    val resetTime = settings.resetTime
+    val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
+    val resetCountdownLabel = formatNextResetSummary(resetTime)
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SaynudgeColors.Background)
+            .background(palette.background)
             .padding(horizontal = 22.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
@@ -97,12 +100,12 @@ fun CaptureScreen(
                 Text(
                     text = "Saynudge",
                     style = MaterialTheme.typography.titleLarge,
-                    color = SaynudgeColors.TextPrimary
+                    color = palette.textPrimary
                 )
                 Text(
                     text = if (isLockScreenMode) "Lock-screen voice capture" else resetCountdownLabel,
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.TextSecondary
+                    color = palette.textSecondary
                 )
             }
 
@@ -117,14 +120,14 @@ fun CaptureScreen(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close capture screen",
-                            tint = SaynudgeColors.TextSecondary
+                            tint = palette.textSecondary
                         )
                     }
                 }
             }
         }
 
-        // Centerpiece: Real-time audio visualizer & timer
+        // Centerpiece: Real-time moving voice waveform & timer
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -132,7 +135,7 @@ fun CaptureScreen(
             Text(
                 text = if (isRecording) formatDuration(elapsedMs) else "00:00",
                 style = MaterialTheme.typography.headlineMedium,
-                color = if (isRecording) SaynudgeColors.Amber else SaynudgeColors.TextSecondary
+                color = if (isRecording) palette.accent else palette.textSecondary
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -141,12 +144,17 @@ fun CaptureScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(SaynudgeColors.Surface)
-                    .border(1.dp, SaynudgeColors.Border, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .background(palette.surface)
+                    .border(
+                        width = 1.dp,
+                        color = if (isRecording) palette.accent.copy(alpha = 0.65f) else palette.border,
+                        shape = RoundedCornerShape(24.dp)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 LiveWaveformCanvas(
                     amplitudes = amplitudes,
+                    currentLevel = currentLevel,
                     isRecording = isRecording
                 )
             }
@@ -155,24 +163,24 @@ fun CaptureScreen(
 
             Text(
                 text = if (hasMicPermission) {
-                    "Say a task & optional date — e.g. \"Call dentist Friday at 3 PM\".\nDefault reminders reset to Bin at 4:00 AM."
+                    "Say a task & optional date — e.g. \"Call dentist Friday at 3 PM\".\nDefault reminders reset to Bin at $resetLabel."
                 } else {
-                    "Microphone access is needed to capture voice reminders."
+                    "Microphone access is required to record voice reminders."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = SaynudgeColors.TextSecondary,
+                color = palette.textSecondary,
                 textAlign = TextAlign.Center
             )
 
             if (!hasMicPermission) {
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(onClick = onRequestMicPermission) {
-                    Text("Grant Microphone Permission", color = SaynudgeColors.Amber)
+                    Text("Grant Microphone Permission", color = palette.accent)
                 }
             }
         }
 
-        // Captured confirmation card (appears right after lifting finger)
+        // Captured confirmation card (appears right after stopping via Vol+ & Vol-)
         AnimatedVisibility(visible = lastCaptured != null) {
             lastCaptured?.let { banner ->
                 CapturedConfirmationCard(
@@ -186,18 +194,29 @@ fun CaptureScreen(
             }
         }
 
-        // Tactile Hold-to-Record button
-        HoldToRecordButton(
-            isRecording = isRecording,
-            isProcessing = isProcessing,
-            handsFreeActive = handsFreeActive,
-            onPressStart = {
-                if (hasMicPermission) onPressStartRecording() else onRequestMicPermission()
-            },
-            onPressRelease = onPressReleaseRecording,
-            onTapStopHandsFree = onTapStopHandsFree,
-            modifier = Modifier.padding(bottom = if (isLockScreenMode) 22.dp else 8.dp)
-        )
+        // Hardware-only Volume Up + Volume Down indicator (no on-screen record button)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = if (isLockScreenMode) 18.dp else 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            VolumeTriggerStatusIndicator(
+                isRecording = isRecording,
+                isProcessing = isProcessing
+            )
+
+            if (!isVolumeShortcutEnabled && !isLockScreenMode) {
+                Spacer(modifier = Modifier.height(6.dp))
+                TextButton(onClick = onOpenVolumeShortcutSettings) {
+                    Text(
+                        text = "Enable Lock-Screen Vol+ & Vol− Shortcut in Accessibility",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -206,8 +225,9 @@ private fun PrivacyModePill(
     offlineMode: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (offlineMode) SaynudgeColors.Emerald.copy(alpha = 0.16f) else SaynudgeColors.SurfaceVariant
-    val fg = if (offlineMode) SaynudgeColors.Emerald else SaynudgeColors.Sky
+    val palette = SaynudgeThemeDefaults.palette
+    val bg = if (offlineMode) palette.success.copy(alpha = 0.16f) else palette.surfaceVariant
+    val fg = if (offlineMode) palette.success else palette.secondary
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -242,13 +262,14 @@ private fun CapturedConfirmationCard(
     onMoveToBin: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = SaynudgeThemeDefaults.palette
     val reminder = banner.reminder
     Card(
-        colors = CardDefaults.cardColors(containerColor = SaynudgeColors.Surface),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, SaynudgeColors.Amber.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -259,13 +280,13 @@ private fun CapturedConfirmationCard(
                 Text(
                     text = "Saved • ${reminder.transcriptionEngine}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.Amber
+                    color = palette.accent
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Dismiss",
-                        tint = SaynudgeColors.TextSecondary,
+                        tint = palette.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -274,7 +295,7 @@ private fun CapturedConfirmationCard(
             Text(
                 text = reminder.title,
                 style = MaterialTheme.typography.titleMedium,
-                color = SaynudgeColors.TextPrimary,
+                color = palette.textPrimary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
@@ -285,14 +306,14 @@ private fun CapturedConfirmationCard(
                 Icon(
                     imageVector = Icons.Rounded.Schedule,
                     contentDescription = null,
-                    tint = SaynudgeColors.Sky,
+                    tint = palette.secondary,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = buildExpiryCaption(reminder),
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.TextSecondary
+                    color = palette.textSecondary
                 )
             }
 
@@ -302,14 +323,14 @@ private fun CapturedConfirmationCard(
                     Icon(
                         imageVector = Icons.Rounded.CalendarMonth,
                         contentDescription = null,
-                        tint = SaynudgeColors.Emerald,
+                        tint = palette.success,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "Synced to Calendar / DAVx5",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SaynudgeColors.Emerald
+                        color = palette.success
                     )
                 }
             }
@@ -319,7 +340,7 @@ private fun CapturedConfirmationCard(
                 Text(
                     text = warning,
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.Amber.copy(alpha = 0.85f)
+                    color = palette.secondary
                 )
             }
 
@@ -347,11 +368,11 @@ private fun CapturedConfirmationCard(
                     Icon(
                         Icons.Rounded.DeleteOutline,
                         contentDescription = null,
-                        tint = SaynudgeColors.Rose,
+                        tint = palette.danger,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Bin", color = SaynudgeColors.Rose)
+                    Text("Bin", color = palette.danger)
                 }
             }
         }
@@ -375,8 +396,9 @@ fun buildExpiryCaption(reminder: ReminderEntity): String {
     return "${notifyPart}Resets ${dateFmt.format(expiry)}"
 }
 
-private fun formatNextResetSummary(): String {
-    val next = ReminderLifecyclePolicy.nextDailyResetAfter(ReminderLifecyclePolicy.zonedNow())
+private fun formatNextResetSummary(resetTime: LocalTime): String {
+    val next = ReminderLifecyclePolicy.nextDailyResetAfter(ReminderLifecyclePolicy.zonedNow(), resetTime)
     val fmt = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
-    return "Day resets at 04:00 (next: ${fmt.format(next)})"
+    val label = ReminderLifecyclePolicy.formatResetTime(resetTime)
+    return "Day resets at $label (next: ${fmt.format(next)})"
 }

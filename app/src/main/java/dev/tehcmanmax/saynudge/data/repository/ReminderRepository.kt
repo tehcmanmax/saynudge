@@ -39,17 +39,22 @@ class ReminderRepository(
         transcription: TranscriptionResult,
         createdAt: ZonedDateTime = ZonedDateTime.now()
     ): ReminderEntity {
+        val settings = settingsRepository.currentSettings()
+        val resetTime = settings.resetTime
+
         val notifyAt = ReminderLifecyclePolicy.computeNotifyAt(
             createdAt = createdAt,
             scheduledDate = transcription.scheduledDate,
-            scheduledTime = transcription.scheduledTime
+            scheduledTime = transcription.scheduledTime,
+            resetTime = resetTime
         )
         val effectiveDate = transcription.scheduledDate
-            ?: notifyAt?.let { ReminderLifecyclePolicy.logicalDayOf(it) }
+            ?: notifyAt?.let { ReminderLifecyclePolicy.logicalDayOf(it, resetTime) }
         val expiresAt = ReminderLifecyclePolicy.computeExpiresAt(
             createdAt = createdAt,
             scheduledDate = if (transcription.hasExplicitDate) effectiveDate else null,
-            notifyAt = notifyAt
+            notifyAt = notifyAt,
+            resetTime = resetTime
         )
 
         val draft = ReminderEntity(
@@ -69,8 +74,6 @@ class ReminderRepository(
         val insertedId = dao.insert(draft)
         var saved = draft.copy(id = insertedId)
 
-        // Optional Calendar / DAVx5 synchronization (strictly opt-in)
-        val settings = settingsRepository.currentSettings()
         if (settings.calendarSyncEnabled && settings.selectedCalendarId != null) {
             val eventId = calendarSyncManager.insertReminderEvent(
                 calendarId = settings.selectedCalendarId,
@@ -83,7 +86,7 @@ class ReminderRepository(
         }
 
         scheduler.scheduleReminderAlarm(saved)
-        scheduler.scheduleNext4AmReset(createdAt)
+        scheduler.scheduleNextDailyReset(createdAt, resetTime)
         return saved
     }
 
@@ -95,16 +98,19 @@ class ReminderRepository(
         now: ZonedDateTime = ZonedDateTime.now()
     ): ReminderEntity? {
         val existing = dao.getById(reminderId) ?: return null
+        val resetTime = settingsRepository.currentSettings().resetTime
         val createdZoned = ReminderLifecyclePolicy.toZonedDateTime(existing.createdAtMillis, now.zone)
         val notifyAt = ReminderLifecyclePolicy.computeNotifyAt(
             createdAt = createdZoned,
             scheduledDate = newDate,
-            scheduledTime = newTime
+            scheduledTime = newTime,
+            resetTime = resetTime
         )
         val expiresAt = ReminderLifecyclePolicy.computeExpiresAt(
             createdAt = now,
             scheduledDate = newDate,
-            notifyAt = notifyAt
+            notifyAt = notifyAt,
+            resetTime = resetTime
         )
 
         val updated = existing.copy(
@@ -122,17 +128,49 @@ class ReminderRepository(
         return updated
     }
 
+    /**
+     * Recomputes expiry times for all currently active reminders when the user customizes
+     * their daily reset time, and reschedules the next daily reset alarm.
+     */
+    suspend fun applyNewResetTime(
+        newResetTime: LocalTime,
+        now: ZonedDateTime = ZonedDateTime.now()
+    ) {
+        val active = dao.getAllActive()
+        active.forEach { entity ->
+            val createdZoned = ReminderLifecyclePolicy.toZonedDateTime(entity.createdAtMillis, now.zone)
+            val notifyZoned = entity.notifyAtMillis?.let {
+                ReminderLifecyclePolicy.toZonedDateTime(it, now.zone)
+            }
+            val scheduledDate = if (entity.hasExplicitDate) {
+                ReminderLifecyclePolicy.parseLocalDateOrNull(entity.scheduledDateIso)
+            } else {
+                null
+            }
+            val newExpires = ReminderLifecyclePolicy.computeExpiresAt(
+                createdAt = if (scheduledDate == null) now else createdZoned,
+                scheduledDate = scheduledDate,
+                notifyAt = notifyZoned,
+                resetTime = newResetTime
+            )
+            dao.update(entity.copy(expiresAtMillis = newExpires.toInstant().toEpochMilli()))
+        }
+        scheduler.scheduleNextDailyReset(now, newResetTime)
+    }
+
     suspend fun snoozeReminder(
         reminderId: Long,
         minutes: Long = 15L,
         now: ZonedDateTime = ZonedDateTime.now()
     ) {
         val existing = dao.getById(reminderId) ?: return
+        val resetTime = settingsRepository.currentSettings().resetTime
         val nextNotify = now.plusMinutes(minutes)
         val expiresAt = ReminderLifecyclePolicy.computeExpiresAt(
             createdAt = now,
             scheduledDate = ReminderLifecyclePolicy.parseLocalDateOrNull(existing.scheduledDateIso),
-            notifyAt = nextNotify
+            notifyAt = nextNotify,
+            resetTime = resetTime
         )
         val updated = existing.copy(
             status = ReminderStatus.ACTIVE,
@@ -167,9 +205,11 @@ class ReminderRepository(
         now: ZonedDateTime = ZonedDateTime.now()
     ) {
         val existing = dao.getById(reminderId) ?: return
+        val resetTime = settingsRepository.currentSettings().resetTime
         val restoredExpiresAt = ReminderLifecyclePolicy.computeRestoredExpiresAt(
             now = now,
-            originalExpiresAtMillis = existing.expiresAtMillis
+            originalExpiresAtMillis = existing.expiresAtMillis,
+            resetTime = resetTime
         )
         val updated = existing.copy(
             status = ReminderStatus.ACTIVE,
@@ -179,7 +219,7 @@ class ReminderRepository(
         )
         dao.update(updated)
         scheduler.scheduleReminderAlarm(updated)
-        scheduler.scheduleNext4AmReset(now)
+        scheduler.scheduleNextDailyReset(now, resetTime)
     }
 
     suspend fun deletePermanently(reminderId: Long) {
@@ -201,15 +241,11 @@ class ReminderRepository(
         return binned.size
     }
 
-    /**
-     * Executes the 04:00 AM daily reset + 30-day permanent Bin purge sweep:
-     * 1. Moves all expired ACTIVE reminders (text + voice audio) into the BIN with a 30-day retention clock.
-     * 2. Permanently removes BINNED reminders past 30 days and deletes their local audio files from disk.
-     */
     suspend fun runLifecycleSweep(
         now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())
     ): LifecycleSweepReport {
         val nowMillis = now.toInstant().toEpochMilli()
+        val resetTime = settingsRepository.currentSettings().resetTime
 
         val expired = dao.findExpiredActive(nowMillis)
         val purgeAtMillis = ReminderLifecyclePolicy.computePurgeAt(now).toInstant().toEpochMilli()
@@ -233,7 +269,7 @@ class ReminderRepository(
             dao.deleteByIds(purgeable.map { it.id })
         }
 
-        scheduler.scheduleNext4AmReset(now)
+        scheduler.scheduleNextDailyReset(now, resetTime)
         return LifecycleSweepReport(
             movedToBinCount = expired.size,
             permanentlyPurgedCount = purgeable.size
@@ -242,11 +278,12 @@ class ReminderRepository(
 
     suspend fun rescheduleAllActiveAlarms() {
         val now = ZonedDateTime.now()
+        val resetTime = settingsRepository.currentSettings().resetTime
         runLifecycleSweep(now)
         dao.getAllActive().forEach { reminder ->
             scheduler.scheduleReminderAlarm(reminder)
         }
-        scheduler.scheduleNext4AmReset(now)
+        scheduler.scheduleNextDailyReset(now, resetTime)
     }
 
     private suspend fun deleteAudioFileQuietly(path: String) = withContext(Dispatchers.IO) {

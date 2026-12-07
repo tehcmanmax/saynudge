@@ -46,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -56,6 +56,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun RemindersScreen(
     reminders: List<ReminderEntity>,
+    resetTime: LocalTime,
     playingReminderId: Long?,
     onPlayToggle: (ReminderEntity) -> Unit,
     onEdit: (ReminderEntity) -> Unit,
@@ -63,10 +64,14 @@ fun RemindersScreen(
     onMoveToBin: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val logicalToday = ReminderLifecyclePolicy.logicalDayOf(ReminderLifecyclePolicy.zonedNow())
+    val palette = SaynudgeThemeDefaults.palette
+    val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
+    val now = ReminderLifecyclePolicy.zonedNow()
+    val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now, resetTime)
     val todayResetMillis = ReminderLifecyclePolicy.computeExpiresAt(
-        createdAt = ReminderLifecyclePolicy.zonedNow(),
-        scheduledDate = logicalToday
+        createdAt = now,
+        scheduledDate = logicalToday,
+        resetTime = resetTime
     ).toInstant().toEpochMilli()
 
     val todayItems = reminders.filter { it.expiresAtMillis <= todayResetMillis }
@@ -75,18 +80,18 @@ fun RemindersScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SaynudgeColors.Background)
+            .background(palette.background)
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Text(
             text = "Active Reminders",
             style = MaterialTheme.typography.headlineMedium,
-            color = SaynudgeColors.TextPrimary
+            color = palette.textPrimary
         )
         Text(
-            text = "Voice notes & text stay until their date + 4:00 AM, then move to Bin.",
+            text = "Voice notes & text stay until their date + $resetLabel, then move to Bin.",
             style = MaterialTheme.typography.labelMedium,
-            color = SaynudgeColors.TextSecondary
+            color = palette.textSecondary
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -102,20 +107,20 @@ fun RemindersScreen(
                 Icon(
                     imageVector = Icons.Rounded.NotificationsActive,
                     contentDescription = null,
-                    tint = SaynudgeColors.Border,
+                    tint = palette.border,
                     modifier = Modifier.size(56.dp)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "No active voice reminders",
                     style = MaterialTheme.typography.titleMedium,
-                    color = SaynudgeColors.TextPrimary
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Switch to Capture or tap your lock-screen shortcut to speak a reminder.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = SaynudgeColors.TextSecondary
+                    color = palette.textSecondary
                 )
             }
         } else {
@@ -125,7 +130,7 @@ fun RemindersScreen(
             ) {
                 if (todayItems.isNotEmpty()) {
                     item {
-                        SectionLabel(title = "Today • Resets at 04:00 AM (${todayItems.size})")
+                        SectionLabel(title = "Today • Resets at $resetLabel (${todayItems.size})")
                     }
                     items(todayItems, key = { it.id }) { reminder ->
                         ActiveReminderCard(
@@ -162,11 +167,12 @@ fun RemindersScreen(
 
 @Composable
 private fun SectionLabel(title: String) {
+    val palette = SaynudgeThemeDefaults.palette
     Text(
         text = title,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = SaynudgeColors.Amber,
+        color = palette.accent,
         modifier = Modifier.padding(vertical = 4.dp)
     )
 }
@@ -180,12 +186,13 @@ private fun ActiveReminderCard(
     onShareIcs: () -> Unit,
     onMoveToBin: () -> Unit
 ) {
+    val palette = SaynudgeThemeDefaults.palette
     Card(
-        colors = CardDefaults.cardColors(containerColor = SaynudgeColors.Surface),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, SaynudgeColors.Border, RoundedCornerShape(18.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -197,14 +204,14 @@ private fun ActiveReminderCard(
                     Text(
                         text = reminder.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = SaynudgeColors.TextPrimary
+                        color = palette.textPrimary
                     )
                     if (reminder.rawTranscript.isNotBlank() && reminder.rawTranscript != reminder.title) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "\"${reminder.rawTranscript}\"",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = SaynudgeColors.TextSecondary,
+                            color = palette.textSecondary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -215,7 +222,7 @@ private fun ActiveReminderCard(
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Stop voice audio" else "Play voice audio",
-                        tint = if (isPlaying) SaynudgeColors.Amber else SaynudgeColors.Sky
+                        tint = if (isPlaying) palette.accent else palette.secondary
                     )
                 }
             }
@@ -226,14 +233,14 @@ private fun ActiveReminderCard(
                 Icon(
                     imageVector = Icons.Rounded.Schedule,
                     contentDescription = null,
-                    tint = SaynudgeColors.Sky,
+                    tint = palette.secondary,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = buildExpiryCaption(reminder),
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.TextSecondary
+                    color = palette.textSecondary
                 )
             }
 
@@ -248,14 +255,14 @@ private fun ActiveReminderCard(
                     Text(
                         text = "${formatDuration(reminder.audioDurationMs)} • ${reminder.transcriptionEngine}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SaynudgeColors.TextSecondary
+                        color = palette.textSecondary
                     )
                     if (reminder.calendarEventId != null) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Rounded.CalendarMonth,
                             contentDescription = "Synced to DAVx5 Calendar",
-                            tint = SaynudgeColors.Emerald,
+                            tint = palette.success,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -266,7 +273,7 @@ private fun ActiveReminderCard(
                         Icon(
                             imageVector = Icons.Rounded.IosShare,
                             contentDescription = "Export .ics",
-                            tint = SaynudgeColors.TextSecondary,
+                            tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -274,7 +281,7 @@ private fun ActiveReminderCard(
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = "Edit reminder",
-                            tint = SaynudgeColors.TextSecondary,
+                            tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -282,7 +289,7 @@ private fun ActiveReminderCard(
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Move to Bin",
-                            tint = SaynudgeColors.Rose,
+                            tint = palette.danger,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -298,6 +305,7 @@ fun EditReminderDialog(
     onDismiss: () -> Unit,
     onSave: (title: String, date: LocalDate?, time: LocalTime?) -> Unit
 ) {
+    val palette = SaynudgeThemeDefaults.palette
     val zone = ZoneId.systemDefault()
     val existingTime = reminder.notifyAtMillis?.let {
         Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
@@ -311,8 +319,8 @@ fun EditReminderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SaynudgeColors.Surface,
-        title = { Text("Edit Voice Reminder") },
+        containerColor = palette.surface,
+        title = { Text("Edit Voice Reminder", color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -338,7 +346,7 @@ fun EditReminderDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 errorText?.let { err ->
-                    Text(err, color = SaynudgeColors.Rose, style = MaterialTheme.typography.labelMedium)
+                    Text(err, color = palette.danger, style = MaterialTheme.typography.labelMedium)
                 }
             }
         },
@@ -365,7 +373,7 @@ fun EditReminderDialog(
                 onSave(title, parsedDate, parsedTime)
                 onDismiss()
             }) {
-                Text("Save", color = SaynudgeColors.Amber)
+                Text("Save", color = palette.accent)
             }
         },
         dismissButton = {

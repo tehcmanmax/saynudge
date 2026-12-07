@@ -5,11 +5,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.domain.AppThemePreset
+import dev.tehcmanmax.saynudge.domain.OfflineModelOption
+import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -27,15 +31,18 @@ class SettingsRepository(
 
     private object Keys {
         val OFFLINE_MODE = booleanPreferencesKey("offline_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val RESET_HOUR = intPreferencesKey("reset_hour")
+        val RESET_MINUTE = intPreferencesKey("reset_minute")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val GROQ_API_KEY = stringPreferencesKey("groq_api_key")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val CUSTOM_BASE_URL = stringPreferencesKey("custom_base_url")
         val CUSTOM_API_KEY = stringPreferencesKey("custom_api_key")
         val CUSTOM_STT_MODEL = stringPreferencesKey("custom_stt_model")
         val CUSTOM_LLM_MODEL = stringPreferencesKey("custom_llm_model")
-        val LOCK_SCREEN_NOTIF = booleanPreferencesKey("lock_screen_notif")
-        val AUTO_RECORD_LOCK_SCREEN = booleanPreferencesKey("auto_record_lock_screen")
+        val OFFLINE_VOSK_MODEL = stringPreferencesKey("offline_vosk_model")
         val CALENDAR_SYNC_ENABLED = booleanPreferencesKey("calendar_sync_enabled")
         val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
         val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
@@ -47,17 +54,22 @@ class SettingsRepository(
         offlineModeGate.setOffline(offline)
         AppSettings(
             offlineMode = offline,
+            themePreset = prefs[Keys.THEME_PRESET]
+                ?.let { runCatching { AppThemePreset.valueOf(it) }.getOrNull() }
+                ?: AppThemePreset.AMETHYST,
+            resetHour = (prefs[Keys.RESET_HOUR] ?: ReminderLifecyclePolicy.RESET_HOUR).coerceIn(0, 23),
+            resetMinute = (prefs[Keys.RESET_MINUTE] ?: ReminderLifecyclePolicy.RESET_MINUTE).coerceIn(0, 59),
             aiProvider = prefs[Keys.AI_PROVIDER]
                 ?.let { runCatching { AiProviderType.valueOf(it) }.getOrNull() }
                 ?: AiProviderType.GROQ_FREE,
             groqApiKey = prefs[Keys.GROQ_API_KEY] ?: "",
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
+            geminiModel = prefs[Keys.GEMINI_MODEL] ?: "",
             customBaseUrl = prefs[Keys.CUSTOM_BASE_URL] ?: "",
             customApiKey = prefs[Keys.CUSTOM_API_KEY] ?: "",
             customSttModel = prefs[Keys.CUSTOM_STT_MODEL] ?: "whisper-1",
             customLlmModel = prefs[Keys.CUSTOM_LLM_MODEL] ?: "llama3.2",
-            lockScreenNotificationEnabled = prefs[Keys.LOCK_SCREEN_NOTIF] ?: false,
-            autoStartRecordingOnLockScreen = prefs[Keys.AUTO_RECORD_LOCK_SCREEN] ?: false,
+            offlineVoskModelId = prefs[Keys.OFFLINE_VOSK_MODEL] ?: OfflineModelOption.EN_US.id,
             calendarSyncEnabled = prefs[Keys.CALENDAR_SYNC_ENABLED] ?: false,
             selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
@@ -72,6 +84,17 @@ class SettingsRepository(
         dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
     }
 
+    suspend fun setThemePreset(preset: AppThemePreset) {
+        dataStore.edit { it[Keys.THEME_PRESET] = preset.name }
+    }
+
+    suspend fun setResetTime(hour: Int, minute: Int) {
+        dataStore.edit {
+            it[Keys.RESET_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.RESET_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
     suspend fun setAiProvider(provider: AiProviderType) {
         dataStore.edit { it[Keys.AI_PROVIDER] = provider.name }
     }
@@ -80,8 +103,11 @@ class SettingsRepository(
         dataStore.edit { it[Keys.GROQ_API_KEY] = apiKey.trim() }
     }
 
-    suspend fun setGeminiApiKey(apiKey: String) {
-        dataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
+    suspend fun setGeminiConfig(apiKey: String, modelOverride: String) {
+        dataStore.edit {
+            it[Keys.GEMINI_API_KEY] = apiKey.trim()
+            it[Keys.GEMINI_MODEL] = modelOverride.trim()
+        }
     }
 
     suspend fun setCustomEndpoint(baseUrl: String, apiKey: String, sttModel: String, llmModel: String) {
@@ -93,12 +119,8 @@ class SettingsRepository(
         }
     }
 
-    suspend fun setLockScreenNotificationEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.LOCK_SCREEN_NOTIF] = enabled }
-    }
-
-    suspend fun setAutoStartRecordingOnLockScreen(enabled: Boolean) {
-        dataStore.edit { it[Keys.AUTO_RECORD_LOCK_SCREEN] = enabled }
+    suspend fun setOfflineVoskModelId(modelId: String) {
+        dataStore.edit { it[Keys.OFFLINE_VOSK_MODEL] = modelId }
     }
 
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {

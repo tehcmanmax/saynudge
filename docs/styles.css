@@ -1,14 +1,14 @@
 :root {
-  --bg: #080c13;
-  --surface: #111826;
-  --surface-alt: #162032;
-  --border: #243247;
-  --text: #f8fafc;
-  --muted: #94a3b8;
-  --amber: #f59e0b;
-  --amber-soft: rgba(245, 158, 11, 0.14);
-  --sky: #38bdf8;
-  --sky-soft: rgba(56, 189, 248, 0.14);
+  --bg: #0b0814;
+  --surface: #141024;
+  --surface-alt: #1e1736;
+  --border: #2f254e;
+  --text: #f8f7fc;
+  --muted: #a39cb8;
+  --amber: #a855f7;
+  --amber-soft: rgba(168, 85, 247, 0.16);
+  --sky: #818cf8;
+  --sky-soft: rgba(129, 140, 248, 0.15);
   --emerald: #10b981;
   --emerald-soft: rgba(16, 185, 129, 0.14);
   --rose: #f43f5e;
@@ -27,8 +27,8 @@ html {
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  background: radial-gradient(circle at 20% 0%, rgba(245, 158, 11, 0.08), transparent 42%),
-              radial-gradient(circle at 85% 12%, rgba(56, 189, 248, 0.08), transparent 40%),
+  background: radial-gradient(circle at 20% 0%, rgba(168, 85, 247, 0.14), transparent 44%),
+              radial-gradient(circle at 85% 12%, rgba(217, 70, 239, 0.10), transparent 40%),
               var(--bg);
   color: var(--text);
   line-height: 1.6;
@@ -110,11 +110,11 @@ header {
 
 .btn-primary {
   background: var(--amber);
-  color: #161005;
+  color: #ffffff;
 }
 
 .btn-primary:hover {
-  background: #fbbf24;
+  background: #c084fc;
 }
 
 .btn-secondary {
@@ -163,7 +163,7 @@ header {
 }
 
 .hero h1 span {
-  background: linear-gradient(120deg, var(--amber), #fde68a 55%, var(--sky));
+  background: linear-gradient(120deg, #c084fc, #e879f9 55%, #818cf8);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -315,8 +315,8 @@ header {
 .mic-btn.recording {
   transform: scale(1.08);
   background: var(--amber);
-  color: #161005;
-  box-shadow: 0 0 0 12px rgba(245, 158, 11, 0.22);
+  color: #ffffff;
+  box-shadow: 0 0 0 12px rgba(168, 85, 247, 0.28);
 }
 
 .mic-hint {

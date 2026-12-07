@@ -2,6 +2,7 @@ package dev.tehcmanmax.saynudge.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,25 +12,28 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,200 +42,257 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
-import kotlin.math.abs
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
+import kotlin.math.PI
+import kotlin.math.sin
 
+/**
+ * Dynamic acoustic visualizer combining:
+ * 1. Responsive equalizer bars driven by rolling perceptual dBFS microphone amplitudes.
+ * 2. A glowing, continuous voice-wave ribbon line that ripples and peaks smoothly whenever
+ *    the user speaks (and breathes gently while idle).
+ */
 @Composable
 fun LiveWaveformCanvas(
     amplitudes: List<Float>,
+    currentLevel: Float,
     isRecording: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val activeBarColor by animateColorAsState(
-        targetValue = if (isRecording) SaynudgeColors.Amber else SaynudgeColors.Sky.copy(alpha = 0.55f),
-        label = "waveColor"
+    val palette = SaynudgeThemeDefaults.palette
+    val phaseTransition = rememberInfiniteTransition(label = "voiceWavePhase")
+    val phase by phaseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase"
     )
-    val secondaryColor by animateColorAsState(
-        targetValue = if (isRecording) SaynudgeColors.Sky else SaynudgeColors.Border,
-        label = "waveColorSecondary"
+    val animatedLevel by animateFloatAsState(
+        targetValue = if (isRecording) currentLevel.coerceIn(0.06f, 1.0f) else 0.05f,
+        animationSpec = tween(durationMillis = 75),
+        label = "liveVoiceLevel"
     )
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(132.dp)
+            .height(152.dp)
     ) {
-        val count = amplitudes.size.coerceAtLeast(1)
-        val totalSpacing = size.width * 0.38f
-        val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(3.dp.toPx())
-        val gap = if (count > 1) (size.width - barWidth * count) / (count - 1) else 0f
+        val count = amplitudes.size.coerceAtLeast(2)
         val centerY = size.height / 2f
-        val maxHalfHeight = size.height * 0.45f
+        val maxHalfHeight = size.height * 0.44f
 
-        val brush = Brush.horizontalGradient(
-            colors = listOf(secondaryColor, activeBarColor, SaynudgeColors.Amber, secondaryColor)
+        val barBrush = Brush.horizontalGradient(
+            colors = listOf(
+                palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f),
+                palette.accent.copy(alpha = if (isRecording) 0.65f else 0.30f),
+                palette.accentGlow.copy(alpha = if (isRecording) 0.65f else 0.30f),
+                palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f)
+            )
         )
 
+        // 1. Background acoustic equalizer bars
+        val totalSpacing = size.width * 0.42f
+        val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(2.5.dp.toPx())
+        val gap = (size.width - barWidth * count) / (count - 1)
+
         amplitudes.forEachIndexed { idx, rawAmp ->
-            val clamped = rawAmp.coerceIn(0.05f, 1.0f)
-            // Subtle center taper makes idle and active waves feel organic and acoustic
-            val centerRatio = 1f - abs((idx.toFloat() / (count - 1).coerceAtLeast(1)) - 0.5f) * 0.45f
-            val halfH = (clamped * maxHalfHeight * centerRatio).coerceAtLeast(4.dp.toPx())
+            val progress = idx.toFloat() / (count - 1)
+            val edgeEnvelope = sin(progress * PI).toFloat().coerceIn(0.18f, 1f)
+            val clamped = rawAmp.coerceIn(0.04f, 1.0f)
+            val halfH = (clamped * maxHalfHeight * edgeEnvelope * 0.92f).coerceAtLeast(3.dp.toPx())
             val x = idx * (barWidth + gap)
 
             drawRoundRect(
-                brush = brush,
+                brush = barBrush,
                 topLeft = Offset(x, centerY - halfH),
                 size = Size(barWidth, halfH * 2f),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
         }
+
+        // 2. Smooth continuous voice-wave line (primary + softer harmonic echo line)
+        val linePoints = 72
+        val primaryPath = Path()
+        val harmonicPath = Path()
+
+        for (i in 0..linePoints) {
+            val t = i.toFloat() / linePoints
+            val x = t * size.width
+            val sampleIdx = (t * (count - 1)).toInt().coerceIn(0, count - 1)
+            val sampleAmp = amplitudes[sampleIdx].coerceIn(0.04f, 1.0f)
+            val window = sin(t * PI).toFloat()
+
+            val energy = if (isRecording) {
+                (sampleAmp * 0.68f + animatedLevel * 0.32f).coerceIn(0.08f, 1.0f)
+            } else {
+                0.06f
+            }
+
+            val wavePrimary = sin(t * 15f - phase * 2.4f) * 0.72f +
+                sin(t * 27f + phase * 1.6f) * 0.28f
+            val waveSecondary = sin(t * 11f + phase * 1.9f) * 0.65f +
+                sin(t * 21f - phase * 1.3f) * 0.35f
+
+            val yPrimary = centerY + wavePrimary * maxHalfHeight * energy * window
+            val ySecondary = centerY + waveSecondary * maxHalfHeight * energy * window * 0.68f
+
+            if (i == 0) {
+                primaryPath.moveTo(x, yPrimary)
+                harmonicPath.moveTo(x, ySecondary)
+            } else {
+                primaryPath.lineTo(x, yPrimary)
+                harmonicPath.lineTo(x, ySecondary)
+            }
+        }
+
+        val ribbonBrush = Brush.horizontalGradient(
+            colors = listOf(
+                palette.secondary,
+                palette.accent,
+                palette.accentGlow,
+                palette.secondary
+            )
+        )
+
+        if (isRecording) {
+            drawPath(
+                path = primaryPath,
+                brush = ribbonBrush,
+                alpha = 0.26f,
+                style = Stroke(
+                    width = 10.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+
+        drawPath(
+            path = harmonicPath,
+            color = palette.secondary.copy(alpha = if (isRecording) 0.55f else 0.25f),
+            style = Stroke(
+                width = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+
+        drawPath(
+            path = primaryPath,
+            brush = ribbonBrush,
+            alpha = if (isRecording) 1.0f else 0.55f,
+            style = Stroke(
+                width = (if (isRecording) 3.4f else 2.2f).dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }
 
+/**
+ * Non-interactive hardware trigger status indicator.
+ * Recording is started and stopped exclusively via physical Volume Up + Volume Down buttons.
+ */
 @Composable
-fun HoldToRecordButton(
+fun VolumeTriggerStatusIndicator(
     isRecording: Boolean,
     isProcessing: Boolean,
-    handsFreeActive: Boolean,
-    onPressStart: () -> Unit,
-    onPressRelease: () -> Unit,
-    onTapStopHandsFree: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = LocalHapticFeedback.current
-    val currentIsRecording by rememberUpdatedState(isRecording)
-    val currentIsProcessing by rememberUpdatedState(isProcessing)
-    val currentHandsFree by rememberUpdatedState(handsFreeActive)
-    val currentOnPressStart by rememberUpdatedState(onPressStart)
-    val currentOnPressRelease by rememberUpdatedState(onPressRelease)
-    val currentOnTapStopHandsFree by rememberUpdatedState(onTapStopHandsFree)
-    val pulseTransition = rememberInfiniteTransition(label = "recordPulse")
+    val palette = SaynudgeThemeDefaults.palette
+    val pulseTransition = rememberInfiniteTransition(label = "hardwarePulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1.0f,
-        targetValue = 1.24f,
+        targetValue = 1.18f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 820, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulseScale"
     )
-    val buttonScale by animateFloatAsState(
-        targetValue = if (isRecording) 1.08f else 1.0f,
-        label = "btnScale"
-    )
 
-    val outerColor by animateColorAsState(
+    val ringColor by animateColorAsState(
         targetValue = when {
-            isProcessing -> SaynudgeColors.Sky.copy(alpha = 0.25f)
-            isRecording -> SaynudgeColors.Amber.copy(alpha = 0.28f)
-            else -> SaynudgeColors.SurfaceVariant
+            isProcessing -> palette.secondary
+            isRecording -> palette.accentGlow
+            else -> palette.border
         },
-        label = "outerColor"
-    )
-    val coreColor by animateColorAsState(
-        targetValue = when {
-            isProcessing -> SaynudgeColors.SurfaceVariant
-            isRecording -> SaynudgeColors.Amber
-            else -> SaynudgeColors.Surface
-        },
-        label = "coreColor"
+        label = "ringColor"
     )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.surface)
+            .border(1.dp, ringColor, RoundedCornerShape(22.dp))
+            .padding(horizontal = 18.dp, vertical = 18.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(164.dp)
+            modifier = Modifier.size(64.dp)
         ) {
             if (isRecording) {
                 Box(
                     modifier = Modifier
-                        .size(140.dp)
+                        .size(60.dp)
                         .scale(pulseScale)
                         .clip(CircleShape)
-                        .background(SaynudgeColors.Amber.copy(alpha = 0.16f))
+                        .background(palette.accent.copy(alpha = 0.22f))
                 )
             }
-
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(126.dp)
-                    .scale(buttonScale)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(outerColor)
-                    .border(
-                        width = 2.dp,
-                        color = if (isRecording) SaynudgeColors.Amber else SaynudgeColors.Border,
-                        shape = CircleShape
-                    )
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                if (currentIsProcessing) return@detectTapGestures
-                                if (currentHandsFree && currentIsRecording) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnTapStopHandsFree()
-                                    return@detectTapGestures
-                                }
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                currentOnPressStart()
-                                try {
-                                    tryAwaitRelease()
-                                } finally {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    currentOnPressRelease()
-                                }
-                            }
+                    .background(if (isRecording) palette.accent else palette.surfaceVariant)
+            ) {
+                when {
+                    isProcessing -> {
+                        CircularProgressIndicator(
+                            color = palette.secondary,
+                            strokeWidth = 2.6.dp,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .background(coreColor)
-                ) {
-                    when {
-                        isProcessing -> {
-                            CircularProgressIndicator(
-                                color = SaynudgeColors.Sky,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
-                        isRecording && handsFreeActive -> {
+                    isRecording -> {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "Recording active",
+                            tint = palette.onAccent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    else -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Stop,
-                                contentDescription = "Stop recording",
-                                tint = Color(0xFF161005),
-                                modifier = Modifier.size(44.dp)
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
                             )
-                        }
-                        isRecording -> {
                             Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = "Recording active",
-                                tint = Color(0xFF161005),
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
-                        else -> {
-                            Icon(
-                                imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Hold to record voice reminder",
-                                tint = SaynudgeColors.Amber,
-                                modifier = Modifier.size(44.dp)
+                                imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
+                                contentDescription = null,
+                                tint = palette.secondary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -239,18 +300,31 @@ fun HoldToRecordButton(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Text(
             text = when {
-                isProcessing -> "Transcribing & scheduling..."
-                isRecording && handsFreeActive -> "Recording • Tap to finish"
-                isRecording -> "Listening • Release to save"
-                else -> "Hold to speak a reminder"
+                isProcessing -> "Transcribing & scheduling…"
+                isRecording -> "Listening • Press Vol+ & Vol− to save"
+                else -> "Press Vol+ & Vol− together to record"
             },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (isRecording) SaynudgeColors.Amber else SaynudgeColors.TextPrimary
+            color = if (isRecording) palette.accent else palette.textPrimary,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = when {
+                isProcessing -> "Saving voice audio and extracting any spoken date."
+                isRecording -> "Speak clearly, then press Volume Up + Volume Down again."
+                else -> "Hardware buttons only — works from your lock screen or inside Saynudge."
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
+            textAlign = TextAlign.Center
         )
     }
 }

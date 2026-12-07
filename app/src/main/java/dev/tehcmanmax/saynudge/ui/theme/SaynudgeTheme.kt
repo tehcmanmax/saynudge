@@ -3,44 +3,140 @@ package dev.tehcmanmax.saynudge.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import dev.tehcmanmax.saynudge.domain.AppThemePreset
 
-object SaynudgeColors {
-    val Background = Color(0xFF090D14)
-    val Surface = Color(0xFF111826)
-    val SurfaceVariant = Color(0xFF192334)
-    val Border = Color(0xFF263449)
-    val Amber = Color(0xFFF59E0B)
-    val AmberSoft = Color(0xFF2C210E)
-    val Sky = Color(0xFF38BDF8)
-    val Emerald = Color(0xFF10B981)
-    val Rose = Color(0xFFF43F5E)
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFF94A3B8)
+@Immutable
+data class SaynudgePalette(
+    val background: Color,
+    val surface: Color,
+    val surfaceVariant: Color,
+    val border: Color,
+    val accent: Color,
+    val accentGlow: Color,
+    val accentSoft: Color,
+    val onAccent: Color,
+    val secondary: Color,
+    val success: Color,
+    val danger: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val isLight: Boolean = false
+)
+
+fun paletteForPreset(preset: AppThemePreset): SaynudgePalette = when (preset) {
+    AppThemePreset.AMETHYST -> SaynudgePalette(
+        background = Color(0xFF0B0814),
+        surface = Color(0xFF141024),
+        surfaceVariant = Color(0xFF1E1736),
+        border = Color(0xFF2F254E),
+        accent = Color(0xFFA855F7),
+        accentGlow = Color(0xFFD946EF),
+        accentSoft = Color(0xFF2B1B4D),
+        onAccent = Color(0xFFFFFFFF),
+        secondary = Color(0xFF818CF8),
+        success = Color(0xFF10B981),
+        danger = Color(0xFFF43F5E),
+        textPrimary = Color(0xFFF8F7FC),
+        textSecondary = Color(0xFFA39CB8)
+    )
+
+    AppThemePreset.MIDNIGHT_INDIGO -> SaynudgePalette(
+        background = Color(0xFF070B16),
+        surface = Color(0xFF101729),
+        surfaceVariant = Color(0xFF19233D),
+        border = Color(0xFF273557),
+        accent = Color(0xFF6366F1),
+        accentGlow = Color(0xFF818CF8),
+        accentSoft = Color(0xFF1C214A),
+        onAccent = Color(0xFFFFFFFF),
+        secondary = Color(0xFF22D3EE),
+        success = Color(0xFF10B981),
+        danger = Color(0xFFF43F5E),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFF94A3B8)
+    )
+
+    AppThemePreset.EMERALD_NOIR -> SaynudgePalette(
+        background = Color(0xFF06110E),
+        surface = Color(0xFF0D1D18),
+        surfaceVariant = Color(0xFF142B24),
+        border = Color(0xFF1F4036),
+        accent = Color(0xFF10B981),
+        accentGlow = Color(0xFF34D399),
+        accentSoft = Color(0xFF0E2F24),
+        onAccent = Color(0xFF03140E),
+        secondary = Color(0xFF2DD4BF),
+        success = Color(0xFF34D399),
+        danger = Color(0xFFF43F5E),
+        textPrimary = Color(0xFFF0FDF8),
+        textSecondary = Color(0xFF8EB8A8)
+    )
+
+    AppThemePreset.CRIMSON_VELVET -> SaynudgePalette(
+        background = Color(0xFF130811),
+        surface = Color(0xFF20101D),
+        surfaceVariant = Color(0xFF2E172A),
+        border = Color(0xFF472441),
+        accent = Color(0xFFEC4899),
+        accentGlow = Color(0xFFF472B6),
+        accentSoft = Color(0xFF3F1630),
+        onAccent = Color(0xFFFFFFFF),
+        secondary = Color(0xFFC084FC),
+        success = Color(0xFF10B981),
+        danger = Color(0xFFFB7185),
+        textPrimary = Color(0xFFFDF2F8),
+        textSecondary = Color(0xFFC4A1B6)
+    )
+
+    AppThemePreset.OLED_MONO -> SaynudgePalette(
+        background = Color(0xFF000000),
+        surface = Color(0xFF101114),
+        surfaceVariant = Color(0xFF1A1C22),
+        border = Color(0xFF2C303A),
+        accent = Color(0xFFE2E8F0),
+        accentGlow = Color(0xFFFFFFFF),
+        accentSoft = Color(0xFF232730),
+        onAccent = Color(0xFF090A0D),
+        secondary = Color(0xFF94A3B8),
+        success = Color(0xFF10B981),
+        danger = Color(0xFFF43F5E),
+        textPrimary = Color(0xFFF8FAFC),
+        textSecondary = Color(0xFF94A3B8)
+    )
+
+    AppThemePreset.DAYLIGHT_LAVENDER -> SaynudgePalette(
+        background = Color(0xFFF7F5FC),
+        surface = Color(0xFFFFFFFF),
+        surfaceVariant = Color(0xFFEDE8F8),
+        border = Color(0xFFD8CEEE),
+        accent = Color(0xFF7C3AED),
+        accentGlow = Color(0xFFA855F7),
+        accentSoft = Color(0xFFEDE9FE),
+        onAccent = Color(0xFFFFFFFF),
+        secondary = Color(0xFF4F46E5),
+        success = Color(0xFF059669),
+        danger = Color(0xFFE11D48),
+        textPrimary = Color(0xFF171128),
+        textSecondary = Color(0xFF5D5475),
+        isLight = true
+    )
 }
 
-private val SaynudgeDarkScheme = darkColorScheme(
-    primary = SaynudgeColors.Amber,
-    onPrimary = Color(0xFF161005),
-    primaryContainer = SaynudgeColors.AmberSoft,
-    onPrimaryContainer = Color(0xFFFDE68A),
-    secondary = SaynudgeColors.Sky,
-    onSecondary = Color(0xFF041A24),
-    tertiary = SaynudgeColors.Emerald,
-    background = SaynudgeColors.Background,
-    onBackground = SaynudgeColors.TextPrimary,
-    surface = SaynudgeColors.Surface,
-    onSurface = SaynudgeColors.TextPrimary,
-    surfaceVariant = SaynudgeColors.SurfaceVariant,
-    onSurfaceVariant = SaynudgeColors.TextSecondary,
-    outline = SaynudgeColors.Border,
-    error = SaynudgeColors.Rose,
-    onError = Color.White
-)
+val LocalSaynudgePalette = staticCompositionLocalOf { paletteForPreset(AppThemePreset.AMETHYST) }
+
+object SaynudgeThemeDefaults {
+    val palette: SaynudgePalette
+        @Composable get() = LocalSaynudgePalette.current
+}
 
 private val SaynudgeTypography = Typography(
     headlineMedium = TextStyle(
@@ -78,10 +174,56 @@ private val SaynudgeTypography = Typography(
 )
 
 @Composable
-fun SaynudgeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = SaynudgeDarkScheme,
-        typography = SaynudgeTypography,
-        content = content
-    )
+fun SaynudgeTheme(
+    preset: AppThemePreset = AppThemePreset.AMETHYST,
+    content: @Composable () -> Unit
+) {
+    val palette = paletteForPreset(preset)
+    val colorScheme = if (palette.isLight) {
+        lightColorScheme(
+            primary = palette.accent,
+            onPrimary = palette.onAccent,
+            primaryContainer = palette.accentSoft,
+            onPrimaryContainer = palette.accent,
+            secondary = palette.secondary,
+            onSecondary = Color.White,
+            tertiary = palette.success,
+            background = palette.background,
+            onBackground = palette.textPrimary,
+            surface = palette.surface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.surfaceVariant,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.border,
+            error = palette.danger,
+            onError = Color.White
+        )
+    } else {
+        darkColorScheme(
+            primary = palette.accent,
+            onPrimary = palette.onAccent,
+            primaryContainer = palette.accentSoft,
+            onPrimaryContainer = palette.textPrimary,
+            secondary = palette.secondary,
+            onSecondary = Color.White,
+            tertiary = palette.success,
+            background = palette.background,
+            onBackground = palette.textPrimary,
+            surface = palette.surface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.surfaceVariant,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.border,
+            error = palette.danger,
+            onError = Color.White
+        )
+    }
+
+    CompositionLocalProvider(LocalSaynudgePalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = SaynudgeTypography,
+            content = content
+        )
+    }
 }

@@ -22,15 +22,15 @@
   const samples = [
     {
       title: "Call dentist Friday at 15:00",
-      meta: "Nudge Fri 15:00 • Voice & text reset Sat 04:00 AM → 30-day Bin"
+      meta: "Nudge Fri 15:00 • Voice & text reset Sat 04:00 → 30-day Bin"
     },
     {
       title: "Pick up fresh sourdough bread",
-      meta: "No date spoken • Default 1-day note resets at 04:00 AM → 30-day Bin"
+      meta: "No date spoken • Default 1-day note resets at 04:00 → 30-day Bin"
     },
     {
       title: "Send invoice tomorrow at 09:00",
-      meta: "Nudge Tomorrow 09:00 • Synced via DAVx5 • Resets next 04:00 AM"
+      meta: "Nudge Tomorrow 09:00 • Synced via DAVx5 • Resets next 04:00"
     }
   ];
 
@@ -42,18 +42,16 @@
 
   modeChip.addEventListener("click", () => {
     offline = !offline;
-    modeChip.textContent = offline ? "Offline • 0 bytes" : "Groq Whisper Free";
+    modeChip.textContent = offline ? "Offline Vosk • 0 bytes" : "Groq Whisper Free";
     modeChip.classList.toggle("offline", offline);
   });
 
-  function startDemo(e) {
-    e.preventDefault();
-    if (recording) return;
+  function startDemo() {
     recording = true;
     startTs = Date.now();
     micBtn.classList.add("recording");
     timerEl.classList.add("active");
-    hintEl.textContent = "Listening... release finger to transcribe";
+    hintEl.textContent = "Listening... click again to simulate Vol+ & Vol− stop";
 
     waveTimer = window.setInterval(() => {
       const elapsedSec = Math.floor((Date.now() - startTs) / 1000);
@@ -70,13 +68,12 @@
   }
 
   function stopDemo() {
-    if (!recording) return;
     recording = false;
     window.clearInterval(waveTimer);
     micBtn.classList.remove("recording");
     timerEl.classList.remove("active");
     timerEl.textContent = "00:00";
-    hintEl.textContent = "Hold button to try interactive capture";
+    hintEl.textContent = "Click to simulate Vol+ & Vol− start / stop";
 
     bars.forEach((bar, i) => {
       bar.style.height = `${12 + Math.round(Math.sin(i * 0.5) * 6)}%`;
@@ -84,12 +81,13 @@
 
     const picked = samples[sampleIdx % samples.length];
     sampleIdx++;
-    const engineTag = offline ? "On-Device Offline" : "Groq Whisper v3 Turbo";
+    const engineTag = offline ? "Offline Vosk" : "Groq Whisper v3 Turbo";
     resultTitle.textContent = picked.title;
     resultMeta.textContent = `${engineTag} • ${picked.meta}`;
   }
 
-  micBtn.addEventListener("pointerdown", startDemo);
-  window.addEventListener("pointerup", stopDemo);
-  window.addEventListener("pointercancel", stopDemo);
+  micBtn.addEventListener("click", () => {
+    if (recording) stopDemo();
+    else startDemo();
+  });
 })();

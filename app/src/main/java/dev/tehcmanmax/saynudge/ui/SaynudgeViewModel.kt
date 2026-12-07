@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tehcmanmax.saynudge.SaynudgeApplication
+import dev.tehcmanmax.saynudge.ai.OfflineModelDownloadState
 import dev.tehcmanmax.saynudge.audio.VoiceRecorderController
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
-import dev.tehcmanmax.saynudge.reminders.NotificationHelper
+import dev.tehcmanmax.saynudge.domain.OfflineModelOption
+import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +36,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     private val settingsRepo = container.settingsRepository
     private val router = container.transcriptionRouter
     private val calendarManager = container.calendarSyncManager
+    private val voskManager = container.voskModelManager
     private val audioPlayer = container.audioPlayer
 
     val recorder = VoiceRecorderController(application, viewModelScope)
@@ -56,9 +60,17 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     )
 
     val playingReminderId: StateFlow<Long?> = audioPlayer.playingReminderId
+    val offlineDownloadState: StateFlow<OfflineModelDownloadState> = voskManager.downloadState
+    val installedOfflineModelIds: StateFlow<Set<String>> = voskManager.installedModelIds
 
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+
+    private val _isTestingApi = MutableStateFlow(false)
+    val isTestingApi: StateFlow<Boolean> = _isTestingApi.asStateFlow()
+
+    private val _apiTestStatus = MutableStateFlow<String?>(null)
+    val apiTestStatus: StateFlow<String?> = _apiTestStatus.asStateFlow()
 
     private val _lastCaptured = MutableStateFlow<CaptureBannerState?>(null)
     val lastCaptured: StateFlow<CaptureBannerState?> = _lastCaptured.asStateFlow()
@@ -71,6 +83,15 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     init {
         runLifecycleSweepQuietly()
+    }
+
+    fun toggleRecordingFromHardwareTrigger() {
+        if (_isProcessing.value) return
+        if (recorder.isRecording.value) {
+            stopAndProcessRecording()
+        } else {
+            startRecording()
+        }
     }
 
     fun startRecording(): Boolean {
@@ -175,9 +196,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun runLifecycleSweepNow() {
         viewModelScope.launch {
+            val resetLabel = ReminderLifecyclePolicy.formatResetTime(settingsRepo.currentSettings().resetTime)
             val report = repository.runLifecycleSweep()
             _statusMessage.value =
-                "4:00 AM lifecycle check: ${report.movedToBinCount} moved to Bin, ${report.permanentlyPurgedCount} permanently purged."
+                "$resetLabel reset check: ${report.movedToBinCount} moved to Bin, ${report.permanentlyPurgedCount} permanently purged."
         }
     }
 
@@ -199,8 +221,25 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setThemePreset(preset: AppThemePreset) {
+        viewModelScope.launch {
+            settingsRepo.setThemePreset(preset)
+        }
+    }
+
+    fun setDailyResetTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepo.setResetTime(hour, minute)
+            val newTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+            repository.applyNewResetTime(newTime)
+            _statusMessage.value =
+                "Daily reset time updated to ${ReminderLifecyclePolicy.formatResetTime(newTime)}."
+        }
+    }
+
     fun setAiProvider(provider: AiProviderType) {
         viewModelScope.launch {
+            _apiTestStatus.value = null
             settingsRepo.setAiProvider(provider)
         }
     }
@@ -212,10 +251,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setGeminiApiKey(key: String) {
+    fun setGeminiConfig(key: String, modelOverride: String) {
         viewModelScope.launch {
-            settingsRepo.setGeminiApiKey(key)
-            _statusMessage.value = "Gemini API key saved locally."
+            settingsRepo.setGeminiConfig(key, modelOverride)
+            _statusMessage.value = "Gemini settings saved locally."
         }
     }
 
@@ -226,16 +265,48 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setLockScreenNotificationEnabled(enabled: Boolean) {
+    fun testActiveAiProvider() {
         viewModelScope.launch {
-            settingsRepo.setLockScreenNotificationEnabled(enabled)
-            NotificationHelper.updateLockScreenShortcutNotification(app, enabled)
+            _isTestingApi.value = true
+            _apiTestStatus.value = "Testing connection..."
+            val current = settingsRepo.currentSettings()
+            val result = router.testOnlineProvider(current)
+            _apiTestStatus.value = result.fold(
+                onSuccess = { model -> "Connected ✓ Ready using $model" },
+                onFailure = { err -> "Failed: ${err.message ?: "unknown error"}" }
+            )
+            _isTestingApi.value = false
         }
     }
 
-    fun setAutoStartRecordingOnLockScreen(enabled: Boolean) {
+    fun downloadOfflineModel(option: OfflineModelOption) {
         viewModelScope.launch {
-            settingsRepo.setAutoStartRecordingOnLockScreen(enabled)
+            val current = settingsRepo.currentSettings()
+            if (current.offlineMode) {
+                _statusMessage.value = "Temporarily turn OFF Offline Mode to download the ${option.displayName} model, then switch it back ON."
+                return@launch
+            }
+            val result = voskManager.downloadModel(option)
+            result.onSuccess {
+                settingsRepo.setOfflineVoskModelId(option.id)
+                _statusMessage.value = "Downloaded ${option.displayName} offline model — ready for 100% offline use."
+            }.onFailure { err ->
+                _statusMessage.value = "Model download failed: ${err.message ?: "network error"}"
+            }
+        }
+    }
+
+    fun selectOfflineModel(option: OfflineModelOption) {
+        viewModelScope.launch {
+            settingsRepo.setOfflineVoskModelId(option.id)
+            _statusMessage.value = "Active offline model set to ${option.displayName}."
+        }
+    }
+
+    fun deleteOfflineModel(option: OfflineModelOption) {
+        viewModelScope.launch {
+            voskManager.deleteModel(option.id)
+            _statusMessage.value = "Removed ${option.displayName} offline model."
         }
     }
 

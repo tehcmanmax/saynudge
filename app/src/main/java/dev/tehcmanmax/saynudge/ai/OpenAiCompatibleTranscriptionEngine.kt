@@ -14,6 +14,7 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
+import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /**
@@ -59,44 +60,66 @@ class OpenAiCompatibleTranscriptionEngine(
     @Serializable
     private data class ChatResponse(val choices: List<ChatChoice> = emptyList())
 
-    override suspend fun transcribeAndParse(audioFile: File, now: ZonedDateTime): TranscriptionResult =
-        withContext(Dispatchers.IO) {
-            val transcript = requestAudioTranscription(audioFile).trim()
-            if (transcript.isEmpty()) {
-                return@withContext TranscriptionResult(
-                    rawTranscript = "",
-                    reminderTitle = "Voice reminder",
-                    scheduledDate = null,
-                    scheduledTime = null,
-                    hasExplicitDate = false,
-                    engineLabel = label,
-                    usedNetwork = true,
-                    warningMessage = "No speech was detected in the recording."
-                )
-            }
+    override suspend fun transcribeAndParse(
+        audioFile: File,
+        now: ZonedDateTime,
+        resetTime: LocalTime
+    ): TranscriptionResult = withContext(Dispatchers.IO) {
+        val transcript = requestAudioTranscription(audioFile).trim()
+        if (transcript.isEmpty()) {
+            return@withContext TranscriptionResult(
+                rawTranscript = "",
+                reminderTitle = "Voice reminder",
+                scheduledDate = null,
+                scheduledTime = null,
+                hasExplicitDate = false,
+                engineLabel = label,
+                usedNetwork = true,
+                warningMessage = "No speech was detected in the recording."
+            )
+        }
 
-            val llmExtraction = runCatching { requestDateExtraction(transcript, now) }.getOrNull()
-            if (llmExtraction != null) {
-                ExtractionJsonHelper.parsePayloadToResult(
-                    jsonBody = llmExtraction,
-                    fallbackTranscript = transcript,
-                    now = now,
-                    engineLabel = label,
-                    usedNetwork = true
-                )
-            } else {
-                val localParsed = NaturalDateParser.parse(transcript, now)
-                TranscriptionResult(
-                    rawTranscript = transcript,
-                    reminderTitle = localParsed.cleanedText,
-                    scheduledDate = localParsed.scheduledDate,
-                    scheduledTime = localParsed.scheduledTime,
-                    hasExplicitDate = localParsed.hasExplicitDate,
-                    engineLabel = "$label + Local Date Parser",
-                    usedNetwork = true
-                )
+        val llmExtraction = runCatching { requestDateExtraction(transcript, now, resetTime) }.getOrNull()
+        if (llmExtraction != null) {
+            ExtractionJsonHelper.parsePayloadToResult(
+                jsonBody = llmExtraction,
+                fallbackTranscript = transcript,
+                now = now,
+                engineLabel = label,
+                usedNetwork = true,
+                resetTime = resetTime
+            )
+        } else {
+            val localParsed = NaturalDateParser.parse(transcript, now, resetTime)
+            TranscriptionResult(
+                rawTranscript = transcript,
+                reminderTitle = localParsed.cleanedText,
+                scheduledDate = localParsed.scheduledDate,
+                scheduledTime = localParsed.scheduledTime,
+                hasExplicitDate = localParsed.hasExplicitDate,
+                engineLabel = "$label + Local Date Parser",
+                usedNetwork = true
+            )
+        }
+    }
+
+    suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanKey = apiKey.trim()
+            val reqBuilder = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/models")
+                .get()
+            if (cleanKey.isNotBlank()) {
+                reqBuilder.header("Authorization", "Bearer $cleanKey")
+            }
+            httpClient.newCall(reqBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("HTTP ${response.code}: check your API key or endpoint URL.")
+                }
+                sttModel
             }
         }
+    }
 
     private fun requestAudioTranscription(audioFile: File): String {
         val multipart = MultipartBody.Builder()
@@ -114,7 +137,7 @@ class OpenAiCompatibleTranscriptionEngine(
             .url("${baseUrl.trimEnd('/')}/audio/transcriptions")
             .post(multipart)
         if (apiKey.isNotBlank()) {
-            requestBuilder.header("Authorization", "Bearer $apiKey")
+            requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
         }
 
         httpClient.newCall(requestBuilder.build()).execute().use { response ->
@@ -128,7 +151,11 @@ class OpenAiCompatibleTranscriptionEngine(
         }
     }
 
-    private fun requestDateExtraction(transcript: String, now: ZonedDateTime): String? {
+    private fun requestDateExtraction(
+        transcript: String,
+        now: ZonedDateTime,
+        resetTime: LocalTime
+    ): String? {
         if (llmModel.isBlank()) return null
         val payload = ChatRequest(
             model = llmModel,
@@ -139,7 +166,7 @@ class OpenAiCompatibleTranscriptionEngine(
                 ),
                 ChatMessage(
                     role = "user",
-                    content = ExtractionJsonHelper.buildExtractionPrompt(now, transcript)
+                    content = ExtractionJsonHelper.buildExtractionPrompt(now, transcript, resetTime)
                 )
             )
         )
@@ -148,7 +175,7 @@ class OpenAiCompatibleTranscriptionEngine(
             .url("${baseUrl.trimEnd('/')}/chat/completions")
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
         if (apiKey.isNotBlank()) {
-            requestBuilder.header("Authorization", "Bearer $apiKey")
+            requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
         }
 
         httpClient.newCall(requestBuilder.build()).execute().use { response ->

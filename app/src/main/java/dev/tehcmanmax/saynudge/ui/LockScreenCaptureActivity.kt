@@ -1,14 +1,13 @@
 package dev.tehcmanmax.saynudge.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,16 +22,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
-import dev.tehcmanmax.saynudge.ui.screens.CaptureScreen
+import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
+import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 
 /**
- * Single-screen, distraction-free voice capture activity designed to launch
- * directly over the Android lock screen without requiring full device unlock.
+ * Single-screen, distraction-free voice capture activity launched directly over
+ * the Android lock screen when pressing Volume Up + Volume Down together.
+ * Pressing Volume Up + Volume Down again stops recording and transcribes immediately.
  */
 class LockScreenCaptureActivity : ComponentActivity() {
 
@@ -42,91 +42,73 @@ class LockScreenCaptureActivity : ComponentActivity() {
     }
 
     private val viewModel: SaynudgeViewModel by viewModels()
+    private val chordDetector = VolumeChordDetector()
     private var hasMicPermissionState by mutableStateOf(false)
-    private var handsFreeModeState by mutableStateOf(false)
+    private var isVolumeShortcutEnabledState by mutableStateOf(false)
+    private var autoStartedThisLaunch = false
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasMicPermissionState = granted
-    }
+    ) { granted -> hasMicPermissionState = granted }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         configureLockScreenWindow()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
+        applySaynudgeSystemBars(isLight = false)
 
-        hasMicPermissionState = checkMicPermission()
+        hasMicPermissionState = hasRecordAudioPermission()
+        isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
         val fromHardwareShortcut = intent?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
 
         setContent {
-            SaynudgeTheme {
-                val settings by viewModel.settings.collectAsState()
-                val isRecording by viewModel.recorder.isRecording.collectAsState()
-                val amplitudes by viewModel.recorder.amplitudes.collectAsState()
-                val elapsedMs by viewModel.recorder.elapsedMs.collectAsState()
-                val isProcessing by viewModel.isProcessing.collectAsState()
-                val lastCaptured by viewModel.lastCaptured.collectAsState()
-                val playingId by viewModel.playingReminderId.collectAsState()
-                val statusMsg by viewModel.statusMessage.collectAsState()
+            val settings by viewModel.settings.collectAsState()
+            val statusMsg by viewModel.statusMessage.collectAsState()
+            val snackbarHostState = remember { SnackbarHostState() }
+            var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
-                val snackbarHostState = remember { SnackbarHostState() }
-                var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
-
-                LaunchedEffect(statusMsg) {
-                    statusMsg?.let {
-                        snackbarHostState.showSnackbar(it)
-                        viewModel.consumeStatusMessage()
+            LaunchedEffect(settings.themePreset) {
+                applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
+            }
+            LaunchedEffect(statusMsg) {
+                statusMsg?.let {
+                    snackbarHostState.showSnackbar(it)
+                    viewModel.consumeStatusMessage()
+                }
+            }
+            LaunchedEffect(Unit) {
+                HardwareTriggerBus.toggleEvents.collect {
+                    if (hasMicPermissionState) {
+                        buzzHardwareConfirmation()
+                        viewModel.toggleRecordingFromHardwareTrigger()
+                    } else {
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
-
-                // Auto-start hands-free recording if launched via hardware chord or user setting
-                LaunchedEffect(hasMicPermissionState, settings.autoStartRecordingOnLockScreen) {
-                    val shouldAutoStart = fromHardwareShortcut || settings.autoStartRecordingOnLockScreen
-                    if (shouldAutoStart && hasMicPermissionState && !isRecording && lastCaptured == null) {
-                        if (viewModel.startRecording()) {
-                            handsFreeModeState = true
-                        }
-                    }
+            }
+            LaunchedEffect(hasMicPermissionState) {
+                if (fromHardwareShortcut && !autoStartedThisLaunch && hasMicPermissionState && !viewModel.recorder.isRecording.value) {
+                    autoStartedThisLaunch = true
+                    buzzHardwareConfirmation()
+                    viewModel.startRecording()
                 }
+            }
 
+            SaynudgeTheme(preset = settings.themePreset) {
                 Scaffold(
-                    containerColor = SaynudgeColors.Background,
+                    containerColor = SaynudgeThemeDefaults.palette.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) }
                 ) { innerPadding ->
-                    CaptureScreen(
+                    SaynudgeCaptureHost(
+                        viewModel = viewModel,
                         settings = settings,
-                        isRecording = isRecording,
-                        isProcessing = isProcessing,
-                        handsFreeActive = handsFreeModeState,
-                        amplitudes = amplitudes,
-                        elapsedMs = elapsedMs,
-                        lastCaptured = lastCaptured,
-                        playingReminderId = playingId,
                         isLockScreenMode = true,
                         hasMicPermission = hasMicPermissionState,
+                        isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
                         onRequestMicPermission = {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
-                        onToggleOfflineMode = viewModel::setOfflineMode,
-                        onPressStartRecording = {
-                            handsFreeModeState = false
-                            viewModel.startRecording()
-                        },
-                        onPressReleaseRecording = {
-                            viewModel.stopAndProcessRecording()
-                        },
-                        onTapStopHandsFree = {
-                            handsFreeModeState = false
-                            viewModel.stopAndProcessRecording()
-                        },
-                        onPlayReminder = viewModel::togglePlayback,
+                        onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
                         onEditReminder = { editingReminder = it },
-                        onUndoToBin = viewModel::moveToBin,
-                        onDismissBanner = viewModel::clearLastCaptured,
                         onCloseLockScreen = { finish() },
                         modifier = Modifier
                             .fillMaxSize()
@@ -147,6 +129,28 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        HardwareTriggerBus.setCaptureForeground(true)
+        hasMicPermissionState = hasRecordAudioPermission()
+        isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
+    }
+
+    override fun onPause() {
+        HardwareTriggerBus.setCaptureForeground(false)
+        chordDetector.reset()
+        super.onPause()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (chordDetector.onKeyEvent(event.keyCode, event.action, event.repeatCount, now)) {
+            HardwareTriggerBus.tryEmitToggle(now)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun configureLockScreenWindow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -160,10 +164,4 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-
-    private fun checkMicPermission(): Boolean =
-        ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
 }

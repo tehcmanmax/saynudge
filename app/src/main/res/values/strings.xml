@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Saynudge</string>
-    <string name="tile_label">Saynudge</string>
-    <string name="widget_label">Saynudge Quick Voice</string>
-    <string name="shortcut_capture_short">Voice Reminder</string>
-    <string name="shortcut_capture_long">Record Quick Voice Reminder</string>
     <string name="accessibility_service_label">Saynudge Volume Shortcut</string>
-    <string name="accessibility_service_description">Optional privacy-safe hardware trigger: press Volume Up + Volume Down together to launch Saynudge\'s voice capture screen over the lock screen. Saynudge cannot read screen content.</string>
+    <string name="accessibility_service_description">Privacy-safe hardware trigger: press Volume Up + Volume Down together to start or stop recording a voice reminder—even directly over your lock screen. Saynudge cannot read screen content.</string>
 </resources>
