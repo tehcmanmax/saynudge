@@ -5,7 +5,9 @@
   const hintEl = document.getElementById("micHint");
   const resultTitle = document.getElementById("demoTitle");
   const resultMeta = document.getElementById("demoMeta");
-  const modeChip = document.getElementById("modeChip");
+  const modeStatus = document.getElementById("modeStatus");
+  const toggleOnline = document.getElementById("toggleOnline");
+  const toggleOffline = document.getElementById("toggleOffline");
 
   if (!waveBox || !micBtn) return;
 
@@ -26,7 +28,7 @@
     },
     {
       title: "Pick up fresh sourdough bread",
-      meta: "No date spoken • Default 1-day note resets at 04:00 → 30-day Bin"
+      meta: "No date spoken • 1-day note resets at 04:00 → 30-day Bin"
     },
     {
       title: "Send invoice tomorrow at 09:00",
@@ -40,11 +42,30 @@
   let waveTimer = null;
   let startTs = 0;
 
-  modeChip.addEventListener("click", () => {
-    offline = !offline;
-    modeChip.textContent = offline ? "Offline Vosk • 0 bytes" : "Groq Whisper Free";
-    modeChip.classList.toggle("offline", offline);
-  });
+  function setOfflineMode(nextOffline) {
+    offline = nextOffline;
+    if (modeStatus) {
+      modeStatus.textContent = offline ? "Offline" : "Online";
+    }
+    if (toggleOnline && toggleOffline) {
+      toggleOnline.classList.toggle("active", !offline);
+      toggleOnline.setAttribute("aria-pressed", String(!offline));
+      toggleOffline.classList.toggle("active", offline);
+      toggleOffline.setAttribute("aria-pressed", String(offline));
+    }
+    const activeSample = samples[(sampleIdx + samples.length - 1) % samples.length];
+    const engineTag = offline ? "Offline Vosk (0 bytes)" : "Groq Whisper v3 Turbo";
+    if (!recording && resultMeta && activeSample) {
+      resultMeta.textContent = `${engineTag} • ${activeSample.meta}`;
+    }
+  }
+
+  if (toggleOnline) {
+    toggleOnline.addEventListener("click", () => setOfflineMode(false));
+  }
+  if (toggleOffline) {
+    toggleOffline.addEventListener("click", () => setOfflineMode(true));
+  }
 
   function startDemo() {
     recording = true;
@@ -73,7 +94,7 @@
     micBtn.classList.remove("recording");
     timerEl.classList.remove("active");
     timerEl.textContent = "00:00";
-    hintEl.textContent = "Click to simulate Vol+ & Vol− start / stop";
+    hintEl.textContent = "Click to simulate physical Vol+ & Vol− start / stop";
 
     bars.forEach((bar, i) => {
       bar.style.height = `${12 + Math.round(Math.sin(i * 0.5) * 6)}%`;
@@ -81,7 +102,7 @@
 
     const picked = samples[sampleIdx % samples.length];
     sampleIdx++;
-    const engineTag = offline ? "Offline Vosk" : "Groq Whisper v3 Turbo";
+    const engineTag = offline ? "Offline Vosk (0 bytes)" : "Groq Whisper v3 Turbo";
     resultTitle.textContent = picked.title;
     resultMeta.textContent = `${engineTag} • ${picked.meta}`;
   }

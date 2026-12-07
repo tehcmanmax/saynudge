@@ -1,0 +1,45 @@
+# Saynudge — Robots & AI Search Crawler Policy
+# Open-source, privacy-focused lock-screen voice reminder app for Android
+# LLM & AI Search Directory: https://tehcmanmax.github.io/saynudge/llms.txt
+
+User-agent: *
+Allow: /
+
+# Explicitly welcome AI search engines and agentic browsers (Perplexity, Comet, ChatGPT, Claude)
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: DuckDuckBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+Sitemap: https://tehcmanmax.github.io/saynudge/sitemap.xml
