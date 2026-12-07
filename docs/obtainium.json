@@ -1,0 +1,13 @@
+{
+  "apps": [
+    {
+      "id": "dev.tehcmanmax.saynudge",
+      "url": "https://github.com/tehcmanmax/saynudge",
+      "author": "tehcmanmax",
+      "name": "Saynudge",
+      "preferredApkIndex": 0,
+      "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"\",\"filterReleaseNotesByRegEx\":\"\",\"verifyLatestTag\":false,\"sortMethodChoice\":\"date\",\"useLatestAssetDateAsReleaseDate\":false,\"releaseTitleAsVersion\":false,\"trackOnly\":false,\"versionExtractionRegEx\":\"\",\"matchGroupToUse\":\"\",\"versionDetection\":true,\"apkFilterRegEx\":\"saynudge-v.*\\\\.apk$\",\"invertAPKFilter\":false,\"autoApkFilterByArch\":false,\"appName\":\"\",\"exemptFromBackgroundUpdates\":false,\"skipUpdateNotifications\":false,\"about\":\"Open-source, privacy-focused Android lock-screen voice reminders with free AI transcription, hard offline mode, 4:00 AM daily reset to a 30-day Bin, and DAVx5 calendar sync.\"}"
+    }
+  ],
+  "settings": null
+}

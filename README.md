@@ -3,6 +3,7 @@
 **Instant, privacy-focused lock-screen voice reminders for Android.**
 
 [![Landing Page](https://img.shields.io/badge/Landing%20Page-tehcmanmax.github.io%2Fsaynudge-f59e0b?style=flat-square)](https://tehcmanmax.github.io/saynudge/)
+[![Import in Obtainium](https://img.shields.io/badge/Import_in-Obtainium-5B83B0?style=flat-square&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-10b981?style=flat-square)](./LICENSE)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android%208.0%2B-38bdf8?style=flat-square)](#building-from-source)
 
@@ -39,6 +40,30 @@ Saynudge is an open-source, Android-only voice reminder app built with Kotlin, J
 - **Privacy by Design**
   - Zero analytics, zero telemetry, zero ads, `android:allowBackup="false"`.
   - No camera, no location, no contacts, no SMS/phone permissions. See [PRIVACY.md](./PRIVACY.md).
+
+---
+
+## Install with Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) installs and auto-updates Saynudge directly from GitHub Releases with no Play Store required:
+
+### Option 1 — 1-Click Import in Obtainium
+Tap the button below on your Android phone (desktop browsers show Obtainium's redirect page):
+
+[![Import Saynudge in Obtainium](https://img.shields.io/badge/Import_in-Obtainium-F59E0B?style=for-the-badge&logo=android&logoColor=161005)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
+
+Direct deep link:
+```text
+obtainium://add/https://github.com/tehcmanmax/saynudge
+```
+
+### Option 2 — Import Obtainium JSON Config (Pre-Configured APK Filter)
+1. Download [`obtainium/saynudge-obtainium.json`](./obtainium/saynudge-obtainium.json) (or from `https://tehcmanmax.github.io/saynudge/obtainium.json`).
+2. Open **Obtainium → Import / Export → Obtainium Import** and pick the downloaded JSON file.
+
+### Option 3 — Manual Add
+1. Open **Obtainium → Add App**.
+2. Paste `https://github.com/tehcmanmax/saynudge` and tap **Add**.
 
 ---
 
