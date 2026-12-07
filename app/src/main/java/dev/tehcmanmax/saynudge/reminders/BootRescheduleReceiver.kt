@@ -14,12 +14,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val container = app.container
-                container.reminderRepository.rescheduleAllActiveAlarms()
-                val settings = container.settingsRepository.currentSettings()
-                if (settings.lockScreenNotificationEnabled) {
-                    NotificationHelper.updateLockScreenShortcutNotification(context, true)
-                }
+                app.container.reminderRepository.rescheduleAllActiveAlarms()
             } finally {
                 pendingResult.finish()
             }

@@ -88,6 +88,7 @@ fun SettingsScreen(
     apiTestStatus: String?,
     offlineDownloadState: OfflineModelDownloadState,
     installedOfflineModelIds: Set<String>,
+    isVolumeShortcutEnabled: Boolean,
     onToggleOfflineMode: (Boolean) -> Unit,
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSetDailyResetTime: (Int, Int) -> Unit,
@@ -99,9 +100,6 @@ fun SettingsScreen(
     onDownloadOfflineModel: (OfflineModelOption) -> Unit,
     onSelectOfflineModel: (OfflineModelOption) -> Unit,
     onDeleteOfflineModel: (OfflineModelOption) -> Unit,
-    onToggleLockScreenNotif: (Boolean) -> Unit,
-    onToggleAutoStartLockScreen: (Boolean) -> Unit,
-    onLaunchLockScreenPreview: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onToggleCalendarSync: (Boolean) -> Unit,
     onRequestCalendarPermissions: () -> Unit,
@@ -610,9 +608,9 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Lock-Screen Quick Launch Triggers
+        // 6. Hardware Volume Up + Volume Down Capture Trigger (Only Recording Trigger)
         SectionCard(
-            title = "Lock-Screen Voice Capture Triggers",
+            title = "Volume Up + Down Trigger",
             icon = Icons.Rounded.Lock,
             accent = palette.secondary
         ) {
@@ -621,74 +619,38 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Lock-Screen Shortcut Notification",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = "Shows a silent one-tap capture button right on your Android & Pixel lock screen.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                }
-                Switch(
-                    checked = settings.lockScreenNotificationEnabled,
-                    onCheckedChange = onToggleLockScreenNotif
+                Text(
+                    text = "Lock-Screen Hardware Shortcut",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = if (isVolumeShortcutEnabled) "Enabled ✓" else "Not enabled",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isVolumeShortcutEnabled) palette.success else palette.accent
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Auto-Start Recording on Lock Screen",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = "Start recording immediately when triggered from a hardware button or Quick Settings tile.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                }
-                Switch(
-                    checked = settings.autoStartRecordingOnLockScreen,
-                    onCheckedChange = onToggleAutoStartLockScreen
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "• Quick Settings Tile: Pull down Quick Settings → Edit → add \"Saynudge\" (works on lock screen).\n" +
-                    "• Widget & Shortcut: Long-press home screen → Widgets → add \"Saynudge Quick Voice\".\n" +
-                    "• Hardware Volume Chord (Opt-In): Enable Saynudge Volume Shortcut in Accessibility to trigger capture by pressing Volume Up + Volume Down together.",
+                text = "Press Volume Up + Volume Down together to start recording directly over your lock screen (or inside Saynudge). Press Volume Up + Volume Down again to stop and transcribe.\n\nPrivacy note: Saynudge Volume Shortcut declares canRetrieveWindowContent=\"false\" so Android strictly prevents it from reading screen content.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onLaunchLockScreenPreview,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Test Capture Screen")
-                }
-                OutlinedButton(
-                    onClick = onOpenAccessibilitySettings,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Volume Shortcut")
-                }
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isVolumeShortcutEnabled) "Manage Volume Shortcut in Accessibility" else "Enable Volume Shortcut in Accessibility",
+                    color = palette.onAccent
+                )
             }
         }
 

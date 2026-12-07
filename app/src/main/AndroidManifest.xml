@@ -51,42 +51,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Minimalist single-screen capture activity that launches directly over the lock screen -->
+        <!-- Minimalist single-screen capture activity that launches directly over the lock screen via Volume Up + Down -->
         <activity
             android:name=".ui.LockScreenCaptureActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:taskAffinity=".capture"
-            android:theme="@style/Theme.Saynudge.Capture">
-            <intent-filter>
-                <action android:name="dev.tehcmanmax.saynudge.action.QUICK_CAPTURE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.Saynudge.Capture" />
 
-        <!-- Quick Settings Tile (accessible directly from the Android lock screen) -->
-        <service
-            android:name=".triggers.QuickCaptureTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_mic_tile"
-            android:label="@string/tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
-        </service>
-
-        <!-- Strictly opt-in hardware volume-key shortcut service (never reads screen content) -->
+        <!-- Hardware Volume Up + Volume Down capture trigger (never reads screen content) -->
         <service
             android:name=".triggers.VolumeShortcutAccessibilityService"
             android:exported="false"
@@ -100,19 +77,6 @@
                 android:resource="@xml/volume_shortcut_accessibility" />
         </service>
 
-        <!-- Home / Lock-screen quick-capture widget -->
-        <receiver
-            android:name=".triggers.SaynudgeWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/saynudge_widget_info" />
-        </receiver>
-
         <!-- Reminder notification alarm & action receiver -->
         <receiver
             android:name=".reminders.ReminderAlarmReceiver"
@@ -125,7 +89,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Reschedule alarms and 4:00 AM daily reset after reboot or time/timezone changes -->
+        <!-- Reschedule alarms and daily reset after reboot or time/timezone changes -->
         <receiver
             android:name=".reminders.BootRescheduleReceiver"
             android:exported="false">

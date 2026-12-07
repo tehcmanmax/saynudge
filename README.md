@@ -9,19 +9,15 @@
 
 > **Website / Landing Page:** [https://tehcmanmax.github.io/saynudge/](https://tehcmanmax.github.io/saynudge/)
 
-Saynudge is an open-source, Android-only voice reminder app built with Kotlin, Jetpack Compose, and Material 3. It opens a single minimalist waveform screen right over your lock screen: hold the button, speak your reminder (with or without a date), lift your finger, and Saynudge transcribes your voice, extracts the date/time, schedules the notification, optionally syncs via **DAVx5**, and sweeps expired reminders cleanly into a 30-day Bin at **4:00 AM**.
+Saynudge is an open-source, Android-only voice reminder app built with Kotlin, Jetpack Compose, and Material 3. Press **Volume Up + Volume Down together** from your lock screen (or inside the app) to launch a single distraction-free moving waveform screen and start recording immediately—no on-screen record buttons. Press **Volume Up + Volume Down** again to stop, transcribe with free AI models or 100% offline Vosk, schedule notifications, optionally sync via **DAVx5**, and sweep expired reminders cleanly into a 30-day Bin at your chosen daily reset time.
 
 ---
 
 ## Key Features
 
-- **Lock-Screen Quick Capture (`showWhenLocked`)**
-  - Distraction-free single screen with a real-time 16 kHz audio waveform visualizer and tactile press-and-hold / release-to-transcribe workflow.
-  - Works seamlessly within Android's lock-screen constraints via four native triggers:
-    1. **Quick Settings Tile** (`Saynudge`) — usable directly from the lock screen.
-    2. **Optional Silent Lock-Screen Shortcut Notification** — one-tap launch right on the lock screen.
-    3. **App Shortcuts & Home/Lock Widget**.
-    4. **Strictly Opt-In Volume-Key Chord Shortcut** (`Volume Up + Volume Down`) via an Accessibility Service configured with `canRetrieveWindowContent="false"` (cannot read screen content).
+- **Hardware-Only Lock-Screen Capture (`Volume Up + Volume Down`)**
+  - Distraction-free single screen (`showWhenLocked`) with a real-time 16 kHz dynamic voice waveform visualizer and **zero on-screen record buttons**.
+  - Press **Volume Up + Volume Down together** anywhere (including over the lock screen) via the privacy-safe Accessibility Service (`canRetrieveWindowContent="false"`, cannot read screen content) to open Saynudge and immediately start recording; press **Volume Up + Volume Down** again to stop and transcribe.
 - **Generous Free AI Speech Recognition + Self-Hosted Support**
   - **Groq Free Tier (Default):** `whisper-large-v3-turbo` + `llama-3.3-70b-versatile` — up to **8 hours of audio / 2,000 requests per day free** with no credit card required.
   - **Google AI Studio Free Tier:** Auto-discovers the best active `generateContent` Flash model for your API key via `/v1beta/models` (automatically cascading past retired/404 aliases) with an in-app **Test Key** button.
@@ -76,8 +72,8 @@ obtainium://add/https://github.com/tehcmanmax/saynudge
    - **Groq Free Tier (Recommended):** Create a free key (no card) at [console.groq.com/keys](https://console.groq.com/keys) and paste it into Saynudge.
    - **Google Gemini Free Tier:** Create a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
    - **Offline Mode:** Toggle **In-App Offline Mode** ON for 100% local, zero-network operation.
-3. **Add a lock-screen trigger** in **Settings → Lock-Screen Voice Capture Triggers** (Quick Settings tile, silent lock-screen notification, widget, or opt-in Volume Up+Down chord).
-4. *(Optional)* Enable **Calendar & DAVx5 Synchronization** in **Settings** and select your DAVx5 CalDAV calendar.
+3. **Enable the Volume Up + Volume Down lock-screen trigger** in **Settings → Volume Up + Down Trigger → Enable Volume Shortcut in Accessibility**.
+4. *(Optional)* Customize your **Theme**, **Daily Reset Time**, downloadable **Vosk Offline Speech Model**, or **Calendar & DAVx5 Synchronization** in **Settings**.
 
 ---
 
@@ -108,7 +104,7 @@ app/src/main/java/dev/tehcmanmax/saynudge/
 ├── domain/      # 04:00 AM lifecycle policy & deterministic local date/time parser
 ├── network/     # OfflineModeGate & OfflineGuardInterceptor
 ├── reminders/   # AlarmManager exact scheduling, 04:00 AM worker, notifications, boot receiver
-├── triggers/    # Quick Settings Tile, AppWidget, Opt-in Volume-Key Accessibility Service
+├── triggers/    # Volume Up + Volume Down Accessibility Service & HardwareTriggerBus
 └── ui/          # Jetpack Compose Material 3 screens & LockScreenCaptureActivity
 docs/            # Static GitHub Pages landing page (https://tehcmanmax.github.io/saynudge/)
 ```

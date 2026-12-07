@@ -43,8 +43,6 @@ class SettingsRepository(
         val CUSTOM_STT_MODEL = stringPreferencesKey("custom_stt_model")
         val CUSTOM_LLM_MODEL = stringPreferencesKey("custom_llm_model")
         val OFFLINE_VOSK_MODEL = stringPreferencesKey("offline_vosk_model")
-        val LOCK_SCREEN_NOTIF = booleanPreferencesKey("lock_screen_notif")
-        val AUTO_RECORD_LOCK_SCREEN = booleanPreferencesKey("auto_record_lock_screen")
         val CALENDAR_SYNC_ENABLED = booleanPreferencesKey("calendar_sync_enabled")
         val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
         val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
@@ -72,8 +70,6 @@ class SettingsRepository(
             customSttModel = prefs[Keys.CUSTOM_STT_MODEL] ?: "whisper-1",
             customLlmModel = prefs[Keys.CUSTOM_LLM_MODEL] ?: "llama3.2",
             offlineVoskModelId = prefs[Keys.OFFLINE_VOSK_MODEL] ?: OfflineModelOption.EN_US.id,
-            lockScreenNotificationEnabled = prefs[Keys.LOCK_SCREEN_NOTIF] ?: false,
-            autoStartRecordingOnLockScreen = prefs[Keys.AUTO_RECORD_LOCK_SCREEN] ?: false,
             calendarSyncEnabled = prefs[Keys.CALENDAR_SYNC_ENABLED] ?: false,
             selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
@@ -125,14 +121,6 @@ class SettingsRepository(
 
     suspend fun setOfflineVoskModelId(modelId: String) {
         dataStore.edit { it[Keys.OFFLINE_VOSK_MODEL] = modelId }
-    }
-
-    suspend fun setLockScreenNotificationEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.LOCK_SCREEN_NOTIF] = enabled }
-    }
-
-    suspend fun setAutoStartRecordingOnLockScreen(enabled: Boolean) {
-        dataStore.edit { it[Keys.AUTO_RECORD_LOCK_SCREEN] = enabled }
     }
 
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {

@@ -45,8 +45,8 @@ import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.CaptureBannerState
-import dev.tehcmanmax.saynudge.ui.components.HoldToRecordButton
 import dev.tehcmanmax.saynudge.ui.components.LiveWaveformCanvas
+import dev.tehcmanmax.saynudge.ui.components.VolumeTriggerStatusIndicator
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalTime
@@ -59,7 +59,6 @@ fun CaptureScreen(
     settings: AppSettings,
     isRecording: Boolean,
     isProcessing: Boolean,
-    handsFreeActive: Boolean,
     amplitudes: List<Float>,
     currentLevel: Float,
     elapsedMs: Long,
@@ -67,11 +66,10 @@ fun CaptureScreen(
     playingReminderId: Long?,
     isLockScreenMode: Boolean,
     hasMicPermission: Boolean,
+    isVolumeShortcutEnabled: Boolean,
     onRequestMicPermission: () -> Unit,
+    onOpenVolumeShortcutSettings: () -> Unit,
     onToggleOfflineMode: (Boolean) -> Unit,
-    onPressStartRecording: () -> Unit,
-    onPressReleaseRecording: () -> Unit,
-    onTapStopHandsFree: () -> Unit,
     onPlayReminder: (ReminderEntity) -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
     onUndoToBin: (Long) -> Unit,
@@ -129,7 +127,7 @@ fun CaptureScreen(
             }
         }
 
-        // Centerpiece: Real-time moving audio wave & timer
+        // Centerpiece: Real-time moving voice waveform & timer
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -152,7 +150,7 @@ fun CaptureScreen(
                         color = if (isRecording) palette.accent.copy(alpha = 0.65f) else palette.border,
                         shape = RoundedCornerShape(24.dp)
                     )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 LiveWaveformCanvas(
                     amplitudes = amplitudes,
@@ -167,7 +165,7 @@ fun CaptureScreen(
                 text = if (hasMicPermission) {
                     "Say a task & optional date — e.g. \"Call dentist Friday at 3 PM\".\nDefault reminders reset to Bin at $resetLabel."
                 } else {
-                    "Microphone access is needed to capture voice reminders."
+                    "Microphone access is required to record voice reminders."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary,
@@ -182,7 +180,7 @@ fun CaptureScreen(
             }
         }
 
-        // Captured confirmation card (appears right after lifting finger)
+        // Captured confirmation card (appears right after stopping via Vol+ & Vol-)
         AnimatedVisibility(visible = lastCaptured != null) {
             lastCaptured?.let { banner ->
                 CapturedConfirmationCard(
@@ -196,18 +194,29 @@ fun CaptureScreen(
             }
         }
 
-        // Tactile Hold-to-Record button
-        HoldToRecordButton(
-            isRecording = isRecording,
-            isProcessing = isProcessing,
-            handsFreeActive = handsFreeActive,
-            onPressStart = {
-                if (hasMicPermission) onPressStartRecording() else onRequestMicPermission()
-            },
-            onPressRelease = onPressReleaseRecording,
-            onTapStopHandsFree = onTapStopHandsFree,
-            modifier = Modifier.padding(bottom = if (isLockScreenMode) 22.dp else 8.dp)
-        )
+        // Hardware-only Volume Up + Volume Down indicator (no on-screen record button)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = if (isLockScreenMode) 18.dp else 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            VolumeTriggerStatusIndicator(
+                isRecording = isRecording,
+                isProcessing = isProcessing
+            )
+
+            if (!isVolumeShortcutEnabled && !isLockScreenMode) {
+                Spacer(modifier = Modifier.height(6.dp))
+                TextButton(onClick = onOpenVolumeShortcutSettings) {
+                    Text(
+                        text = "Enable Lock-Screen Vol+ & Vol− Shortcut in Accessibility",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent
+                    )
+                }
+            }
+        }
     }
 }
 

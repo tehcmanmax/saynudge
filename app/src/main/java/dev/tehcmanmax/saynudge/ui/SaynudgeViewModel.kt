@@ -13,7 +13,6 @@ import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
-import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,6 +83,15 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     init {
         runLifecycleSweepQuietly()
+    }
+
+    fun toggleRecordingFromHardwareTrigger() {
+        if (_isProcessing.value) return
+        if (recorder.isRecording.value) {
+            stopAndProcessRecording()
+        } else {
+            startRecording()
+        }
     }
 
     fun startRecording(): Boolean {
@@ -299,19 +307,6 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             voskManager.deleteModel(option.id)
             _statusMessage.value = "Removed ${option.displayName} offline model."
-        }
-    }
-
-    fun setLockScreenNotificationEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepo.setLockScreenNotificationEnabled(enabled)
-            NotificationHelper.updateLockScreenShortcutNotification(app, enabled)
-        }
-    }
-
-    fun setAutoStartRecordingOnLockScreen(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepo.setAutoStartRecordingOnLockScreen(enabled)
         }
     }
 

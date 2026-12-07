@@ -68,9 +68,6 @@ class SaynudgeApplication : Application() {
             val settings = container.settingsRepository.currentSettings()
             container.offlineModeGate.setOffline(settings.offlineMode)
             container.reminderScheduler.scheduleNextDailyReset(resetTime = settings.resetTime)
-            if (settings.lockScreenNotificationEnabled) {
-                NotificationHelper.updateLockScreenShortcutNotification(this@SaynudgeApplication, true)
-            }
             container.reminderRepository.runLifecycleSweep()
         }
     }

@@ -6,7 +6,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -40,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
+import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.BinScreen
 import dev.tehcmanmax.saynudge.ui.screens.CaptureScreen
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
@@ -58,8 +65,10 @@ private enum class MainTab(val label: String) {
 class MainActivity : ComponentActivity() {
 
     private val viewModel: SaynudgeViewModel by viewModels()
+    private val chordDetector = VolumeChordDetector()
     private var hasMicPermissionState by mutableStateOf(false)
     private var hasCalendarPermissionState by mutableStateOf(false)
+    private var isVolumeShortcutEnabledState by mutableStateOf(false)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -98,14 +107,27 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsState()
+            var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
 
             LaunchedEffect(settings.themePreset) {
                 applySystemBars(isLight = settings.themePreset.isLight)
             }
 
+            // Hardware Volume Up + Volume Down starts/stops recording and brings Capture tab into view
+            LaunchedEffect(Unit) {
+                HardwareTriggerBus.toggleEvents.collect {
+                    selectedTab = MainTab.CAPTURE
+                    if (hasMicPermissionState) {
+                        buzzConfirmation()
+                        viewModel.toggleRecordingFromHardwareTrigger()
+                    } else {
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+            }
+
             SaynudgeTheme(preset = settings.themePreset) {
                 val palette = SaynudgeThemeDefaults.palette
-                var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
                 val activeReminders by viewModel.activeReminders.collectAsState()
                 val binnedReminders by viewModel.binnedReminders.collectAsState()
                 val isRecording by viewModel.recorder.isRecording.collectAsState()
@@ -186,7 +208,6 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 isRecording = isRecording,
                                 isProcessing = isProcessing,
-                                handsFreeActive = false,
                                 amplitudes = amplitudes,
                                 currentLevel = currentLevel,
                                 elapsedMs = elapsedMs,
@@ -194,13 +215,16 @@ class MainActivity : ComponentActivity() {
                                 playingReminderId = playingId,
                                 isLockScreenMode = false,
                                 hasMicPermission = hasMicPermissionState,
+                                isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
                                 onRequestMicPermission = {
                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 },
+                                onOpenVolumeShortcutSettings = {
+                                    runCatching {
+                                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    }
+                                },
                                 onToggleOfflineMode = viewModel::setOfflineMode,
-                                onPressStartRecording = { viewModel.startRecording() },
-                                onPressReleaseRecording = viewModel::stopAndProcessRecording,
-                                onTapStopHandsFree = viewModel::stopAndProcessRecording,
                                 onPlayReminder = viewModel::togglePlayback,
                                 onEditReminder = { editingReminder = it },
                                 onUndoToBin = viewModel::moveToBin,
@@ -253,6 +277,7 @@ class MainActivity : ComponentActivity() {
                                 apiTestStatus = apiTestStatus,
                                 offlineDownloadState = offlineDownloadState,
                                 installedOfflineModelIds = installedOfflineModels,
+                                isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
                                 onToggleOfflineMode = viewModel::setOfflineMode,
                                 onSelectThemePreset = viewModel::setThemePreset,
                                 onSetDailyResetTime = viewModel::setDailyResetTime,
@@ -264,18 +289,6 @@ class MainActivity : ComponentActivity() {
                                 onDownloadOfflineModel = viewModel::downloadOfflineModel,
                                 onSelectOfflineModel = viewModel::selectOfflineModel,
                                 onDeleteOfflineModel = viewModel::deleteOfflineModel,
-                                onToggleLockScreenNotif = { enabled ->
-                                    if (enabled) requestNotificationPermissionIfNeeded()
-                                    viewModel.setLockScreenNotificationEnabled(enabled)
-                                },
-                                onToggleAutoStartLockScreen = viewModel::setAutoStartRecordingOnLockScreen,
-                                onLaunchLockScreenPreview = {
-                                    startActivity(
-                                        Intent(this, LockScreenCaptureActivity::class.java).apply {
-                                            action = LockScreenCaptureActivity.ACTION_QUICK_CAPTURE
-                                        }
-                                    )
-                                },
                                 onOpenAccessibilitySettings = {
                                     runCatching {
                                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -321,7 +334,35 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        HardwareTriggerBus.setCaptureForeground(true)
         refreshPermissionStates()
+    }
+
+    override fun onPause() {
+        HardwareTriggerBus.setCaptureForeground(false)
+        chordDetector.reset()
+        super.onPause()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (chordDetector.onKeyEvent(event.keyCode, event.action, event.repeatCount, now)) {
+            HardwareTriggerBus.tryEmitToggle(now)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun buzzConfirmation() {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
     }
 
     private fun applySystemBars(isLight: Boolean) {
@@ -339,6 +380,7 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         hasCalendarPermissionState = viewModel.hasCalendarPermissions()
+        isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
     }
 
     private fun requestNotificationPermissionIfNeeded() {

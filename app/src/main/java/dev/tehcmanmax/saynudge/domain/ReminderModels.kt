@@ -152,8 +152,6 @@ data class AppSettings(
     val customSttModel: String = "whisper-1",
     val customLlmModel: String = "llama3.2",
     val offlineVoskModelId: String = OfflineModelOption.EN_US.id,
-    val lockScreenNotificationEnabled: Boolean = false,
-    val autoStartRecordingOnLockScreen: Boolean = false,
     val calendarSyncEnabled: Boolean = false,
     val selectedCalendarId: Long? = null,
     val selectedCalendarName: String = "",
