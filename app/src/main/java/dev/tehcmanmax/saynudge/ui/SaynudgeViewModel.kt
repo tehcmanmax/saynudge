@@ -214,9 +214,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settingsRepo.setOfflineMode(enabled)
             _statusMessage.value = if (enabled) {
-                "Offline Mode ON — all outbound network calls blocked."
+                "Offline — all outbound network requests blocked."
             } else {
-                "Offline Mode OFF — online AI speech recognition allowed."
+                "Online — cloud AI speech recognition enabled."
             }
         }
     }

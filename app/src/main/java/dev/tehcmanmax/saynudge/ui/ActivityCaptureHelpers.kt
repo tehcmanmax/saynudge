@@ -87,7 +87,6 @@ fun SaynudgeCaptureHost(
         isVolumeShortcutEnabled = isVolumeShortcutEnabled,
         onRequestMicPermission = onRequestMicPermission,
         onOpenVolumeShortcutSettings = onOpenVolumeShortcutSettings,
-        onToggleOfflineMode = viewModel::setOfflineMode,
         onPlayReminder = viewModel::togglePlayback,
         onEditReminder = onEditReminder,
         onUndoToBin = viewModel::moveToBin,

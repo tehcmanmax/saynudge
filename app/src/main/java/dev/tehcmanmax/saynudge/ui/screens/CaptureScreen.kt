@@ -3,7 +3,6 @@ package dev.tehcmanmax.saynudge.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +23,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -69,7 +66,6 @@ fun CaptureScreen(
     isVolumeShortcutEnabled: Boolean,
     onRequestMicPermission: () -> Unit,
     onOpenVolumeShortcutSettings: () -> Unit,
-    onToggleOfflineMode: (Boolean) -> Unit,
     onPlayReminder: (ReminderEntity) -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
     onUndoToBin: (Long) -> Unit,
@@ -110,9 +106,11 @@ fun CaptureScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PrivacyModePill(
-                    offlineMode = settings.offlineMode,
-                    onClick = { onToggleOfflineMode(!settings.offlineMode) }
+                Text(
+                    text = if (settings.offlineMode) "Offline" else "Online",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (settings.offlineMode) palette.textPrimary else palette.textSecondary,
+                    fontWeight = if (settings.offlineMode) FontWeight.SemiBold else FontWeight.Normal
                 )
                 if (isLockScreenMode && onCloseLockScreen != null) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -217,39 +215,6 @@ fun CaptureScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PrivacyModePill(
-    offlineMode: Boolean,
-    onClick: () -> Unit
-) {
-    val palette = SaynudgeThemeDefaults.palette
-    val bg = if (offlineMode) palette.success.copy(alpha = 0.16f) else palette.surfaceVariant
-    val fg = if (offlineMode) palette.success else palette.secondary
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .border(1.dp, fg.copy(alpha = 0.45f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = if (offlineMode) Icons.Rounded.WifiOff else Icons.Rounded.Wifi,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = if (offlineMode) "Offline" else "AI Online",
-            style = MaterialTheme.typography.labelMedium,
-            color = fg,
-            fontWeight = FontWeight.SemiBold
-        )
     }
 }
 

@@ -1,5 +1,8 @@
 package dev.tehcmanmax.saynudge.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -268,41 +272,54 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Offline Mode Master Kill-Switch
+        // 3. Connection Mode (Online default / Offline — shared animated theme styling)
         SectionCard(
-            title = "In-App Offline Mode",
+            title = "Connection",
             icon = Icons.Rounded.WifiOff,
-            accent = palette.success
+            accent = palette.accent
         ) {
+            val isOnline = !settings.offlineMode
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surfaceVariant)
+                    .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (settings.offlineMode) "Offline Mode Active" else "Allow Online AI Requests",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (settings.offlineMode) palette.success else palette.textPrimary
-                    )
-                    Text(
-                        text = "Blocks every outbound HTTP request at the network layer and runs strictly on-device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = settings.offlineMode,
-                    onCheckedChange = onToggleOfflineMode
+                ConnectionModeSegment(
+                    label = "Online",
+                    selected = isOnline,
+                    onClick = { if (!isOnline) onToggleOfflineMode(false) },
+                    modifier = Modifier.weight(1f)
+                )
+                ConnectionModeSegment(
+                    label = "Offline",
+                    selected = !isOnline,
+                    onClick = { if (isOnline) onToggleOfflineMode(true) },
+                    modifier = Modifier.weight(1f)
                 )
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = if (settings.offlineMode) {
+                    "Offline: all outbound HTTP requests are strictly blocked; transcription runs locally on-device."
+                } else {
+                    "Online (default): allows requests to your chosen AI speech provider."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary
+            )
+
             if (blockedOfflineRequests > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Blocked $blockedOfflineRequests outbound attempt(s) in this session.",
                     style = MaterialTheme.typography.labelMedium,
-                    color = palette.success
+                    color = palette.textSecondary
                 )
             }
         }
@@ -890,6 +907,58 @@ private fun SectionCard(
             Spacer(modifier = Modifier.height(12.dp))
             content()
         }
+    }
+}
+
+@Composable
+private fun ConnectionModeSegment(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) palette.accentSoft else Color.Transparent,
+        animationSpec = tween(durationMillis = 220),
+        label = "connBg_$label"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) palette.accent else Color.Transparent,
+        animationSpec = tween(durationMillis = 220),
+        label = "connBorder_$label"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) palette.accent else palette.textSecondary,
+        animationSpec = tween(durationMillis = 220),
+        label = "connText_$label"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.97f,
+        animationSpec = tween(durationMillis = 180),
+        label = "connScale_$label"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .scale(scale)
+            .clip(RoundedCornerShape(9.dp))
+            .background(bgColor)
+            .border(
+                width = 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(9.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = textColor
+        )
     }
 }
 
