@@ -1,11 +1,23 @@
 package dev.tehcmanmax.saynudge.domain
 
+import androidx.compose.runtime.Immutable
 import java.time.LocalDate
 import java.time.LocalTime
 
 enum class ReminderStatus {
     ACTIVE,
     BINNED
+}
+
+enum class WidgetSizePreset(
+    val displayName: String,
+    val titleSp: Float,
+    val metaSp: Float,
+    val rowVerticalPaddingDp: Int
+) {
+    COMPACT("Compact", titleSp = 12f, metaSp = 10f, rowVerticalPaddingDp = 4),
+    NORMAL("Normal", titleSp = 14f, metaSp = 11f, rowVerticalPaddingDp = 7),
+    LARGE("Large", titleSp = 16f, metaSp = 12.5f, rowVerticalPaddingDp = 10)
 }
 
 enum class AppThemePreset(
@@ -40,58 +52,112 @@ enum class AppThemePreset(
     )
 }
 
+enum class SherpaArchitecture {
+    MOONSHINE_V2,
+    PARAKEET_CTC,
+    PARAKEET_TDT,
+    WHISPER,
+    SENSE_VOICE
+}
+
+/**
+ * Curated offline neural speech-to-text models powered by `sherpa-onnx` (zero Google Services,
+ * zero internet after download, modern accuracy & punctuation).
+ */
 enum class OfflineModelOption(
     val id: String,
     val displayName: String,
     val sizeLabel: String,
+    val qualityTag: String,
+    val shortEngineLabel: String,
+    val architecture: SherpaArchitecture,
     val downloadUrl: String
 ) {
-    EN_US(
-        id = "vosk-model-small-en-us-0.15",
-        displayName = "English (US)",
-        sizeLabel = "~40 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+    MOONSHINE_V2_TINY_EN(
+        id = "sherpa-moonshine-v2-tiny-en",
+        displayName = "Moonshine v2 Tiny (English)",
+        sizeLabel = "~29 MB",
+        qualityTag = "Ultra-Light & Instant • Recommended EN",
+        shortEngineLabel = "Moonshine Tiny",
+        architecture = SherpaArchitecture.MOONSHINE_V2,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2"
     ),
-    DE(
-        id = "vosk-model-small-de-0.15",
-        displayName = "Deutsch (German)",
-        sizeLabel = "~45 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip"
+    PARAKEET_110M_EN(
+        id = "sherpa-parakeet-110m-en",
+        displayName = "NVIDIA Parakeet 110M (English)",
+        sizeLabel = "~100 MB",
+        qualityTag = "High Accuracy • Fast English",
+        shortEngineLabel = "Parakeet 110M",
+        architecture = SherpaArchitecture.PARAKEET_CTC,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2"
     ),
-    PL(
-        id = "vosk-model-small-pl-0.22",
-        displayName = "Polski (Polish)",
-        sizeLabel = "~50 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-pl-0.22.zip"
+    MOONSHINE_V2_BASE_EN(
+        id = "sherpa-moonshine-v2-base-en",
+        displayName = "Moonshine v2 Base (English)",
+        sizeLabel = "~106 MB",
+        qualityTag = "High Accuracy • Punctuation",
+        shortEngineLabel = "Moonshine Base",
+        architecture = SherpaArchitecture.MOONSHINE_V2,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2"
     ),
-    UK(
-        id = "vosk-model-small-uk-v3-small",
-        displayName = "Українська (Ukrainian)",
-        sizeLabel = "~133 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-uk-v3-small.zip"
+    WHISPER_TINY_MULTI(
+        id = "sherpa-whisper-tiny",
+        displayName = "OpenAI Whisper Tiny (99 Languages)",
+        sizeLabel = "~111 MB",
+        qualityTag = "Compact Multilingual • EN/DE/PL/UK/RU/ES/FR",
+        shortEngineLabel = "Whisper Tiny",
+        architecture = SherpaArchitecture.WHISPER,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2"
     ),
-    RU(
-        id = "vosk-model-small-ru-0.22",
-        displayName = "Русский (Russian)",
-        sizeLabel = "~45 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+    WHISPER_BASE_MULTI(
+        id = "sherpa-whisper-base",
+        displayName = "OpenAI Whisper Base (99 Languages)",
+        sizeLabel = "~198 MB",
+        qualityTag = "Higher-Accuracy Multilingual",
+        shortEngineLabel = "Whisper Base",
+        architecture = SherpaArchitecture.WHISPER,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2"
     ),
-    ES(
-        id = "vosk-model-small-es-0.42",
-        displayName = "Español (Spanish)",
-        sizeLabel = "~39 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
+    SENSE_VOICE_MULTI(
+        id = "sherpa-sense-voice-small",
+        displayName = "SenseVoice Small (EN / ZH / JA / KO)",
+        sizeLabel = "~158 MB",
+        qualityTag = "Ultra-Fast • Punctuation",
+        shortEngineLabel = "SenseVoice",
+        architecture = SherpaArchitecture.SENSE_VOICE,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2"
     ),
-    FR(
-        id = "vosk-model-small-fr-0.22",
-        displayName = "Français (French)",
-        sizeLabel = "~41 MB",
-        downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip"
+    MOONSHINE_V2_BASE_ES(
+        id = "sherpa-moonshine-v2-base-es",
+        displayName = "Moonshine v2 Base (Español)",
+        sizeLabel = "~49 MB",
+        qualityTag = "Compact & Accurate Spanish",
+        shortEngineLabel = "Moonshine ES",
+        architecture = SherpaArchitecture.MOONSHINE_V2,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-es-quantized-2026-02-27.tar.bz2"
+    ),
+    MOONSHINE_V2_BASE_UK(
+        id = "sherpa-moonshine-v2-base-uk",
+        displayName = "Moonshine v2 Base (Українська)",
+        sizeLabel = "~106 MB",
+        qualityTag = "High Accuracy Ukrainian",
+        shortEngineLabel = "Moonshine UK",
+        architecture = SherpaArchitecture.MOONSHINE_V2,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-uk-quantized-2026-02-27.tar.bz2"
+    ),
+    PARAKEET_V3_EU(
+        id = "sherpa-parakeet-tdt-0.6b-v3",
+        displayName = "NVIDIA Parakeet TDT v3 (25 EU Languages)",
+        sizeLabel = "~465 MB",
+        qualityTag = "Best Offline Accuracy • EN/DE/PL/UK/RU/ES/FR",
+        shortEngineLabel = "Parakeet v3",
+        architecture = SherpaArchitecture.PARAKEET_TDT,
+        downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"
     );
 
     companion object {
         fun fromId(id: String?): OfflineModelOption =
-            entries.firstOrNull { it.id == id } ?: EN_US
+            entries.firstOrNull { it.id == id } ?: MOONSHINE_V2_TINY_EN
     }
 }
 
@@ -121,7 +187,7 @@ enum class AiProviderType(
     ),
     OFFLINE_ONLY(
         displayName = "On-Device Offline Engine",
-        subtitle = "Local Vosk offline model + Android on-device recognizer + local date parser • 0 bytes sent",
+        subtitle = "Local Moonshine v2, NVIDIA Parakeet, OpenAI Whisper, or SenseVoice • 0 bytes sent",
         defaultSttModel = "on-device",
         defaultLlmModel = "local-nlp"
     )
@@ -138,9 +204,11 @@ data class TranscriptionResult(
     val warningMessage: String? = null
 )
 
+@Immutable
 data class AppSettings(
     val offlineMode: Boolean = false,
     val themePreset: AppThemePreset = AppThemePreset.AMETHYST,
+    val widgetSizePreset: WidgetSizePreset = WidgetSizePreset.NORMAL,
     val resetHour: Int = ReminderLifecyclePolicy.RESET_HOUR,
     val resetMinute: Int = ReminderLifecyclePolicy.RESET_MINUTE,
     val aiProvider: AiProviderType = AiProviderType.GROQ_FREE,
@@ -151,7 +219,7 @@ data class AppSettings(
     val customApiKey: String = "",
     val customSttModel: String = "whisper-1",
     val customLlmModel: String = "llama3.2",
-    val offlineVoskModelId: String = OfflineModelOption.EN_US.id,
+    val offlineVoskModelId: String = OfflineModelOption.MOONSHINE_V2_TINY_EN.id,
     val calendarSyncEnabled: Boolean = false,
     val selectedCalendarId: Long? = null,
     val selectedCalendarName: String = "",
@@ -161,6 +229,7 @@ data class AppSettings(
         get() = LocalTime.of(resetHour.coerceIn(0, 23), resetMinute.coerceIn(0, 59))
 }
 
+@Immutable
 data class DeviceCalendar(
     val id: Long,
     val displayName: String,

@@ -2,12 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Core voice capture & reminder alerts -->
+    <!-- Core voice capture & reliable de-Googled reminder alerts (no Google Play Services) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Strictly gated by Saynudge's in-app Offline Mode kill-switch -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -84,13 +87,14 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="dev.tehcmanmax.saynudge.action.FIRE_REMINDER" />
+                <action android:name="dev.tehcmanmax.saynudge.action.TEST_REMINDER" />
                 <action android:name="dev.tehcmanmax.saynudge.action.DAILY_RESET_4AM" />
                 <action android:name="dev.tehcmanmax.saynudge.action.SNOOZE_REMINDER" />
                 <action android:name="dev.tehcmanmax.saynudge.action.COMPLETE_REMINDER" />
             </intent-filter>
         </receiver>
 
-        <!-- Reschedule alarms and daily reset after reboot or time/timezone changes -->
+        <!-- Reschedule alarms and daily reset after reboot, time changes, or exact-alarm grant -->
         <receiver
             android:name=".reminders.BootRescheduleReceiver"
             android:exported="false">
@@ -99,8 +103,27 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Minimalistic resizable home-screen widget displaying active tasks before reset/reminder -->
+        <receiver
+            android:name=".widget.TasksWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_tasks_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tasks_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".widget.TasksWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
     </application>
 
 </manifest>

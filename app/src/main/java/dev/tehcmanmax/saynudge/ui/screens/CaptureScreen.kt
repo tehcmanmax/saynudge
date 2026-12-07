@@ -83,7 +83,6 @@ fun CaptureScreen(
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val resetTime = settings.resetTime
-    val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
     val resetCountdownLabel = formatNextResetSummary(resetTime)
 
     Column(
@@ -165,20 +164,14 @@ fun CaptureScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = if (hasMicPermission) {
-                    "Say a task & optional date — e.g. \"Call dentist Friday at 3 PM\".\nDefault reminders reset to Bin at $resetLabel."
-                } else {
-                    "Microphone access is required to record voice reminders."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary,
-                textAlign = TextAlign.Center
-            )
-
             if (!hasMicPermission) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Microphone access is required to record voice reminders.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                    textAlign = TextAlign.Center
+                )
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(onClick = onRequestMicPermission) {
                     Text("Grant Microphone Permission", color = palette.accent)
@@ -363,6 +356,9 @@ private fun CapturedConfirmationCard(
     }
 }
 
+private val EXPIRY_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d • HH:mm", Locale.getDefault())
+private val NEXT_RESET_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
+
 fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
     val mins = totalSeconds / 60L
@@ -372,17 +368,15 @@ fun formatDuration(ms: Long): String {
 
 fun buildExpiryCaption(reminder: ReminderEntity): String {
     val zone = ZoneId.systemDefault()
-    val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d • HH:mm", Locale.getDefault())
     val notifyPart = reminder.notifyAtMillis?.let {
-        "Nudge ${dateFmt.format(Instant.ofEpochMilli(it).atZone(zone))} • "
+        "Nudge ${EXPIRY_DATE_FMT.format(Instant.ofEpochMilli(it).atZone(zone))} • "
     } ?: ""
     val expiry = Instant.ofEpochMilli(reminder.expiresAtMillis).atZone(zone)
-    return "${notifyPart}Resets ${dateFmt.format(expiry)}"
+    return "${notifyPart}Resets ${EXPIRY_DATE_FMT.format(expiry)}"
 }
 
 private fun formatNextResetSummary(resetTime: LocalTime): String {
     val next = ReminderLifecyclePolicy.nextDailyResetAfter(ReminderLifecyclePolicy.zonedNow(), resetTime)
-    val fmt = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
     val label = ReminderLifecyclePolicy.formatResetTime(resetTime)
-    return "Day resets at $label (next: ${fmt.format(next)})"
+    return "Day resets at $label (next: ${NEXT_RESET_FMT.format(next)})"
 }

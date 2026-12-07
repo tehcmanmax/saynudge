@@ -26,7 +26,8 @@ class ReminderRepository(
     private val dao: ReminderDao,
     private val settingsRepository: SettingsRepository,
     private val scheduler: ReminderScheduler,
-    private val calendarSyncManager: CalendarSyncManager
+    private val calendarSyncManager: CalendarSyncManager,
+    private val onRemindersChanged: () -> Unit = {}
 ) {
     val activeReminders: Flow<List<ReminderEntity>> = dao.observeByStatus(ReminderStatus.ACTIVE)
     val binnedReminders: Flow<List<ReminderEntity>> = dao.observeByStatus(ReminderStatus.BINNED)
@@ -87,6 +88,7 @@ class ReminderRepository(
 
         scheduler.scheduleReminderAlarm(saved)
         scheduler.scheduleNextDailyReset(createdAt, resetTime)
+        onRemindersChanged()
         return saved
     }
 
@@ -125,6 +127,7 @@ class ReminderRepository(
         if (updated.status == ReminderStatus.ACTIVE) {
             scheduler.scheduleReminderAlarm(updated)
         }
+        onRemindersChanged()
         return updated
     }
 
@@ -156,6 +159,7 @@ class ReminderRepository(
             dao.update(entity.copy(expiresAtMillis = newExpires.toInstant().toEpochMilli()))
         }
         scheduler.scheduleNextDailyReset(now, newResetTime)
+        onRemindersChanged()
     }
 
     suspend fun snoozeReminder(
@@ -181,6 +185,7 @@ class ReminderRepository(
         )
         dao.update(updated)
         scheduler.scheduleReminderAlarm(updated)
+        onRemindersChanged()
     }
 
     suspend fun moveToBin(
@@ -198,6 +203,7 @@ class ReminderRepository(
             )
         )
         scheduler.cancelReminderAlarm(reminderId)
+        onRemindersChanged()
     }
 
     suspend fun restoreFromBin(
@@ -220,6 +226,7 @@ class ReminderRepository(
         dao.update(updated)
         scheduler.scheduleReminderAlarm(updated)
         scheduler.scheduleNextDailyReset(now, resetTime)
+        onRemindersChanged()
     }
 
     suspend fun deletePermanently(reminderId: Long) {
@@ -228,6 +235,7 @@ class ReminderRepository(
         existing.calendarEventId?.let { calendarSyncManager.deleteCalendarEvent(it) }
         scheduler.cancelReminderAlarm(existing.id)
         dao.deleteById(existing.id)
+        onRemindersChanged()
     }
 
     suspend fun emptyBin(): Int {
@@ -238,6 +246,7 @@ class ReminderRepository(
             entity.calendarEventId?.let { calendarSyncManager.deleteCalendarEvent(it) }
         }
         dao.deleteByIds(binned.map { it.id })
+        onRemindersChanged()
         return binned.size
     }
 
@@ -270,6 +279,9 @@ class ReminderRepository(
         }
 
         scheduler.scheduleNextDailyReset(now, resetTime)
+        if (expired.isNotEmpty() || purgeable.isNotEmpty()) {
+            onRemindersChanged()
+        }
         return LifecycleSweepReport(
             movedToBinCount = expired.size,
             permanentlyPurgedCount = purgeable.size

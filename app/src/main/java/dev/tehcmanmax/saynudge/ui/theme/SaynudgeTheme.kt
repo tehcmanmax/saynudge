@@ -32,104 +32,109 @@ data class SaynudgePalette(
     val isLight: Boolean = false
 )
 
-fun paletteForPreset(preset: AppThemePreset): SaynudgePalette = when (preset) {
-    AppThemePreset.AMETHYST -> SaynudgePalette(
-        background = Color(0xFF0B0814),
-        surface = Color(0xFF141024),
-        surfaceVariant = Color(0xFF1E1736),
-        border = Color(0xFF2F254E),
-        accent = Color(0xFFA855F7),
-        accentGlow = Color(0xFFD946EF),
-        accentSoft = Color(0xFF2B1B4D),
-        onAccent = Color(0xFFFFFFFF),
-        secondary = Color(0xFF818CF8),
-        success = Color(0xFF10B981),
-        danger = Color(0xFFF43F5E),
-        textPrimary = Color(0xFFF8F7FC),
-        textSecondary = Color(0xFFA39CB8)
-    )
+private val PALETTES: Map<AppThemePreset, SaynudgePalette> = AppThemePreset.entries.associateWith { preset ->
+    when (preset) {
+        AppThemePreset.AMETHYST -> SaynudgePalette(
+            background = Color(0xFF0B0814),
+            surface = Color(0xFF141024),
+            surfaceVariant = Color(0xFF1E1736),
+            border = Color(0xFF2F254E),
+            accent = Color(0xFFA855F7),
+            accentGlow = Color(0xFFD946EF),
+            accentSoft = Color(0xFF2B1B4D),
+            onAccent = Color(0xFFFFFFFF),
+            secondary = Color(0xFF818CF8),
+            success = Color(0xFF10B981),
+            danger = Color(0xFFF43F5E),
+            textPrimary = Color(0xFFF8F7FC),
+            textSecondary = Color(0xFFA39CB8)
+        )
 
-    AppThemePreset.MIDNIGHT_INDIGO -> SaynudgePalette(
-        background = Color(0xFF070B16),
-        surface = Color(0xFF101729),
-        surfaceVariant = Color(0xFF19233D),
-        border = Color(0xFF273557),
-        accent = Color(0xFF6366F1),
-        accentGlow = Color(0xFF818CF8),
-        accentSoft = Color(0xFF1C214A),
-        onAccent = Color(0xFFFFFFFF),
-        secondary = Color(0xFF22D3EE),
-        success = Color(0xFF10B981),
-        danger = Color(0xFFF43F5E),
-        textPrimary = Color(0xFFF8FAFC),
-        textSecondary = Color(0xFF94A3B8)
-    )
+        AppThemePreset.MIDNIGHT_INDIGO -> SaynudgePalette(
+            background = Color(0xFF070B16),
+            surface = Color(0xFF101729),
+            surfaceVariant = Color(0xFF19233D),
+            border = Color(0xFF273557),
+            accent = Color(0xFF6366F1),
+            accentGlow = Color(0xFF818CF8),
+            accentSoft = Color(0xFF1C214A),
+            onAccent = Color(0xFFFFFFFF),
+            secondary = Color(0xFF22D3EE),
+            success = Color(0xFF10B981),
+            danger = Color(0xFFF43F5E),
+            textPrimary = Color(0xFFF8FAFC),
+            textSecondary = Color(0xFF94A3B8)
+        )
 
-    AppThemePreset.EMERALD_NOIR -> SaynudgePalette(
-        background = Color(0xFF06110E),
-        surface = Color(0xFF0D1D18),
-        surfaceVariant = Color(0xFF142B24),
-        border = Color(0xFF1F4036),
-        accent = Color(0xFF10B981),
-        accentGlow = Color(0xFF34D399),
-        accentSoft = Color(0xFF0E2F24),
-        onAccent = Color(0xFF03140E),
-        secondary = Color(0xFF2DD4BF),
-        success = Color(0xFF34D399),
-        danger = Color(0xFFF43F5E),
-        textPrimary = Color(0xFFF0FDF8),
-        textSecondary = Color(0xFF8EB8A8)
-    )
+        AppThemePreset.EMERALD_NOIR -> SaynudgePalette(
+            background = Color(0xFF06110E),
+            surface = Color(0xFF0D1D18),
+            surfaceVariant = Color(0xFF142B24),
+            border = Color(0xFF1F4036),
+            accent = Color(0xFF10B981),
+            accentGlow = Color(0xFF34D399),
+            accentSoft = Color(0xFF0E2F24),
+            onAccent = Color(0xFF03140E),
+            secondary = Color(0xFF2DD4BF),
+            success = Color(0xFF34D399),
+            danger = Color(0xFFF43F5E),
+            textPrimary = Color(0xFFF0FDF8),
+            textSecondary = Color(0xFF8EB8A8)
+        )
 
-    AppThemePreset.CRIMSON_VELVET -> SaynudgePalette(
-        background = Color(0xFF130811),
-        surface = Color(0xFF20101D),
-        surfaceVariant = Color(0xFF2E172A),
-        border = Color(0xFF472441),
-        accent = Color(0xFFEC4899),
-        accentGlow = Color(0xFFF472B6),
-        accentSoft = Color(0xFF3F1630),
-        onAccent = Color(0xFFFFFFFF),
-        secondary = Color(0xFFC084FC),
-        success = Color(0xFF10B981),
-        danger = Color(0xFFFB7185),
-        textPrimary = Color(0xFFFDF2F8),
-        textSecondary = Color(0xFFC4A1B6)
-    )
+        AppThemePreset.CRIMSON_VELVET -> SaynudgePalette(
+            background = Color(0xFF130811),
+            surface = Color(0xFF20101D),
+            surfaceVariant = Color(0xFF2E172A),
+            border = Color(0xFF472441),
+            accent = Color(0xFFEC4899),
+            accentGlow = Color(0xFFF472B6),
+            accentSoft = Color(0xFF3F1630),
+            onAccent = Color(0xFFFFFFFF),
+            secondary = Color(0xFFC084FC),
+            success = Color(0xFF10B981),
+            danger = Color(0xFFFB7185),
+            textPrimary = Color(0xFFFDF2F8),
+            textSecondary = Color(0xFFC4A1B6)
+        )
 
-    AppThemePreset.OLED_MONO -> SaynudgePalette(
-        background = Color(0xFF000000),
-        surface = Color(0xFF101114),
-        surfaceVariant = Color(0xFF1A1C22),
-        border = Color(0xFF2C303A),
-        accent = Color(0xFFE2E8F0),
-        accentGlow = Color(0xFFFFFFFF),
-        accentSoft = Color(0xFF232730),
-        onAccent = Color(0xFF090A0D),
-        secondary = Color(0xFF94A3B8),
-        success = Color(0xFF10B981),
-        danger = Color(0xFFF43F5E),
-        textPrimary = Color(0xFFF8FAFC),
-        textSecondary = Color(0xFF94A3B8)
-    )
+        AppThemePreset.OLED_MONO -> SaynudgePalette(
+            background = Color(0xFF000000),
+            surface = Color(0xFF101114),
+            surfaceVariant = Color(0xFF1A1C22),
+            border = Color(0xFF2C303A),
+            accent = Color(0xFFE2E8F0),
+            accentGlow = Color(0xFFFFFFFF),
+            accentSoft = Color(0xFF232730),
+            onAccent = Color(0xFF090A0D),
+            secondary = Color(0xFF94A3B8),
+            success = Color(0xFF10B981),
+            danger = Color(0xFFF43F5E),
+            textPrimary = Color(0xFFF8FAFC),
+            textSecondary = Color(0xFF94A3B8)
+        )
 
-    AppThemePreset.DAYLIGHT_LAVENDER -> SaynudgePalette(
-        background = Color(0xFFF7F5FC),
-        surface = Color(0xFFFFFFFF),
-        surfaceVariant = Color(0xFFEDE8F8),
-        border = Color(0xFFD8CEEE),
-        accent = Color(0xFF7C3AED),
-        accentGlow = Color(0xFFA855F7),
-        accentSoft = Color(0xFFEDE9FE),
-        onAccent = Color(0xFFFFFFFF),
-        secondary = Color(0xFF4F46E5),
-        success = Color(0xFF059669),
-        danger = Color(0xFFE11D48),
-        textPrimary = Color(0xFF171128),
-        textSecondary = Color(0xFF5D5475),
-        isLight = true
-    )
+        AppThemePreset.DAYLIGHT_LAVENDER -> SaynudgePalette(
+            background = Color(0xFFF7F5FC),
+            surface = Color(0xFFFFFFFF),
+            surfaceVariant = Color(0xFFEDE8F8),
+            border = Color(0xFFD8CEEE),
+            accent = Color(0xFF7C3AED),
+            accentGlow = Color(0xFFA855F7),
+            accentSoft = Color(0xFFEDE9FE),
+            onAccent = Color(0xFFFFFFFF),
+            secondary = Color(0xFF4F46E5),
+            success = Color(0xFF059669),
+            danger = Color(0xFFE11D48),
+            textPrimary = Color(0xFF171128),
+            textSecondary = Color(0xFF5D5475),
+            isLight = true
+        )
+    }
 }
+
+fun paletteForPreset(preset: AppThemePreset): SaynudgePalette =
+    PALETTES.getValue(preset)
 
 val LocalSaynudgePalette = staticCompositionLocalOf { paletteForPreset(AppThemePreset.AMETHYST) }
 

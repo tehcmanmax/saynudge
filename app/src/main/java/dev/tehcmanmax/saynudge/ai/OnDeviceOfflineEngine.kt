@@ -56,27 +56,27 @@ class OnDeviceOfflineEngine(
     }
 
     @Volatile
-    var preferredVoskModelId: String = OfflineModelOption.EN_US.id
+    var preferredVoskModelId: String = OfflineModelOption.MOONSHINE_V2_TINY_EN.id
 
     override suspend fun transcribeAndParse(
         audioFile: File,
         now: ZonedDateTime,
         resetTime: LocalTime
     ): TranscriptionResult {
-        // 1. Local self-contained Vosk offline model (never touches mic or system speech service)
-        val voskTranscript = runCatching {
+        // 1. Local self-contained offline model (Sherpa-ONNX Parakeet/Whisper/Moonshine/SenseVoice or Vosk)
+        val localResult = runCatching {
             voskModelManager.transcribeWav(audioFile, preferredVoskModelId)
         }.getOrNull()
 
-        if (!voskTranscript.isNullOrBlank()) {
-            val parsed = NaturalDateParser.parse(voskTranscript, now, resetTime)
+        if (localResult != null && localResult.transcript.isNotBlank()) {
+            val parsed = NaturalDateParser.parse(localResult.transcript, now, resetTime)
             return TranscriptionResult(
-                rawTranscript = voskTranscript,
+                rawTranscript = localResult.transcript,
                 reminderTitle = parsed.cleanedText,
                 scheduledDate = parsed.scheduledDate,
                 scheduledTime = parsed.scheduledTime,
                 hasExplicitDate = parsed.hasExplicitDate,
-                engineLabel = "Offline Vosk",
+                engineLabel = localResult.engineLabel,
                 usedNetwork = false
             )
         }
@@ -105,11 +105,11 @@ class OnDeviceOfflineEngine(
             )
         }
 
-        val hasVoskInstalled = voskModelManager.refreshInstalledModels().isNotEmpty()
-        val hint = if (hasVoskInstalled) {
+        val hasOfflineModelInstalled = voskModelManager.refreshInstalledModels().isNotEmpty()
+        val hint = if (hasOfflineModelInstalled) {
             "Offline audio saved, but no clear speech was recognized. Try speaking closer to the mic or tap Edit."
         } else {
-            "Offline audio saved (${androidResult.reason ?: "no offline speech pack"}). Download a ~40 MB Vosk offline model in Settings → Offline Speech Models for instant 100% offline transcription."
+            "Offline audio saved (${androidResult.reason ?: "no offline speech pack"}). Download Moonshine v2 (~29 MB), Parakeet, or Whisper in Settings → Offline Speech Models."
         }
 
         return TranscriptionResult(

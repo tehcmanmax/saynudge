@@ -30,7 +30,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
@@ -78,6 +80,7 @@ import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 
@@ -93,8 +96,13 @@ fun SettingsScreen(
     offlineDownloadState: OfflineModelDownloadState,
     installedOfflineModelIds: Set<String>,
     isVolumeShortcutEnabled: Boolean,
+    canPostNotifications: Boolean,
+    canScheduleExactAlarms: Boolean,
+    isBatteryUnrestricted: Boolean,
     onToggleOfflineMode: (Boolean) -> Unit,
     onSelectThemePreset: (AppThemePreset) -> Unit,
+    onSelectWidgetSize: (WidgetSizePreset) -> Unit,
+    onPinTasksWidget: () -> Unit,
     onSetDailyResetTime: (Int, Int) -> Unit,
     onSelectAiProvider: (AiProviderType) -> Unit,
     onSaveGroqKey: (String) -> Unit,
@@ -105,6 +113,10 @@ fun SettingsScreen(
     onSelectOfflineModel: (OfflineModelOption) -> Unit,
     onDeleteOfflineModel: (OfflineModelOption) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+    onRequestBatteryUnrestricted: () -> Unit,
+    onSendTestReminder: () -> Unit,
     onToggleCalendarSync: (Boolean) -> Unit,
     onRequestCalendarPermissions: () -> Unit,
     onRefreshCalendars: () -> Unit,
@@ -285,28 +297,28 @@ fun SettingsScreen(
                 accent = palette.accent
             ) {
             val isOnline = !settings.offlineMode
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.surfaceVariant)
-                    .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ConnectionModeSegment(
-                    label = "Online",
-                    selected = isOnline,
-                    onClick = { if (!isOnline) onToggleOfflineMode(false) },
-                    modifier = Modifier.weight(1f)
-                )
-                ConnectionModeSegment(
-                    label = "Offline",
-                    selected = !isOnline,
-                    onClick = { if (isOnline) onToggleOfflineMode(true) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surfaceVariant)
+                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimatedModeSegment(
+                        label = "Online",
+                        selected = isOnline,
+                        onClick = { if (!isOnline) onToggleOfflineMode(false) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AnimatedModeSegment(
+                        label = "Offline",
+                        selected = !isOnline,
+                        onClick = { if (isOnline) onToggleOfflineMode(true) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -328,6 +340,51 @@ fun SettingsScreen(
                     color = palette.textSecondary
                 )
             }
+            }
+        }
+
+        // 3b. Minimalistic Resizable Home-Screen Tasks Widget
+        item(key = "home_widget") {
+            SectionCard(
+                title = "Home-Screen Widget",
+                icon = Icons.Rounded.Widgets,
+                accent = palette.accent
+            ) {
+                Text(
+                    text = "Display all active tasks before they reset or fire their reminder directly on your home screen. Drag widget edges to resize freely and choose your preferred density below.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surfaceVariant)
+                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    WidgetSizePreset.entries.forEach { preset ->
+                        AnimatedModeSegment(
+                            label = preset.displayName,
+                            selected = settings.widgetSizePreset == preset,
+                            onClick = { onSelectWidgetSize(preset) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Button(
+                    onClick = onPinTasksWidget,
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Add Widget to Home Screen", color = palette.onAccent)
+                }
             }
         }
 
@@ -522,7 +579,7 @@ fun SettingsScreen(
 
                 AiProviderType.OFFLINE_ONLY -> {
                     Text(
-                        text = "Runs 100% locally using your downloaded Vosk offline model (below) or Android's built-in on-device recognizer plus Saynudge's local date parser.",
+                        text = "Runs 100% locally using your downloaded offline model below (Parakeet, Whisper, Moonshine, SenseVoice, or Vosk) plus Saynudge's local date parser.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary
                     )
@@ -540,99 +597,76 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Self-Contained Offline Speech Models (Vosk)
-        item(key = "vosk_models") {
+        // 5. Offline Speech Recognition Models (Unified Sherpa-ONNX Neural ASR)
+        item(key = "offline_models") {
             SectionCard(
-                title = "Offline Speech Models (Vosk)",
+                title = "Offline Speech Models",
                 icon = Icons.Rounded.RecordVoiceOver,
                 accent = palette.success
             ) {
-            Text(
-                text = "Download a compact language model once for fast, 100% offline transcription with zero Google services or internet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Download a modern neural model once for 100% offline transcription with punctuation and zero Google Services. Start with Moonshine v2 Tiny (~29 MB) for instant English or Whisper / Parakeet v3 for multilingual.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
 
-            OfflineModelOption.entries.forEach { option ->
-                val isInstalled = installedOfflineModelIds.contains(option.id)
-                val isSelected = settings.offlineVoskModelId == option.id
-                val isDownloading = offlineDownloadState.downloadingModelId == option.id
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.surfaceVariant)
-                        .border(
-                            width = 1.dp,
-                            color = if (isInstalled && isSelected) palette.success else palette.border,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = option.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textPrimary
-                            )
-                            Text(
-                                text = when {
-                                    isDownloading -> "Downloading… ${offlineDownloadState.progressPercent}%"
-                                    isInstalled && isSelected -> "${option.sizeLabel} • Installed & Active"
-                                    isInstalled -> "${option.sizeLabel} • Installed"
-                                    else -> "${option.sizeLabel} • Not downloaded"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isInstalled && isSelected) palette.success else palette.textSecondary
-                            )
-                        }
-
-                        if (isInstalled) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!isSelected) {
-                                    TextButton(onClick = { onSelectOfflineModel(option) }) {
-                                        Text("Use", color = palette.accent)
-                                    }
-                                }
-                                IconButton(onClick = { onDeleteOfflineModel(option) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Delete offline model",
-                                        tint = palette.danger
-                                    )
-                                }
-                            }
-                        } else {
-                            OutlinedButton(
-                                enabled = offlineDownloadState.downloadingModelId == null,
-                                onClick = { onDownloadOfflineModel(option) }
-                            ) {
-                                Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isDownloading) "${offlineDownloadState.progressPercent}%" else "Download")
-                            }
-                        }
-                    }
-
-                    if (isDownloading) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { offlineDownloadState.progressPercent / 100f },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = palette.accent,
-                            trackColor = palette.border
-                        )
-                    }
+                OfflineModelOption.entries.forEach { option ->
+                    OfflineModelRow(
+                        option = option,
+                        isInstalled = installedOfflineModelIds.contains(option.id),
+                        isSelected = settings.offlineVoskModelId == option.id,
+                        downloadState = offlineDownloadState,
+                        onDownload = { onDownloadOfflineModel(option) },
+                        onSelect = { onSelectOfflineModel(option) },
+                        onDelete = { onDeleteOfflineModel(option) }
+                    )
                 }
             }
+        }
+
+        // 5b. De-Googled Reminder Delivery & Reliability (No Play Services / No Background Process)
+        item(key = "reminder_delivery") {
+            SectionCard(
+                title = "Reminder Delivery (No Google Services)",
+                icon = Icons.Rounded.NotificationsActive,
+                accent = palette.accent
+            ) {
+                Text(
+                    text = "Saynudge uses native Android AlarmClock alarms so reminders wake the phone on time without Google Play Services or a persistent background app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ReliabilityStatusRow(
+                    label = "Notifications",
+                    ready = canPostNotifications,
+                    actionLabel = "Allow",
+                    onAction = onOpenNotificationSettings
+                )
+                ReliabilityStatusRow(
+                    label = "Exact Alarms",
+                    ready = canScheduleExactAlarms,
+                    actionLabel = "Enable",
+                    onAction = onOpenExactAlarmSettings
+                )
+                ReliabilityStatusRow(
+                    label = "Unrestricted Battery (Doze)",
+                    ready = isBatteryUnrestricted,
+                    actionLabel = "Allow",
+                    onAction = onRequestBatteryUnrestricted
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onSendTestReminder,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Send Test Reminder (fires in 5s)")
+                }
             }
         }
 
@@ -930,7 +964,7 @@ private fun SectionCard(
 }
 
 @Composable
-private fun ConnectionModeSegment(
+private fun AnimatedModeSegment(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -978,6 +1012,129 @@ private fun ConnectionModeSegment(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = textColor
         )
+    }
+}
+
+@Composable
+private fun OfflineModelRow(
+    option: OfflineModelOption,
+    isInstalled: Boolean,
+    isSelected: Boolean,
+    downloadState: OfflineModelDownloadState,
+    onDownload: () -> Unit,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    val isDownloading = downloadState.downloadingModelId == option.id
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surfaceVariant)
+            .border(
+                width = 1.dp,
+                color = if (isInstalled && isSelected) palette.success else palette.border,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = option.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = when {
+                        isDownloading -> "Downloading… ${downloadState.progressPercent}%"
+                        isInstalled && isSelected -> "${option.sizeLabel} • Installed & Active"
+                        isInstalled -> "${option.sizeLabel} • Installed"
+                        else -> "${option.sizeLabel} • ${option.qualityTag}"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isInstalled && isSelected) palette.success else palette.textSecondary
+                )
+            }
+
+            if (isInstalled) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!isSelected) {
+                        TextButton(onClick = onSelect) {
+                            Text("Use", color = palette.accent)
+                        }
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete offline model",
+                            tint = palette.danger
+                        )
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    enabled = downloadState.downloadingModelId == null,
+                    onClick = onDownload
+                ) {
+                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isDownloading) "${downloadState.progressPercent}%" else "Download")
+                }
+            }
+        }
+
+        if (isDownloading) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { downloadState.progressPercent / 100f },
+                modifier = Modifier.fillMaxWidth(),
+                color = palette.accent,
+                trackColor = palette.border
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReliabilityStatusRow(
+    label: String,
+    ready: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textPrimary
+        )
+        if (ready) {
+            Text(
+                text = "Ready ✓",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = palette.success
+            )
+        } else {
+            TextButton(onClick = onAction) {
+                Text(actionLabel, color = palette.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

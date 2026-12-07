@@ -340,7 +340,7 @@ fun VolumeTriggerStatusIndicator(
             text = when {
                 isProcessing -> "Saving voice audio and extracting any spoken date."
                 isRecording -> "Speak clearly, then tap the center × or press Vol+ & Vol−."
-                else -> "Hardware buttons only — works from your lock screen or inside Saynudge."
+                else -> "Works from your lock screen"
             },
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,

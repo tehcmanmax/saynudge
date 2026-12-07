@@ -1,6 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Saynudge</string>
     <string name="accessibility_service_label">Saynudge Volume Shortcut</string>
     <string name="accessibility_service_description">Privacy-safe hardware trigger: press Volume Up + Volume Down together to start or stop recording a voice reminder—even directly over your lock screen. Saynudge cannot read screen content.</string>
+    <string name="widget_tasks_label">Saynudge Tasks</string>
+    <string name="widget_tasks_description">Minimalistic resizable list of active tasks before they reset or fire their reminder.</string>
 </resources>

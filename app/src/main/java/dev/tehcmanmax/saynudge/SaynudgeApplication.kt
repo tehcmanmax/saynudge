@@ -15,6 +15,7 @@ import dev.tehcmanmax.saynudge.network.OfflineGuardInterceptor
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.reminders.ReminderScheduler
+import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,7 +74,8 @@ class SaynudgeContainer(app: Application) {
             dao = database.reminderDao(),
             settingsRepository = settingsRepository,
             scheduler = reminderScheduler,
-            calendarSyncManager = calendarSyncManager
+            calendarSyncManager = calendarSyncManager,
+            onRemindersChanged = { TasksWidgetProvider.refreshAll(app) }
         )
     }
 
@@ -108,11 +110,10 @@ class SaynudgeApplication : Application() {
         // Accessibility Service wakeups stay instant and lightweight.
         container.appScope.launch(Dispatchers.IO) {
             NotificationHelper.ensureChannels(this@SaynudgeApplication)
-            container.reminderScheduler.ensurePeriodicLifecycleWorker()
             val settings = container.settingsRepository.currentSettings()
             container.offlineModeGate.setOffline(settings.offlineMode)
-            container.reminderScheduler.scheduleNextDailyReset(resetTime = settings.resetTime)
-            container.reminderRepository.runLifecycleSweep()
+            // Reschedule all active reminder alarms with AlarmClock delivery and sweep expired items
+            container.reminderRepository.rescheduleAllActiveAlarms()
         }
     }
 

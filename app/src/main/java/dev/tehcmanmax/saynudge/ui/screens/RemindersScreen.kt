@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
@@ -87,11 +86,6 @@ fun RemindersScreen(
             text = "Active Reminders",
             style = MaterialTheme.typography.headlineMedium,
             color = palette.textPrimary
-        )
-        Text(
-            text = "Voice notes & text stay until their date + $resetLabel, then move to Bin.",
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.textSecondary
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -209,16 +203,6 @@ private fun ActiveReminderCard(
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary
                     )
-                    if (reminder.rawTranscript.isNotBlank() && reminder.rawTranscript != reminder.title) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "\"${reminder.rawTranscript}\"",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
 
                 IconButton(onClick = onPlayToggle) {

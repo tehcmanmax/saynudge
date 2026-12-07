@@ -1,6 +1,7 @@
 package dev.tehcmanmax.saynudge.ai
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,28 +12,34 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.vosk.Model
-import org.vosk.Recognizer
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.zip.ZipInputStream
 
+@Immutable
 data class OfflineModelDownloadState(
     val downloadingModelId: String? = null,
     val progressPercent: Int = 0,
     val errorMessage: String? = null
 )
 
+data class LocalSttResult(
+    val transcript: String,
+    val engineLabel: String
+)
+
 /**
- * Manages self-contained offline Vosk speech recognition models stored locally in app-private
- * storage (`filesDir/vosk_models/<id>`). Automatically unloads native model memory after
- * idle periods so Saynudge stays ultra-lightweight in RAM when not transcribing.
+ * Manages downloadable local neural speech models (Moonshine v2, NVIDIA Parakeet, OpenAI Whisper,
+ * and SenseVoice) stored privately under `filesDir/sherpa_models/<id>`.
+ *
+ * Automatically unloads native ONNX recognizer memory after 20s of idle time so Saynudge holds
+ * zero native STT RAM when not transcribing.
  */
 class VoskModelManager(
     private val context: Context,
@@ -41,27 +48,19 @@ class VoskModelManager(
 ) {
     companion object {
         private const val WAV_HEADER_BYTES = 44
-        private const val SAMPLE_RATE_HZ = 16_000f
         private const val IDLE_UNLOAD_MS = 20_000L
     }
 
-    @Serializable
-    private data class VoskFinalResult(val text: String = "")
+    private val sherpaEngine = SherpaOnnxRecognizerEngine()
 
-    private val modelsRoot: File
-        get() = File(context.filesDir, "vosk_models").apply { mkdirs() }
+    private val sherpaRoot: File
+        get() = File(context.filesDir, "sherpa_models").apply { mkdirs() }
 
     private val _downloadState = MutableStateFlow(OfflineModelDownloadState())
     val downloadState: StateFlow<OfflineModelDownloadState> = _downloadState.asStateFlow()
 
     private val _installedModelIds = MutableStateFlow<Set<String>>(emptySet())
     val installedModelIds: StateFlow<Set<String>> = _installedModelIds.asStateFlow()
-
-    @Volatile
-    private var cachedModelId: String? = null
-
-    @Volatile
-    private var cachedModel: Model? = null
 
     @Volatile
     private var unloadJob: Job? = null
@@ -74,31 +73,24 @@ class VoskModelManager(
 
     fun refreshInstalledModels(): Set<String> {
         val installed = OfflineModelOption.entries
-            .filter { isModelInstalled(it.id) }
+            .filter { isModelInstalled(it) }
             .map { it.id }
             .toSet()
         _installedModelIds.value = installed
         return installed
     }
 
-    fun isModelInstalled(modelId: String): Boolean {
-        val dir = modelDirectory(modelId)
-        if (!dir.isDirectory) return false
-        return File(dir, "conf").isDirectory ||
-            File(dir, "am").isDirectory ||
-            File(dir, "model.conf").isFile
+    fun isModelInstalled(option: OfflineModelOption): Boolean {
+        val dir = modelDirectory(option)
+        return sherpaEngine.isValidModelDirectory(dir, option.architecture)
     }
 
-    fun modelDirectory(modelId: String): File = File(modelsRoot, modelId)
+    fun modelDirectory(option: OfflineModelOption): File = File(sherpaRoot, option.id)
 
     fun releaseCachedModel() {
         unloadJob?.cancel()
         unloadJob = null
-        synchronized(this) {
-            runCatching { cachedModel?.close() }
-            cachedModel = null
-            cachedModelId = null
-        }
+        sherpaEngine.releaseCachedRecognizer()
     }
 
     suspend fun downloadModel(option: OfflineModelOption): Result<Unit> = withContext(Dispatchers.IO) {
@@ -110,8 +102,8 @@ class VoskModelManager(
             progressPercent = 1
         )
 
-        val tempZip = File(context.cacheDir, "${option.id}.zip.part")
-        val targetDir = modelDirectory(option.id)
+        val tempArchive = File(context.cacheDir, "${option.id}.tar.bz2.part")
+        val targetDir = modelDirectory(option)
 
         try {
             val request = Request.Builder().url(option.downloadUrl).get().build()
@@ -123,9 +115,9 @@ class VoskModelManager(
                 val totalBytes = body.contentLength()
                 var downloaded = 0L
 
-                FileOutputStream(tempZip).use { output ->
+                FileOutputStream(tempArchive).use { output ->
                     body.byteStream().use { input ->
-                        val buffer = ByteArray(16_384)
+                        val buffer = ByteArray(32_768)
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
@@ -133,10 +125,12 @@ class VoskModelManager(
                             downloaded += read
                             if (totalBytes > 0L) {
                                 val pct = ((downloaded * 85L) / totalBytes).toInt().coerceIn(1, 85)
-                                _downloadState.value = OfflineModelDownloadState(
-                                    downloadingModelId = option.id,
-                                    progressPercent = pct
-                                )
+                                if (pct != _downloadState.value.progressPercent) {
+                                    _downloadState.value = OfflineModelDownloadState(
+                                        downloadingModelId = option.id,
+                                        progressPercent = pct
+                                    )
+                                }
                             }
                         }
                     }
@@ -150,11 +144,11 @@ class VoskModelManager(
 
             if (targetDir.exists()) targetDir.deleteRecursively()
             targetDir.mkdirs()
-            extractModelZip(tempZip, targetDir)
+            extractTarBz2(tempArchive, targetDir)
 
-            if (!isModelInstalled(option.id)) {
+            if (!isModelInstalled(option)) {
                 targetDir.deleteRecursively()
-                throw IOException("Downloaded archive did not contain a valid Vosk model.")
+                throw IOException("Downloaded archive did not contain a valid offline speech model.")
             }
 
             refreshInstalledModels()
@@ -167,63 +161,47 @@ class VoskModelManager(
             )
             Result.failure(error)
         } finally {
-            runCatching { tempZip.delete() }
+            runCatching { tempArchive.delete() }
         }
     }
 
     suspend fun deleteModel(modelId: String) = withContext(Dispatchers.IO) {
-        synchronized(this) {
-            if (cachedModelId == modelId) {
-                runCatching { cachedModel?.close() }
-                cachedModel = null
-                cachedModelId = null
-            }
-        }
-        runCatching { modelDirectory(modelId).deleteRecursively() }
+        val option = OfflineModelOption.entries.firstOrNull { it.id == modelId } ?: return@withContext
+        sherpaEngine.releaseIfModelMatches(modelId)
+        runCatching { modelDirectory(option).deleteRecursively() }
         refreshInstalledModels()
     }
 
-    /**
-     * Transcribes a 16 kHz mono 16-bit PCM WAV file completely offline using the installed Vosk model.
-     */
-    suspend fun transcribeWav(wavFile: File, preferredModelId: String): String? = withContext(Dispatchers.IO) {
-        val modelIdToUse = when {
-            isModelInstalled(preferredModelId) -> preferredModelId
-            else -> refreshInstalledModels().firstOrNull()
-        } ?: return@withContext null
+    suspend fun transcribeWav(wavFile: File, preferredModelId: String): LocalSttResult? =
+        withContext(Dispatchers.IO) {
+            if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_BYTES) return@withContext null
 
-        if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_BYTES) return@withContext null
-
-        unloadJob?.cancel()
-        val model = getOrLoadModel(modelIdToUse) ?: return@withContext null
-        try {
-            Recognizer(model, SAMPLE_RATE_HZ).use { recognizer ->
-                FileInputStream(wavFile).use { fis ->
-                    var skipped = 0L
-                    while (skipped < WAV_HEADER_BYTES) {
-                        val s = fis.skip(WAV_HEADER_BYTES - skipped)
-                        if (s <= 0) break
-                        skipped += s
-                    }
-                    val buffer = ByteArray(4096)
-                    while (true) {
-                        val read = fis.read(buffer)
-                        if (read <= 0) break
-                        recognizer.acceptWaveForm(buffer, read)
-                    }
+            val preferredOption = OfflineModelOption.entries.firstOrNull { it.id == preferredModelId }
+            val optionToUse = when {
+                preferredOption != null && isModelInstalled(preferredOption) -> preferredOption
+                else -> {
+                    val installed = refreshInstalledModels()
+                    OfflineModelOption.entries.firstOrNull { it.id in installed }
                 }
-                val finalJson = recognizer.finalResult.orEmpty()
-                val text = runCatching {
-                    ExtractionJsonHelper.json
-                        .decodeFromString(VoskFinalResult.serializer(), finalJson)
-                        .text
-                }.getOrDefault("")
-                text.trim().ifBlank { null }
+            } ?: return@withContext null
+
+            unloadJob?.cancel()
+            try {
+                val transcript = sherpaEngine.transcribeWav(
+                    modelDir = modelDirectory(optionToUse),
+                    option = optionToUse,
+                    wavFile = wavFile
+                )
+                transcript?.let {
+                    LocalSttResult(
+                        transcript = it,
+                        engineLabel = "Offline ${optionToUse.shortEngineLabel}"
+                    )
+                }
+            } finally {
+                scheduleIdleUnload()
             }
-        } finally {
-            scheduleIdleUnload()
         }
-    }
 
     private fun scheduleIdleUnload() {
         unloadJob?.cancel()
@@ -233,47 +211,40 @@ class VoskModelManager(
         }
     }
 
-    private fun getOrLoadModel(modelId: String): Model? = synchronized(this) {
-        if (cachedModelId == modelId && cachedModel != null) {
-            return cachedModel
-        }
-        runCatching { cachedModel?.close() }
-        cachedModel = null
-        cachedModelId = null
-
-        val dir = modelDirectory(modelId)
-        if (!dir.isDirectory) return null
-        val loaded = runCatching { Model(dir.absolutePath) }.getOrNull() ?: return null
-        cachedModel = loaded
-        cachedModelId = modelId
-        loaded
-    }
-
-    private fun extractModelZip(zipFile: File, destDir: File) {
+    private fun extractTarBz2(archiveFile: File, destDir: File) {
         val canonicalDest = destDir.canonicalFile
-        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                val rawName = entry.name.trimStart('/')
-                val slashIdx = rawName.indexOf('/')
-                val relativePath = if (slashIdx >= 0) rawName.substring(slashIdx + 1) else rawName
-                if (relativePath.isNotBlank()) {
-                    val outFile = File(canonicalDest, relativePath)
-                    if (!outFile.canonicalPath.startsWith(canonicalDest.path + File.separator)) {
-                        throw IOException("Blocked unsafe zip entry path: $rawName")
-                    }
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { fos ->
-                            zis.copyTo(fos)
+        FileInputStream(archiveFile).use { fis ->
+            BufferedInputStream(fis, 32_768).use { bis ->
+                BZip2CompressorInputStream(bis).use { bzis ->
+                    TarArchiveInputStream(bzis).use { tis ->
+                        var entry = tis.nextEntry
+                        while (entry != null) {
+                            val outFile = safeStrippedEntryFile(canonicalDest, entry.name)
+                            if (outFile != null) {
+                                if (entry.isDirectory) {
+                                    outFile.mkdirs()
+                                } else if (entry.isFile) {
+                                    outFile.parentFile?.mkdirs()
+                                    FileOutputStream(outFile).use { fos -> tis.copyTo(fos) }
+                                }
+                            }
+                            entry = tis.nextEntry
                         }
                     }
                 }
-                zis.closeEntry()
-                entry = zis.nextEntry
             }
         }
+    }
+
+    private fun safeStrippedEntryFile(canonicalDest: File, entryName: String): File? {
+        val rawName = entryName.trimStart('/').removePrefix("./")
+        val slashIdx = rawName.indexOf('/')
+        val relativePath = if (slashIdx >= 0) rawName.substring(slashIdx + 1) else rawName
+        if (relativePath.isBlank()) return null
+        val outFile = File(canonicalDest, relativePath)
+        if (!outFile.canonicalPath.startsWith(canonicalDest.path + File.separator)) {
+            throw IOException("Blocked unsafe archive entry path: $rawName")
+        }
+        return outFile
     }
 }
