@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="198" height="30" role="img" aria-label="Import in: Obtainium">
+  <title>Import in: Obtainium</title>
+  <clipPath id="r"><rect width="198" height="30" rx="4" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="99" height="30" fill="#2b263d"/>
+    <rect x="99" width="99" height="30" fill="#9333ea"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="12">
+    <text x="49.5" y="19" fill="#e6e1f5">IMPORT IN</text>
+    <text x="148.5" y="19" font-weight="700" fill="#ffffff">OBTAINIUM</text>
+  </g>
+</svg>
