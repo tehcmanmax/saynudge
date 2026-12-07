@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -322,7 +325,7 @@ fun VolumeTriggerStatusIndicator(
         Text(
             text = when {
                 isProcessing -> "Transcribing & scheduling…"
-                isRecording -> "Listening • Press Vol+ & Vol− to save"
+                isRecording -> "Listening • Tap × or press Vol+ & Vol− to finish"
                 else -> "Press Vol+ & Vol− together to record"
             },
             style = MaterialTheme.typography.titleMedium,
@@ -336,12 +339,80 @@ fun VolumeTriggerStatusIndicator(
         Text(
             text = when {
                 isProcessing -> "Saving voice audio and extracting any spoken date."
-                isRecording -> "Speak clearly, then press Volume Up + Volume Down again."
+                isRecording -> "Speak clearly, then tap the center × or press Vol+ & Vol−."
                 else -> "Hardware buttons only — works from your lock screen or inside Saynudge."
             },
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+/**
+ * Centered cross (×) button shown strictly while recording is active so the user can finish
+ * and save the current voice reminder with a single tap (in addition to Volume Up + Down).
+ * Never displayed while idle—starting recording remains hardware-only.
+ */
+@Composable
+fun FinishRecordingCrossButton(
+    onFinishRecording: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    val pulseTransition = rememberInfiniteTransition(label = "finishCrossPulse")
+    val haloScale by pulseTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "finishCrossHaloScale"
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(88.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(80.dp)
+                    .scale(haloScale)
+                    .clip(CircleShape)
+                    .background(palette.accent.copy(alpha = 0.22f))
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+                    .border(1.5.dp, palette.accentGlow, CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Finish recording",
+                        onClick = onFinishRecording
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Finish recording",
+                    tint = palette.onAccent,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Finish recording",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = palette.textSecondary
         )
     }
 }

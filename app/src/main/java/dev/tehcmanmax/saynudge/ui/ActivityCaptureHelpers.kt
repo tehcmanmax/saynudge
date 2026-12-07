@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -103,6 +104,7 @@ fun SaynudgeCaptureHost(
     onCloseLockScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
     val amplitudes by viewModel.recorder.amplitudes.collectAsStateWithLifecycle()
     val currentLevel by viewModel.recorder.currentLevel.collectAsStateWithLifecycle()
@@ -125,6 +127,10 @@ fun SaynudgeCaptureHost(
         isVolumeShortcutEnabled = isVolumeShortcutEnabled,
         onRequestMicPermission = onRequestMicPermission,
         onOpenVolumeShortcutSettings = onOpenVolumeShortcutSettings,
+        onFinishRecording = {
+            context.buzzHardwareConfirmation()
+            viewModel.stopAndProcessRecording()
+        },
         onPlayReminder = viewModel::togglePlayback,
         onEditReminder = onEditReminder,
         onUndoToBin = viewModel::moveToBin,
