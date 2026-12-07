@@ -45,8 +45,8 @@ import dev.tehcmanmax.saynudge.ui.screens.CaptureScreen
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.screens.RemindersScreen
 import dev.tehcmanmax.saynudge.ui.screens.SettingsScreen
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 
 private enum class MainTab(val label: String) {
     CAPTURE("Capture"),
@@ -85,10 +85,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
+        applySystemBars(isLight = false)
 
         refreshPermissionStates()
         requestNotificationPermissionIfNeeded()
@@ -100,15 +97,26 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            SaynudgeTheme {
+            val settings by viewModel.settings.collectAsState()
+
+            LaunchedEffect(settings.themePreset) {
+                applySystemBars(isLight = settings.themePreset.isLight)
+            }
+
+            SaynudgeTheme(preset = settings.themePreset) {
+                val palette = SaynudgeThemeDefaults.palette
                 var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
-                val settings by viewModel.settings.collectAsState()
                 val activeReminders by viewModel.activeReminders.collectAsState()
                 val binnedReminders by viewModel.binnedReminders.collectAsState()
                 val isRecording by viewModel.recorder.isRecording.collectAsState()
                 val amplitudes by viewModel.recorder.amplitudes.collectAsState()
+                val currentLevel by viewModel.recorder.currentLevel.collectAsState()
                 val elapsedMs by viewModel.recorder.elapsedMs.collectAsState()
                 val isProcessing by viewModel.isProcessing.collectAsState()
+                val isTestingApi by viewModel.isTestingApi.collectAsState()
+                val apiTestStatus by viewModel.apiTestStatus.collectAsState()
+                val offlineDownloadState by viewModel.offlineDownloadState.collectAsState()
+                val installedOfflineModels by viewModel.installedOfflineModelIds.collectAsState()
                 val lastCaptured by viewModel.lastCaptured.collectAsState()
                 val playingId by viewModel.playingReminderId.collectAsState()
                 val calendars by viewModel.deviceCalendars.collectAsState()
@@ -125,11 +133,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Scaffold(
-                    containerColor = SaynudgeColors.Background,
+                    containerColor = palette.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         NavigationBar(
-                            containerColor = SaynudgeColors.Surface
+                            containerColor = palette.surface
                         ) {
                             MainTab.entries.forEach { tab ->
                                 val badgeCount = when (tab) {
@@ -141,11 +149,11 @@ class MainActivity : ComponentActivity() {
                                     selected = selectedTab == tab,
                                     onClick = { selectedTab = tab },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = SaynudgeColors.Amber,
-                                        selectedTextColor = SaynudgeColors.Amber,
-                                        indicatorColor = SaynudgeColors.AmberSoft,
-                                        unselectedIconColor = SaynudgeColors.TextSecondary,
-                                        unselectedTextColor = SaynudgeColors.TextSecondary
+                                        selectedIconColor = palette.accent,
+                                        selectedTextColor = palette.accent,
+                                        indicatorColor = palette.accentSoft,
+                                        unselectedIconColor = palette.textSecondary,
+                                        unselectedTextColor = palette.textSecondary
                                     ),
                                     icon = {
                                         val iconVector = when (tab) {
@@ -180,6 +188,7 @@ class MainActivity : ComponentActivity() {
                                 isProcessing = isProcessing,
                                 handsFreeActive = false,
                                 amplitudes = amplitudes,
+                                currentLevel = currentLevel,
                                 elapsedMs = elapsedMs,
                                 lastCaptured = lastCaptured,
                                 playingReminderId = playingId,
@@ -205,6 +214,7 @@ class MainActivity : ComponentActivity() {
                         MainTab.REMINDERS -> {
                             RemindersScreen(
                                 reminders = activeReminders,
+                                resetTime = settings.resetTime,
                                 playingReminderId = playingId,
                                 onPlayToggle = viewModel::togglePlayback,
                                 onEdit = { editingReminder = it },
@@ -221,6 +231,7 @@ class MainActivity : ComponentActivity() {
                         MainTab.BIN -> {
                             BinScreen(
                                 binnedReminders = binnedReminders,
+                                resetTime = settings.resetTime,
                                 playingReminderId = playingId,
                                 onPlayToggle = viewModel::togglePlayback,
                                 onRestore = viewModel::restoreFromBin,
@@ -238,11 +249,21 @@ class MainActivity : ComponentActivity() {
                                 calendars = calendars,
                                 hasCalendarPermissions = hasCalendarPermissionState,
                                 blockedOfflineRequests = viewModel.blockedOfflineRequestsCount(),
+                                isTestingApi = isTestingApi,
+                                apiTestStatus = apiTestStatus,
+                                offlineDownloadState = offlineDownloadState,
+                                installedOfflineModelIds = installedOfflineModels,
                                 onToggleOfflineMode = viewModel::setOfflineMode,
+                                onSelectThemePreset = viewModel::setThemePreset,
+                                onSetDailyResetTime = viewModel::setDailyResetTime,
                                 onSelectAiProvider = viewModel::setAiProvider,
                                 onSaveGroqKey = viewModel::setGroqApiKey,
-                                onSaveGeminiKey = viewModel::setGeminiApiKey,
+                                onSaveGeminiConfig = viewModel::setGeminiConfig,
                                 onSaveCustomEndpoint = viewModel::setCustomEndpoint,
+                                onTestActiveProvider = viewModel::testActiveAiProvider,
+                                onDownloadOfflineModel = viewModel::downloadOfflineModel,
+                                onSelectOfflineModel = viewModel::selectOfflineModel,
+                                onDeleteOfflineModel = viewModel::deleteOfflineModel,
                                 onToggleLockScreenNotif = { enabled ->
                                     if (enabled) requestNotificationPermissionIfNeeded()
                                     viewModel.setLockScreenNotificationEnabled(enabled)
@@ -301,6 +322,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionStates()
+    }
+
+    private fun applySystemBars(isLight: Boolean) {
+        val style = if (isLight) {
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
     private fun refreshPermissionStates() {

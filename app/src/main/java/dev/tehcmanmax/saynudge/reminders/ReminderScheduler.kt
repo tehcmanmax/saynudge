@@ -10,17 +10,19 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Coordinates exact/inexact reminder notifications, the 04:00 AM daily reset alarm,
- * and a periodic WorkManager safety net for 04:00 AM rollover & 30-day Bin purge.
+ * Coordinates exact/inexact reminder notifications, the configurable daily reset alarm
+ * (default 04:00 AM, customizable to any time), and a periodic WorkManager safety net
+ * for daily rollover & 30-day Bin purge.
  */
 class ReminderScheduler(private val context: Context) {
 
     companion object {
-        private const val REQUEST_CODE_4AM_RESET = 40_004
+        private const val REQUEST_CODE_DAILY_RESET = 40_004
         private const val REMINDER_ALARM_OFFSET = 50_000
         private const val WORK_NAME_LIFECYCLE = "saynudge_lifecycle_safety_net"
     }
@@ -41,14 +43,17 @@ class ReminderScheduler(private val context: Context) {
         NotificationHelper.cancelReminderNotification(context, reminderId)
     }
 
-    fun scheduleNext4AmReset(now: ZonedDateTime = ZonedDateTime.now()) {
-        val nextReset = ReminderLifecyclePolicy.nextDailyResetAfter(now)
+    fun scheduleNextDailyReset(
+        now: ZonedDateTime = ZonedDateTime.now(),
+        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
+    ) {
+        val nextReset = ReminderLifecyclePolicy.nextDailyResetAfter(now, resetTime)
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ReminderAlarmReceiver.ACTION_DAILY_RESET_4AM
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            REQUEST_CODE_4AM_RESET,
+            REQUEST_CODE_DAILY_RESET,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

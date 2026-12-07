@@ -68,7 +68,11 @@ object NaturalDateParser {
         RegexOption.IGNORE_CASE
     )
 
-    fun parse(rawTranscript: String, now: ZonedDateTime): ParsedDateResult {
+    fun parse(
+        rawTranscript: String,
+        now: ZonedDateTime,
+        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
+    ): ParsedDateResult {
         val trimmed = rawTranscript.trim()
         if (trimmed.isEmpty()) {
             return ParsedDateResult(
@@ -79,7 +83,7 @@ object NaturalDateParser {
             )
         }
 
-        val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now)
+        val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now, resetTime)
         var detectedDate: LocalDate? = null
         var detectedTime: LocalTime? = null
         var explicitDate = false
@@ -92,13 +96,13 @@ object NaturalDateParser {
                 when {
                     unit.startsWith("min") -> {
                         val target = now.plusMinutes(amount.toLong())
-                        detectedDate = ReminderLifecyclePolicy.logicalDayOf(target)
+                        detectedDate = ReminderLifecyclePolicy.logicalDayOf(target, resetTime)
                         detectedTime = target.toLocalTime().withSecond(0).withNano(0)
                         explicitDate = true
                     }
                     unit.startsWith("h") -> {
                         val target = now.plusHours(amount.toLong())
-                        detectedDate = ReminderLifecyclePolicy.logicalDayOf(target)
+                        detectedDate = ReminderLifecyclePolicy.logicalDayOf(target, resetTime)
                         detectedTime = target.toLocalTime().withSecond(0).withNano(0)
                         explicitDate = true
                     }

@@ -133,4 +133,34 @@ class ReminderLifecyclePolicyTest {
             ReminderLifecyclePolicy.nextDailyResetAfter(after)
         )
     }
+
+    @Test
+    fun customDailyResetTimeAppliesToLogicalDayAndExpiry() {
+        val customReset = LocalTime.of(6, 30)
+
+        // 06:15 AM is still previous logical day when reset is 06:30
+        val beforeCustom = ZonedDateTime.of(2026, 12, 8, 6, 15, 0, 0, zone)
+        assertEquals(
+            LocalDate.of(2026, 12, 7),
+            ReminderLifecyclePolicy.logicalDayOf(beforeCustom, customReset)
+        )
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 8, 6, 30, 0, 0, zone),
+            ReminderLifecyclePolicy.computeExpiresAt(beforeCustom, scheduledDate = null, resetTime = customReset)
+        )
+
+        // Explicit scheduled date Dec 12 stays active until Dec 13 at 06:30
+        val daytime = ZonedDateTime.of(2026, 12, 8, 12, 0, 0, 0, zone)
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 13, 6, 30, 0, 0, zone),
+            ReminderLifecyclePolicy.computeExpiresAt(daytime, LocalDate.of(2026, 12, 12), resetTime = customReset)
+        )
+
+        // Evening custom reset time (22:45)
+        val eveningReset = LocalTime.of(22, 45)
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 8, 22, 45, 0, 0, zone),
+            ReminderLifecyclePolicy.nextDailyResetAfter(daytime, eveningReset)
+        )
+    }
 }

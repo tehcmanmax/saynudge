@@ -3,6 +3,7 @@ package dev.tehcmanmax.saynudge
 import android.app.Application
 import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
+import dev.tehcmanmax.saynudge.ai.VoskModelManager
 import dev.tehcmanmax.saynudge.audio.AudioPlayerController
 import dev.tehcmanmax.saynudge.calendar.CalendarSyncManager
 import dev.tehcmanmax.saynudge.data.db.SaynudgeDatabase
@@ -26,15 +27,16 @@ class SaynudgeContainer(app: Application) {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(OfflineGuardInterceptor(offlineModeGate))
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     val database: SaynudgeDatabase = SaynudgeDatabase.build(app)
     val settingsRepository = SettingsRepository(app, offlineModeGate)
     val reminderScheduler = ReminderScheduler(app)
     val calendarSyncManager = CalendarSyncManager(app)
-    val onDeviceOfflineEngine = OnDeviceOfflineEngine(app)
+    val voskModelManager = VoskModelManager(app, httpClient)
+    val onDeviceOfflineEngine = OnDeviceOfflineEngine(app, voskModelManager)
 
     val transcriptionRouter = TranscriptionRouter(
         httpClient = httpClient,
@@ -61,11 +63,11 @@ class SaynudgeApplication : Application() {
         container = SaynudgeContainer(this)
         NotificationHelper.ensureChannels(this)
         container.reminderScheduler.ensurePeriodicLifecycleWorker()
-        container.reminderScheduler.scheduleNext4AmReset()
 
         container.appScope.launch(Dispatchers.IO) {
             val settings = container.settingsRepository.currentSettings()
             container.offlineModeGate.setOffline(settings.offlineMode)
+            container.reminderScheduler.scheduleNextDailyReset(resetTime = settings.resetTime)
             if (settings.lockScreenNotificationEnabled) {
                 NotificationHelper.updateLockScreenShortcutNotification(this@SaynudgeApplication, true)
             }

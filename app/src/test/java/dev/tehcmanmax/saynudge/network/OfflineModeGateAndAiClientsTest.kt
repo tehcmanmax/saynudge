@@ -114,12 +114,35 @@ class OfflineModeGateAndAiClientsTest {
     }
 
     @Test
-    fun geminiEngineExtractsSinglePassMultimodalJson() = runTest {
+    fun geminiEngineDiscoversModelsAndCascadesPast404() = runTest {
         val gate = OfflineModeGate(initialOffline = false)
         val client = OkHttpClient.Builder()
             .addInterceptor(OfflineGuardInterceptor(gate))
             .build()
 
+        // 1. GET /v1beta/models returns two Flash models + an excluded embedding model
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "models": [
+                        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                        {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-flash-latest", "supportedGenerationMethods": ["generateContent"]}
+                      ]
+                    }
+                    """.trimIndent()
+                )
+        )
+        // 2. First candidate returns HTTP 404 (deprecated/unentitled alias)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(404)
+                .setBody("""{"error":{"code":404,"message":"Model not found"}}""")
+        )
+        // 3. Second discovered candidate succeeds!
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -144,7 +167,8 @@ class OfflineModeGateAndAiClientsTest {
 
         val engine = GeminiFreeTranscriptionEngine(
             httpClient = client,
-            apiKey = "test_gemini_key",
+            apiKey = "test_gemini_cascade_key",
+            preferredModel = "gemini-deprecated-model",
             baseUrl = server.url("/v1beta").toString()
         )
 
@@ -153,7 +177,44 @@ class OfflineModeGateAndAiClientsTest {
         assertEquals(LocalDate.of(2026, 12, 8), result.scheduledDate)
         assertEquals(LocalTime.of(8, 0), result.scheduledTime)
         assertTrue(result.hasExplicitDate)
-        assertEquals(1, server.requestCount)
+        assertEquals("Gemini (gemini-3.5-flash)", result.engineLabel)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun geminiTestConnectionDetectsWorkingModel() = runTest {
+        val gate = OfflineModeGate(initialOffline = false)
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "models": [
+                        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}
+                      ]
+                    }
+                    """.trimIndent()
+                )
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}""")
+        )
+
+        val engine = GeminiFreeTranscriptionEngine(
+            httpClient = client,
+            apiKey = "test_gemini_probe_key",
+            baseUrl = server.url("/v1beta").toString()
+        )
+        val probe = engine.testConnection()
+        assertTrue(probe.isSuccess)
+        assertEquals("gemini-2.5-flash", probe.getOrNull())
     }
 
     @Test
@@ -164,16 +225,19 @@ class OfflineModeGateAndAiClientsTest {
             .build()
 
         val fakeOffline = object : SpeechTranscriptionEngine {
-            override suspend fun transcribeAndParse(audioFile: File, now: ZonedDateTime) =
-                TranscriptionResult(
-                    rawTranscript = "Buy coffee beans",
-                    reminderTitle = "Buy coffee beans",
-                    scheduledDate = null,
-                    scheduledTime = null,
-                    hasExplicitDate = false,
-                    engineLabel = "On-Device Offline",
-                    usedNetwork = false
-                )
+            override suspend fun transcribeAndParse(
+                audioFile: File,
+                now: ZonedDateTime,
+                resetTime: LocalTime
+            ) = TranscriptionResult(
+                rawTranscript = "Buy coffee beans",
+                reminderTitle = "Buy coffee beans",
+                scheduledDate = null,
+                scheduledTime = null,
+                hasExplicitDate = false,
+                engineLabel = "Offline Vosk",
+                usedNetwork = false
+            )
         }
 
         val router = TranscriptionRouter(client, gate, fakeOffline)
@@ -186,7 +250,7 @@ class OfflineModeGateAndAiClientsTest {
 
         val result = router.processAudio(tempWav, settings, now)
         assertFalse(result.usedNetwork)
-        assertEquals("On-Device Offline", result.engineLabel)
+        assertEquals("Offline Vosk", result.engineLabel)
         assertEquals(0, server.requestCount)
         assertTrue(gate.isOffline())
     }

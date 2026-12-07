@@ -18,7 +18,7 @@ import dev.tehcmanmax.saynudge.ui.MainActivity
 
 object NotificationHelper {
     const val CHANNEL_REMINDERS = "saynudge_reminders"
-    const val CHANNEL_LOCKSCREEN_SHORTCUT = "saynudge_lockscreen_shortcut"
+    const val CHANNEL_LOCKSCREEN_SHORTCUT = "saynudge_lockscreen_shortcut_v2"
 
     const val LOCKSCREEN_NOTIFICATION_ID = 4001
     private const val REMINDER_NOTIF_OFFSET = 10_000
@@ -39,9 +39,9 @@ object NotificationHelper {
         val lockScreenChannel = NotificationChannel(
             CHANNEL_LOCKSCREEN_SHORTCUT,
             "Lock-Screen Quick Capture",
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Optional silent shortcut on your lock screen to launch instant voice capture"
+            description = "Silent one-tap shortcut visible on your lock screen (including Pixel devices)"
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
@@ -159,7 +159,7 @@ object NotificationHelper {
             .setOngoing(true)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(capturePending)
             .addAction(R.drawable.ic_mic_tile, "Record Now", capturePending)
             .build()

@@ -27,8 +27,8 @@ import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.ui.screens.CaptureScreen
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 
 /**
  * Single-screen, distraction-free voice capture activity designed to launch
@@ -54,19 +54,23 @@ class LockScreenCaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         configureLockScreenWindow()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
+        applySystemBars(isLight = false)
 
         hasMicPermissionState = checkMicPermission()
         val fromHardwareShortcut = intent?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
 
         setContent {
-            SaynudgeTheme {
-                val settings by viewModel.settings.collectAsState()
+            val settings by viewModel.settings.collectAsState()
+
+            LaunchedEffect(settings.themePreset) {
+                applySystemBars(isLight = settings.themePreset.isLight)
+            }
+
+            SaynudgeTheme(preset = settings.themePreset) {
+                val palette = SaynudgeThemeDefaults.palette
                 val isRecording by viewModel.recorder.isRecording.collectAsState()
                 val amplitudes by viewModel.recorder.amplitudes.collectAsState()
+                val currentLevel by viewModel.recorder.currentLevel.collectAsState()
                 val elapsedMs by viewModel.recorder.elapsedMs.collectAsState()
                 val isProcessing by viewModel.isProcessing.collectAsState()
                 val lastCaptured by viewModel.lastCaptured.collectAsState()
@@ -83,7 +87,6 @@ class LockScreenCaptureActivity : ComponentActivity() {
                     }
                 }
 
-                // Auto-start hands-free recording if launched via hardware chord or user setting
                 LaunchedEffect(hasMicPermissionState, settings.autoStartRecordingOnLockScreen) {
                     val shouldAutoStart = fromHardwareShortcut || settings.autoStartRecordingOnLockScreen
                     if (shouldAutoStart && hasMicPermissionState && !isRecording && lastCaptured == null) {
@@ -94,7 +97,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
 
                 Scaffold(
-                    containerColor = SaynudgeColors.Background,
+                    containerColor = palette.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) }
                 ) { innerPadding ->
                     CaptureScreen(
@@ -103,6 +106,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
                         isProcessing = isProcessing,
                         handsFreeActive = handsFreeModeState,
                         amplitudes = amplitudes,
+                        currentLevel = currentLevel,
                         elapsedMs = elapsedMs,
                         lastCaptured = lastCaptured,
                         playingReminderId = playingId,
@@ -145,6 +149,15 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun applySystemBars(isLight: Boolean) {
+        val style = if (isLight) {
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
     private fun configureLockScreenWindow() {

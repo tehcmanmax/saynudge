@@ -2,8 +2,8 @@
 
 **Instant, privacy-focused lock-screen voice reminders for Android.**
 
-[![Landing Page](https://img.shields.io/badge/Landing%20Page-tehcmanmax.github.io%2Fsaynudge-f59e0b?style=flat-square)](https://tehcmanmax.github.io/saynudge/)
-[![Import in Obtainium](https://img.shields.io/badge/Import_in-Obtainium-5B83B0?style=flat-square&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
+[![Landing Page](https://img.shields.io/badge/Landing%20Page-tehcmanmax.github.io%2Fsaynudge-a855f7?style=flat-square)](https://tehcmanmax.github.io/saynudge/)
+[![Import in Obtainium](https://img.shields.io/badge/Import_in-Obtainium-7c3aed?style=flat-square&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-10b981?style=flat-square)](./LICENSE)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android%208.0%2B-38bdf8?style=flat-square)](#building-from-source)
 
@@ -24,16 +24,18 @@ Saynudge is an open-source, Android-only voice reminder app built with Kotlin, J
     4. **Strictly Opt-In Volume-Key Chord Shortcut** (`Volume Up + Volume Down`) via an Accessibility Service configured with `canRetrieveWindowContent="false"` (cannot read screen content).
 - **Generous Free AI Speech Recognition + Self-Hosted Support**
   - **Groq Free Tier (Default):** `whisper-large-v3-turbo` + `llama-3.3-70b-versatile` — up to **8 hours of audio / 2,000 requests per day free** with no credit card required.
-  - **Google AI Studio Free Tier:** Single-pass multimodal `gemini-2.5-flash` audio transcription + date extraction.
+  - **Google AI Studio Free Tier:** Auto-discovers the best active `generateContent` Flash model for your API key via `/v1beta/models` (automatically cascading past retired/404 aliases) with an in-app **Test Key** button.
   - **Custom OpenAI-Compatible Endpoint:** Connect your own self-hosted Whisper / Ollama / LocalAI server.
-- **Hard In-App Offline Mode**
+- **True 100% Offline Mode (Local Vosk Models + Hard Network Kill-Switch)**
   - One-tap **Offline Mode** switch backed by `OfflineGuardInterceptor` on every OkHttp client — guarantees **zero outbound bytes** leave the device when enabled.
-  - Routes voice recordings to Android's built-in on-device speech recognizer (`SpeechRecognizer.createOnDeviceSpeechRecognizer` + `EXTRA_AUDIO_SOURCE` on Android 13+) and Saynudge's deterministic Kotlin natural-language date/time parser.
-- **4:00 AM Logical Day Reset & 30-Day Bin**
-  - Every new logical day starts at **04:00 AM** local time.
-  - **No date spoken (default):** Transcribed text + voice audio stay active until the upcoming **04:00 AM** reset.
-  - **Specific date spoken:** Notification fires on schedule, and both text + voice audio stay active through that date **plus until 04:00 AM** the next morning.
-  - **Reset → Bin → 30-Day Purge:** Expired items move to the **Bin** at 04:00 AM (playable and restorable) and are permanently deleted—database record and `.wav` audio file wiped from disk—after **30 days**.
+  - Download a compact ~40 MB **Vosk** offline model once in Settings (English, German, Polish, Ukrainian, Russian, Spanish, French) for fast CPU-only offline transcription with zero Play Services dependency, plus a real-time-paced Android on-device recognizer fallback and deterministic local date/time parser.
+- **Customizable Daily Reset Time (Default 4:00 AM) & 30-Day Bin**
+  - New logical day starts at **04:00 AM** by default—and can be set to **any custom hour and minute** in **Settings → Daily Reset Time**.
+  - **No date spoken (default):** Transcribed text + voice audio stay active until the next daily reset.
+  - **Specific date spoken:** Notification fires on schedule, and both text + voice audio stay active through that date **plus until the next reset time**.
+  - **Reset → Bin → 30-Day Purge:** Expired items move to the **Bin** at your reset time (playable and restorable) and are permanently deleted—database record and `.wav` audio file wiped from disk—after **30 days**.
+- **Amethyst Purple Default + 6 User-Selectable Themes**
+  - Ships with **Amethyst Purple** as the signature theme, plus **Midnight Indigo**, **Emerald Noir**, **Crimson Velvet**, **OLED Monochrome**, and **Daylight Lavender** (light mode)—all switchable live in Settings, paired with a dynamic moving voice-wave visualizer.
 - **Optional Calendar & DAVx5 Synchronization**
   - Opt-in integration with Android's native `CalendarContract` provider, highlighting **DAVx5** (CalDAV) accounts so reminders sync to Nextcloud, Radicale, Baikal, or Fastmail without Saynudge ever touching your server credentials.
   - Also supports one-tap RFC 5545 `.ics` export on any reminder.
@@ -50,7 +52,7 @@ Saynudge is an open-source, Android-only voice reminder app built with Kotlin, J
 ### Option 1 — 1-Click Import in Obtainium
 Tap the button below on your Android phone (desktop browsers show Obtainium's redirect page):
 
-[![Import Saynudge in Obtainium](https://img.shields.io/badge/Import_in-Obtainium-F59E0B?style=for-the-badge&logo=android&logoColor=161005)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
+[![Import Saynudge in Obtainium](https://img.shields.io/badge/Import_in-Obtainium-A855F7?style=for-the-badge&logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
 
 Direct deep link:
 ```text

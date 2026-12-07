@@ -4,7 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,23 +17,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +51,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,25 +62,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import dev.tehcmanmax.saynudge.ai.OfflineModelDownloadState
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
-import dev.tehcmanmax.saynudge.ui.theme.SaynudgeColors
+import dev.tehcmanmax.saynudge.domain.OfflineModelOption
+import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
+import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     calendars: List<DeviceCalendar>,
     hasCalendarPermissions: Boolean,
     blockedOfflineRequests: Int,
+    isTestingApi: Boolean,
+    apiTestStatus: String?,
+    offlineDownloadState: OfflineModelDownloadState,
+    installedOfflineModelIds: Set<String>,
     onToggleOfflineMode: (Boolean) -> Unit,
+    onSelectThemePreset: (AppThemePreset) -> Unit,
+    onSetDailyResetTime: (Int, Int) -> Unit,
     onSelectAiProvider: (AiProviderType) -> Unit,
     onSaveGroqKey: (String) -> Unit,
-    onSaveGeminiKey: (String) -> Unit,
+    onSaveGeminiConfig: (String, String) -> Unit,
     onSaveCustomEndpoint: (String, String, String, String) -> Unit,
+    onTestActiveProvider: () -> Unit,
+    onDownloadOfflineModel: (OfflineModelOption) -> Unit,
+    onSelectOfflineModel: (OfflineModelOption) -> Unit,
+    onDeleteOfflineModel: (OfflineModelOption) -> Unit,
     onToggleLockScreenNotif: (Boolean) -> Unit,
     onToggleAutoStartLockScreen: (Boolean) -> Unit,
     onLaunchLockScreenPreview: () -> Unit,
@@ -78,12 +111,17 @@ fun SettingsScreen(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = SaynudgeThemeDefaults.palette
+    val resetLabel = ReminderLifecyclePolicy.formatResetTime(settings.resetTime)
+
     var groqKeyDraft by remember(settings.groqApiKey) { mutableStateOf(settings.groqApiKey) }
     var geminiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
+    var geminiModelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
     var customUrlDraft by remember(settings.customBaseUrl) { mutableStateOf(settings.customBaseUrl) }
     var customKeyDraft by remember(settings.customApiKey) { mutableStateOf(settings.customApiKey) }
     var customSttDraft by remember(settings.customSttModel) { mutableStateOf(settings.customSttModel) }
     var customLlmDraft by remember(settings.customLlmModel) { mutableStateOf(settings.customLlmModel) }
+    var showResetTimePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.calendarSyncEnabled, hasCalendarPermissions) {
         if (settings.calendarSyncEnabled && hasCalendarPermissions) {
@@ -94,7 +132,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SaynudgeColors.Background)
+            .background(palette.background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -102,14 +140,141 @@ fun SettingsScreen(
         Text(
             text = "Privacy & Settings",
             style = MaterialTheme.typography.headlineMedium,
-            color = SaynudgeColors.TextPrimary
+            color = palette.textPrimary
         )
 
-        // 1. Offline Mode Master Kill-Switch
+        // 1. Appearance & Multi-Theme Picker (Default: Amethyst Purple)
+        SectionCard(
+            title = "Appearance & Theme",
+            icon = Icons.Rounded.Palette,
+            accent = palette.accent
+        ) {
+            Text(
+                text = "Choose your preferred color palette. Amethyst Purple is the default.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val presets = AppThemePreset.entries
+            presets.chunked(2).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowPresets.forEach { preset ->
+                        val preview = paletteForPreset(preset)
+                        val selected = settings.themePreset == preset
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) palette.accentSoft else palette.surfaceVariant
+                                )
+                                .border(
+                                    width = if (selected) 1.8.dp else 1.dp,
+                                    color = if (selected) palette.accent else palette.border,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable { onSelectThemePreset(preset) }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(preview.background)
+                                    .border(2.dp, preview.accent, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(preview.accent)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = preset.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = palette.textPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (rowPresets.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // 2. Customizable Daily Reset Time
+        SectionCard(
+            title = "Daily Reset Time",
+            icon = Icons.Rounded.Schedule,
+            accent = palette.secondary
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Moves expired reminders to Bin at $resetLabel",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = "New logical day begins at $resetLabel. Set any custom time below.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Button(
+                    onClick = { showResetTimePicker = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                ) {
+                    Text(resetLabel, color = palette.onAccent, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val quickPresets = listOf(0 to 0, 2 to 0, 4 to 0, 6 to 0, 23 to 0)
+                quickPresets.forEach { (h, m) ->
+                    val label = "%02d:%02d".format(h, m)
+                    FilterChip(
+                        selected = settings.resetHour == h && settings.resetMinute == m,
+                        onClick = { onSetDailyResetTime(h, m) },
+                        label = { Text(label) }
+                    )
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = { showResetTimePicker = true },
+                    label = { Text("Custom…") }
+                )
+            }
+        }
+
+        // 3. Offline Mode Master Kill-Switch
         SectionCard(
             title = "In-App Offline Mode",
             icon = Icons.Rounded.WifiOff,
-            accent = SaynudgeColors.Emerald
+            accent = palette.success
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -120,12 +285,12 @@ fun SettingsScreen(
                     Text(
                         text = if (settings.offlineMode) "Offline Mode Active" else "Allow Online AI Requests",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (settings.offlineMode) SaynudgeColors.Emerald else SaynudgeColors.TextPrimary
+                        color = if (settings.offlineMode) palette.success else palette.textPrimary
                     )
                     Text(
                         text = "Blocks every outbound HTTP request at the network layer and runs strictly on-device.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SaynudgeColors.TextSecondary
+                        color = palette.textSecondary
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -139,16 +304,16 @@ fun SettingsScreen(
                 Text(
                     text = "Blocked $blockedOfflineRequests outbound attempt(s) in this session.",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SaynudgeColors.Emerald
+                    color = palette.success
                 )
             }
         }
 
-        // 2. Free & Generous AI Speech Recognition Provider
+        // 4. Free & Generous AI Speech Recognition Provider
         SectionCard(
             title = "Speech Recognition & Date AI",
             icon = Icons.Rounded.PrivacyTip,
-            accent = SaynudgeColors.Amber
+            accent = palette.accent
         ) {
             AiProviderType.entries.forEach { provider ->
                 val selected = settings.aiProvider == provider
@@ -169,12 +334,12 @@ fun SettingsScreen(
                         Text(
                             text = provider.displayName,
                             style = MaterialTheme.typography.titleMedium,
-                            color = SaynudgeColors.TextPrimary
+                            color = palette.textPrimary
                         )
                         Text(
                             text = provider.subtitle,
                             style = MaterialTheme.typography.labelMedium,
-                            color = SaynudgeColors.TextSecondary
+                            color = palette.textSecondary
                         )
                     }
                 }
@@ -195,18 +360,30 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { onOpenUrl("https://console.groq.com/keys") }) {
-                            Text("Get free Groq key")
+                            Text("Get free key")
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
                         }
-                        Button(
-                            onClick = { onSaveGroqKey(groqKeyDraft) },
-                            colors = ButtonDefaults.buttonColors(containerColor = SaynudgeColors.Amber)
-                        ) {
-                            Text("Save Key", color = SaynudgeColors.Background)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !isTestingApi,
+                                onClick = {
+                                    onSaveGroqKey(groqKeyDraft)
+                                    onTestActiveProvider()
+                                }
+                            ) {
+                                Text(if (isTestingApi) "Testing…" else "Test")
+                            }
+                            Button(
+                                onClick = { onSaveGroqKey(groqKeyDraft) },
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                            ) {
+                                Text("Save", color = palette.onAccent)
+                            }
                         }
                     }
                 }
@@ -215,26 +392,47 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = geminiKeyDraft,
                         onValueChange = { geminiKeyDraft = it },
-                        label = { Text("Google AI Studio Free Key") },
+                        label = { Text("Google AI Studio Free Key (AIza...)") },
                         visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = geminiModelDraft,
+                        onValueChange = { geminiModelDraft = it },
+                        label = { Text("Model (leave blank for Auto-Detect)") },
+                        placeholder = { Text("Auto-detects best active Flash model") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { onOpenUrl("https://aistudio.google.com/apikey") }) {
-                            Text("Get free Gemini key")
+                            Text("Get free key")
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(14.dp))
                         }
-                        Button(
-                            onClick = { onSaveGeminiKey(geminiKeyDraft) },
-                            colors = ButtonDefaults.buttonColors(containerColor = SaynudgeColors.Amber)
-                        ) {
-                            Text("Save Key", color = SaynudgeColors.Background)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !isTestingApi,
+                                onClick = {
+                                    onSaveGeminiConfig(geminiKeyDraft, geminiModelDraft)
+                                    onTestActiveProvider()
+                                }
+                            ) {
+                                Text(if (isTestingApi) "Testing…" else "Test Key")
+                            }
+                            Button(
+                                onClick = { onSaveGeminiConfig(geminiKeyDraft, geminiModelDraft) },
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                            ) {
+                                Text("Save", color = palette.onAccent)
+                            }
                         }
                     }
                 }
@@ -274,31 +472,149 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            onSaveCustomEndpoint(customUrlDraft, customKeyDraft, customSttDraft, customLlmDraft)
-                        },
-                        modifier = Modifier.align(Alignment.End)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Text("Save Endpoint")
+                        OutlinedButton(
+                            enabled = !isTestingApi,
+                            onClick = {
+                                onSaveCustomEndpoint(customUrlDraft, customKeyDraft, customSttDraft, customLlmDraft)
+                                onTestActiveProvider()
+                            }
+                        ) {
+                            Text(if (isTestingApi) "Testing…" else "Test")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                onSaveCustomEndpoint(customUrlDraft, customKeyDraft, customSttDraft, customLlmDraft)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                        ) {
+                            Text("Save Endpoint", color = palette.onAccent)
+                        }
                     }
                 }
 
                 AiProviderType.OFFLINE_ONLY -> {
                     Text(
-                        text = "Uses Android's built-in on-device speech recognition plus Saynudge's local Kotlin date/time parser. Works completely without internet.",
+                        text = "Runs 100% locally using your downloaded Vosk offline model (below) or Android's built-in on-device recognizer plus Saynudge's local date parser.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SaynudgeColors.TextSecondary
+                        color = palette.textSecondary
                     )
+                }
+            }
+
+            apiTestStatus?.let { status ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (status.startsWith("Connected")) palette.success else palette.danger
+                )
+            }
+        }
+
+        // 5. Self-Contained Offline Speech Models (Vosk)
+        SectionCard(
+            title = "Offline Speech Models (Vosk)",
+            icon = Icons.Rounded.RecordVoiceOver,
+            accent = palette.success
+        ) {
+            Text(
+                text = "Download a compact language model once for fast, 100% offline transcription with zero Google services or internet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OfflineModelOption.entries.forEach { option ->
+                val isInstalled = installedOfflineModelIds.contains(option.id)
+                val isSelected = settings.offlineVoskModelId == option.id
+                val isDownloading = offlineDownloadState.downloadingModelId == option.id
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surfaceVariant)
+                        .border(
+                            width = 1.dp,
+                            color = if (isInstalled && isSelected) palette.success else palette.border,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = option.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = when {
+                                    isDownloading -> "Downloading… ${offlineDownloadState.progressPercent}%"
+                                    isInstalled && isSelected -> "${option.sizeLabel} • Installed & Active"
+                                    isInstalled -> "${option.sizeLabel} • Installed"
+                                    else -> "${option.sizeLabel} • Not downloaded"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isInstalled && isSelected) palette.success else palette.textSecondary
+                            )
+                        }
+
+                        if (isInstalled) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!isSelected) {
+                                    TextButton(onClick = { onSelectOfflineModel(option) }) {
+                                        Text("Use", color = palette.accent)
+                                    }
+                                }
+                                IconButton(onClick = { onDeleteOfflineModel(option) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete offline model",
+                                        tint = palette.danger
+                                    )
+                                }
+                            }
+                        } else {
+                            OutlinedButton(
+                                enabled = offlineDownloadState.downloadingModelId == null,
+                                onClick = { onDownloadOfflineModel(option) }
+                            ) {
+                                Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isDownloading) "${offlineDownloadState.progressPercent}%" else "Download")
+                            }
+                        }
+                    }
+
+                    if (isDownloading) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { offlineDownloadState.progressPercent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = palette.accent,
+                            trackColor = palette.border
+                        )
+                    }
                 }
             }
         }
 
-        // 3. Lock-Screen Quick Launch Triggers
+        // 6. Lock-Screen Quick Launch Triggers
         SectionCard(
             title = "Lock-Screen Voice Capture Triggers",
             icon = Icons.Rounded.Lock,
-            accent = SaynudgeColors.Sky
+            accent = palette.secondary
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -309,12 +625,12 @@ fun SettingsScreen(
                     Text(
                         text = "Lock-Screen Shortcut Notification",
                         style = MaterialTheme.typography.titleMedium,
-                        color = SaynudgeColors.TextPrimary
+                        color = palette.textPrimary
                     )
                     Text(
-                        text = "Shows a silent one-tap capture button right on your Android lock screen.",
+                        text = "Shows a silent one-tap capture button right on your Android & Pixel lock screen.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SaynudgeColors.TextSecondary
+                        color = palette.textSecondary
                     )
                 }
                 Switch(
@@ -334,12 +650,12 @@ fun SettingsScreen(
                     Text(
                         text = "Auto-Start Recording on Lock Screen",
                         style = MaterialTheme.typography.titleMedium,
-                        color = SaynudgeColors.TextPrimary
+                        color = palette.textPrimary
                     )
                     Text(
                         text = "Start recording immediately when triggered from a hardware button or Quick Settings tile.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SaynudgeColors.TextSecondary
+                        color = palette.textSecondary
                     )
                 }
                 Switch(
@@ -355,7 +671,7 @@ fun SettingsScreen(
                     "• Widget & Shortcut: Long-press home screen → Widgets → add \"Saynudge Quick Voice\".\n" +
                     "• Hardware Volume Chord (Opt-In): Enable Saynudge Volume Shortcut in Accessibility to trigger capture by pressing Volume Up + Volume Down together.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = SaynudgeColors.TextSecondary
+                color = palette.textSecondary
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -376,11 +692,11 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Optional Calendar & DAVx5 Sync
+        // 7. Optional Calendar & DAVx5 Sync
         SectionCard(
             title = "Calendar & DAVx5 Synchronization",
             icon = Icons.Rounded.CalendarMonth,
-            accent = SaynudgeColors.Emerald
+            accent = palette.success
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -391,12 +707,12 @@ fun SettingsScreen(
                     Text(
                         text = "Sync Reminders to Calendar (DAVx5)",
                         style = MaterialTheme.typography.titleMedium,
-                        color = SaynudgeColors.TextPrimary
+                        color = palette.textPrimary
                     )
                     Text(
                         text = "Opt-in only. Writes to Android's native Calendar Provider so DAVx5 syncs automatically via CalDAV.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SaynudgeColors.TextSecondary
+                        color = palette.textSecondary
                     )
                 }
                 Switch(
@@ -414,8 +730,11 @@ fun SettingsScreen(
             if (settings.calendarSyncEnabled) {
                 Spacer(modifier = Modifier.height(10.dp))
                 if (!hasCalendarPermissions) {
-                    Button(onClick = onRequestCalendarPermissions) {
-                        Text("Grant Calendar Permission")
+                    Button(
+                        onClick = onRequestCalendarPermissions,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                    ) {
+                        Text("Grant Calendar Permission", color = palette.onAccent)
                     }
                 } else {
                     Row(
@@ -430,7 +749,7 @@ fun SettingsScreen(
                                 "Pick a DAVx5 or device calendar:"
                             },
                             style = MaterialTheme.typography.labelMedium,
-                            color = SaynudgeColors.Emerald
+                            color = palette.success
                         )
                         TextButton(onClick = onRefreshCalendars) {
                             Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(15.dp))
@@ -443,7 +762,7 @@ fun SettingsScreen(
                         Text(
                             text = "No writable calendars found. Configure a CalDAV account in DAVx5 or add a local calendar, then tap Refresh.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = SaynudgeColors.TextSecondary
+                            color = palette.textSecondary
                         )
                     } else {
                         calendars.forEach { cal ->
@@ -465,7 +784,7 @@ fun SettingsScreen(
                                         Text(
                                             text = cal.displayName,
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = SaynudgeColors.TextPrimary,
+                                            color = palette.textPrimary,
                                             fontWeight = FontWeight.Medium
                                         )
                                         if (cal.isDavx5) {
@@ -473,7 +792,7 @@ fun SettingsScreen(
                                             Text(
                                                 text = "DAVx5",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = SaynudgeColors.Emerald,
+                                                color = palette.success,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -481,7 +800,7 @@ fun SettingsScreen(
                                     Text(
                                         text = cal.accountName.ifBlank { cal.accountType },
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = SaynudgeColors.TextSecondary
+                                        color = palette.textSecondary
                                     )
                                 }
                             }
@@ -491,13 +810,13 @@ fun SettingsScreen(
             }
         }
 
-        // 5. 4:00 AM Reset & Privacy Audit
+        // 8. Daily Reset & Privacy Audit
         SectionCard(
-            title = "4:00 AM Reset & Privacy Guarantee",
+            title = "Reset & Privacy Guarantee",
             icon = Icons.Rounded.Security,
-            accent = SaynudgeColors.Sky
+            accent = palette.secondary
         ) {
-            PrivacyBullet("New day starts at 04:00 AM local time; expired reminders & voice clips move to Bin.")
+            PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Bin.")
             PrivacyBullet("Items in Bin are permanently deleted (text + audio files) after 30 days.")
             PrivacyBullet("Zero analytics, zero telemetry, zero ads, no camera / location / contacts permissions.")
             PrivacyBullet("Open-source GPL-3.0-or-later software hosted on GitHub.")
@@ -511,7 +830,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Rounded.Schedule, null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Run 4 AM Check")
+                    Text("Run Reset Check")
                 }
                 OutlinedButton(
                     onClick = { onOpenUrl("https://github.com/tehcmanmax/saynudge") },
@@ -532,21 +851,64 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+
+    if (showResetTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = settings.resetHour,
+            initialMinute = settings.resetMinute,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showResetTimePicker = false },
+            containerColor = palette.surface,
+            title = {
+                Text(
+                    text = "Set Daily Reset Time",
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Expired reminders and voice clips move to the Bin at this time every day.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSetDailyResetTime(timePickerState.hour, timePickerState.minute)
+                    showResetTimePicker = false
+                }) {
+                    Text("Save Time", color = palette.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetTimePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun SectionCard(
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: androidx.compose.ui.graphics.Color,
+    icon: ImageVector,
+    accent: Color,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    val palette = SaynudgeThemeDefaults.palette
     Card(
-        colors = CardDefaults.cardColors(containerColor = SaynudgeColors.Surface),
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, SaynudgeColors.Border, RoundedCornerShape(20.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -560,7 +922,7 @@ private fun SectionCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = SaynudgeColors.TextPrimary
+                    color = palette.textPrimary
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -571,6 +933,7 @@ private fun SectionCard(
 
 @Composable
 private fun PrivacyBullet(text: String) {
+    val palette = SaynudgeThemeDefaults.palette
     Row(
         modifier = Modifier.padding(vertical = 3.dp),
         verticalAlignment = Alignment.Top
@@ -578,7 +941,7 @@ private fun PrivacyBullet(text: String) {
         Icon(
             imageVector = Icons.Rounded.CheckCircle,
             contentDescription = null,
-            tint = SaynudgeColors.Emerald,
+            tint = palette.success,
             modifier = Modifier
                 .padding(top = 2.dp)
                 .size(15.dp)
@@ -587,7 +950,7 @@ private fun PrivacyBullet(text: String) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = SaynudgeColors.TextSecondary
+            color = palette.textSecondary
         )
     }
 }

@@ -6,13 +6,17 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
  * Core temporal lifecycle rules for Saynudge:
- * - A logical day starts at 04:00 local time and ends at 04:00 the next morning.
- * - Default (no spoken date): active for the current logical day, resetting to Bin at the next 04:00.
- * - Explicit spoken date D: stays active through date D plus until 04:00 on D+1 (and always strictly after notifyAt).
+ * - A logical day starts at the user's configured [resetTime] (default 04:00 local time)
+ *   and ends at [resetTime] the next day.
+ * - Default (no spoken date): active for the current logical day, resetting to Bin at the next [resetTime].
+ * - Explicit spoken date D: stays active through date D plus until [resetTime] on D+1
+ *   (and always strictly after notifyAt).
  * - Reset = soft-delete into Bin; items in Bin are permanently purged (DB row + voice audio file) after 30 days.
  */
 object ReminderLifecyclePolicy {
@@ -24,14 +28,23 @@ object ReminderLifecyclePolicy {
     const val DEFAULT_IMMEDIATE_DELAY_MINUTES: Long = 60L
 
     val RESET_TIME: LocalTime = LocalTime.of(RESET_HOUR, RESET_MINUTE)
+    val DEFAULT_RESET_TIME: LocalTime = RESET_TIME
+
+    private val TIME_24H_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+
+    fun formatResetTime(resetTime: LocalTime = DEFAULT_RESET_TIME): String =
+        TIME_24H_FMT.format(resetTime)
 
     /**
-     * Returns the logical calendar day for [moment].
-     * Times between 00:00 and 03:59:59.999 belong to the previous calendar day because
-     * the new day begins at 04:00 AM.
+     * Returns the logical calendar day for [moment] relative to [resetTime].
+     * Times strictly before [resetTime] belong to the previous calendar day because
+     * the new day begins at [resetTime].
      */
-    fun logicalDayOf(moment: ZonedDateTime): LocalDate {
-        return if (moment.toLocalTime().isBefore(RESET_TIME)) {
+    fun logicalDayOf(
+        moment: ZonedDateTime,
+        resetTime: LocalTime = DEFAULT_RESET_TIME
+    ): LocalDate {
+        return if (moment.toLocalTime().isBefore(resetTime)) {
             moment.toLocalDate().minusDays(1)
         } else {
             moment.toLocalDate()
@@ -39,41 +52,39 @@ object ReminderLifecyclePolicy {
     }
 
     /**
-     * Computes the exact 04:00 AM expiry instant when an active reminder transitions into the Bin.
+     * Computes the exact reset instant when an active reminder transitions into the Bin.
      *
-     * - If [scheduledDate] is null (default 1-day reminder): expires at 04:00 AM on logicalDay(createdAt) + 1 day.
-     * - If [scheduledDate] is specified: expires at 04:00 AM on scheduledDate + 1 day.
-     * - Safety invariant: if [notifyAt] is provided and falls on or after that 04:00 AM cutoff,
-     *   expiry is pushed to the next 04:00 AM strictly after [notifyAt] so the reminder is never
+     * - If [scheduledDate] is null (default 1-day reminder): expires at [resetTime] on logicalDay(createdAt) + 1 day.
+     * - If [scheduledDate] is specified: expires at [resetTime] on scheduledDate + 1 day.
+     * - Safety invariant: if [notifyAt] is provided and falls on or after that reset cutoff,
+     *   expiry is pushed to the next [resetTime] strictly after [notifyAt] so the reminder is never
      *   deleted before it fires.
      */
     fun computeExpiresAt(
         createdAt: ZonedDateTime,
         scheduledDate: LocalDate?,
-        notifyAt: ZonedDateTime? = null
+        notifyAt: ZonedDateTime? = null,
+        resetTime: LocalTime = DEFAULT_RESET_TIME
     ): ZonedDateTime {
         val zone = createdAt.zone
-        val effectiveDay = scheduledDate ?: logicalDayOf(createdAt)
-        var expiresAt = ZonedDateTime.of(effectiveDay.plusDays(1), RESET_TIME, zone)
+        val effectiveDay = scheduledDate ?: logicalDayOf(createdAt, resetTime)
+        var expiresAt = ZonedDateTime.of(effectiveDay.plusDays(1), resetTime, zone)
 
         if (notifyAt != null && !expiresAt.isAfter(notifyAt)) {
-            val notifyLogicalDay = logicalDayOf(notifyAt)
-            expiresAt = ZonedDateTime.of(notifyLogicalDay.plusDays(1), RESET_TIME, zone)
+            val notifyLogicalDay = logicalDayOf(notifyAt, resetTime)
+            expiresAt = ZonedDateTime.of(notifyLogicalDay.plusDays(1), resetTime, zone)
         }
         return expiresAt
     }
 
     /**
      * Computes when a reminder notification should fire based on extracted date/time.
-     * - Explicit date + explicit time -> that exact date & time.
-     * - Explicit date only -> 09:00 AM on that date (or if that date is today and 09:00 passed, 1 hour from now capped before 04:00 reset).
-     * - Explicit time only (no date) -> that time today (or tomorrow if already passed, unless late-night 00:00..03:59).
-     * - Neither date nor time -> null (passive same-day voice reminder staying visible until 04:00 AM reset; optional gentle nudge if user enables it).
      */
     fun computeNotifyAt(
         createdAt: ZonedDateTime,
         scheduledDate: LocalDate?,
-        scheduledTime: LocalTime?
+        scheduledTime: LocalTime?,
+        resetTime: LocalTime = DEFAULT_RESET_TIME
     ): ZonedDateTime? {
         val zone = createdAt.zone
         return when {
@@ -90,7 +101,7 @@ object ReminderLifecyclePolicy {
                     defaultSlot
                 } else {
                     val fallback = createdAt.plusMinutes(DEFAULT_IMMEDIATE_DELAY_MINUTES)
-                    val endOfDay = ZonedDateTime.of(scheduledDate.plusDays(1), RESET_TIME, zone)
+                    val endOfDay = ZonedDateTime.of(scheduledDate.plusDays(1), resetTime, zone)
                     if (fallback.isBefore(endOfDay)) fallback else endOfDay.minusMinutes(15)
                 }
             }
@@ -107,10 +118,13 @@ object ReminderLifecyclePolicy {
     }
 
     /**
-     * Computes the next upcoming 04:00 AM rollover trigger strictly after [now].
+     * Computes the next upcoming daily reset trigger strictly after [now].
      */
-    fun nextDailyResetAfter(now: ZonedDateTime): ZonedDateTime {
-        val todayReset = ZonedDateTime.of(now.toLocalDate(), RESET_TIME, now.zone)
+    fun nextDailyResetAfter(
+        now: ZonedDateTime,
+        resetTime: LocalTime = DEFAULT_RESET_TIME
+    ): ZonedDateTime {
+        val todayReset = ZonedDateTime.of(now.toLocalDate(), resetTime, now.zone)
         return if (now.isBefore(todayReset)) todayReset else todayReset.plusDays(1)
     }
 
@@ -123,17 +137,18 @@ object ReminderLifecyclePolicy {
 
     /**
      * Computes the new expiry when restoring a reminder from the Bin:
-     * keeps its original expiry if still in the future, otherwise grants the current logical day until next 04:00 AM.
+     * keeps its original expiry if still in the future, otherwise grants the current logical day until next [resetTime].
      */
     fun computeRestoredExpiresAt(
         now: ZonedDateTime,
-        originalExpiresAtMillis: Long
+        originalExpiresAtMillis: Long,
+        resetTime: LocalTime = DEFAULT_RESET_TIME
     ): ZonedDateTime {
         val original = Instant.ofEpochMilli(originalExpiresAtMillis).atZone(now.zone)
         return if (original.isAfter(now)) {
             original
         } else {
-            computeExpiresAt(createdAt = now, scheduledDate = null, notifyAt = null)
+            computeExpiresAt(createdAt = now, scheduledDate = null, notifyAt = null, resetTime = resetTime)
         }
     }
 

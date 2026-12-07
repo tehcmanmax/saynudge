@@ -3,11 +3,11 @@
     <style name="Theme.Saynudge" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#0A0D12</item>
+        <item name="android:windowBackground">#0B0814</item>
     </style>
 
     <style name="Theme.Saynudge.Capture" parent="Theme.Saynudge">
         <item name="android:windowShowWallpaper">false</item>
-        <item name="android:windowBackground">#070A0F</item>
+        <item name="android:windowBackground">#080610</item>
     </style>
 </resources>

@@ -54,9 +54,9 @@
         </div>
         <div class="hero-meta">
           <span>✓ Zero analytics or ads</span>
-          <span>✓ Hard in-app Offline Mode</span>
-          <span>✓ DAVx5 CalDAV sync</span>
-          <span>✓ Android 8.0+ (Kotlin &amp; Compose)</span>
+          <span>✓ 6 themes (Amethyst Purple default)</span>
+          <span>✓ Custom daily reset time</span>
+          <span>✓ Offline Vosk + DAVx5 sync</span>
         </div>
       </div>
 
@@ -110,11 +110,11 @@
       </div>
     </section>
 
-    <!-- 4:00 AM Reset Lifecycle -->
+    <!-- Customizable Daily Reset Lifecycle -->
     <section id="lifecycle">
       <div class="section-header">
-        <h2>A clean slate every morning at 4:00 AM</h2>
-        <p>Saynudge treats <strong>04:00 AM</strong> as the start of each new day so late-night reminders never vanish at midnight—while keeping your list effortlessly clutter-free.</p>
+        <h2>A clean slate every day at your chosen reset time</h2>
+        <p>By default Saynudge starts a new day at <strong>04:00 AM</strong>—and you can customize the exact reset hour &amp; minute anytime in Settings so late-night reminders never vanish early.</p>
       </div>
       <div class="timeline">
         <div class="card">
@@ -155,13 +155,13 @@
         <article class="card">
           <span class="tag tag-sky">Alternative Free &amp; Self-Hosted</span>
           <h3>Google Gemini Free Tier &amp; Custom OpenAI</h3>
-          <p>Switch anytime to Google AI Studio's free <code>gemini-2.5-flash</code> single-pass multimodal audio parser, or enter any self-hosted OpenAI-compatible Whisper/Ollama endpoint.</p>
+          <p>Paste a free Google AI Studio key and Saynudge automatically discovers the best active Flash model for your key (preventing 404 model deprecations), or point to any self-hosted Whisper/Ollama server.</p>
         </article>
       </div>
       <div class="card" style="margin-top: 18px; border-color: rgba(16, 185, 129, 0.45);">
-        <span class="tag tag-emerald">Hard Network Kill-Switch</span>
-        <h3>In-App Offline Mode</h3>
-        <p>Flip <strong>Offline Mode</strong> inside the app (or right on the capture screen) and Saynudge's OkHttp <code>OfflineGuardInterceptor</code> immediately rejects every outbound network attempt before a socket ever opens—routing audio to Android's on-device speech recognizer and our deterministic local date/time parser.</p>
+        <span class="tag tag-emerald">Hard Network Kill-Switch + Local Vosk Models</span>
+        <h3>True 100% On-Device Offline Mode</h3>
+        <p>Download a compact ~40 MB Vosk language model once (English, German, Polish, Ukrainian, Russian, Spanish, French) and flip <strong>Offline Mode</strong> ON. Saynudge's OkHttp <code>OfflineGuardInterceptor</code> blocks every outbound byte while transcribing locally on CPU + parsing dates offline.</p>
       </div>
     </section>
 
