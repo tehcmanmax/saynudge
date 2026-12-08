@@ -21,8 +21,13 @@ data class ParsedDateResult(
  */
 object NaturalDateParser {
 
+    private val halfHourDurationRegex = Regex(
+        """\bin\s+(?:a\s+)?half\s+(?:an\s+)?hour\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val relativeDurationRegex = Regex(
-        """\bin\s+(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty[- ]five)\s+(minute|minutes|min|mins|hour|hours|hr|hrs|day|days|week|weeks)\b""",
+        """\bin\s+(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty[- ]five|twenty|thirty|forty[- ]five|forty|fifty|sixty)\s+(minute|minutes|min|mins|hour|hours|hr|hrs|day|days|week|weeks)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -54,7 +59,7 @@ object NaturalDateParser {
     )
 
     private val time24hRegex = Regex(
-        """\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b""",
+        """\b(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -88,31 +93,40 @@ object NaturalDateParser {
         var detectedTime: LocalTime? = null
         var explicitDate = false
 
-        // 1. Relative durations: "in 30 minutes", "in 2 hours", "in 3 days", "in 1 week"
-        relativeDurationRegex.find(trimmed)?.let { match ->
-            val amount = parseNumberWord(match.groupValues[1])
-            val unit = match.groupValues[2].lowercase()
-            if (amount != null && amount > 0) {
-                when {
-                    unit.startsWith("min") -> {
-                        val target = now.plusMinutes(amount.toLong())
-                        detectedDate = ReminderLifecyclePolicy.logicalDayOf(target, resetTime)
-                        detectedTime = target.toLocalTime().withSecond(0).withNano(0)
-                        explicitDate = true
-                    }
-                    unit.startsWith("h") -> {
-                        val target = now.plusHours(amount.toLong())
-                        detectedDate = ReminderLifecyclePolicy.logicalDayOf(target, resetTime)
-                        detectedTime = target.toLocalTime().withSecond(0).withNano(0)
-                        explicitDate = true
-                    }
-                    unit.startsWith("day") -> {
-                        detectedDate = logicalToday.plusDays(amount.toLong())
-                        explicitDate = true
-                    }
-                    unit.startsWith("week") -> {
-                        detectedDate = logicalToday.plusWeeks(amount.toLong())
-                        explicitDate = true
+        // 1. Relative durations: "in half an hour", "in 30 minutes", "in 2 hours", "in 3 days", "in 1 week"
+        if (halfHourDurationRegex.containsMatchIn(trimmed)) {
+            val target = now.plusMinutes(30L)
+            detectedDate = target.toLocalDate()
+            detectedTime = target.toLocalTime().withNano(0)
+            explicitDate = true
+        }
+
+        if (detectedDate == null) {
+            relativeDurationRegex.find(trimmed)?.let { match ->
+                val amount = parseNumberWord(match.groupValues[1])
+                val unit = match.groupValues[2].lowercase()
+                if (amount != null && amount > 0) {
+                    when {
+                        unit.startsWith("min") -> {
+                            val target = now.plusMinutes(amount.toLong())
+                            detectedDate = target.toLocalDate()
+                            detectedTime = target.toLocalTime().withNano(0)
+                            explicitDate = true
+                        }
+                        unit.startsWith("h") -> {
+                            val target = now.plusHours(amount.toLong())
+                            detectedDate = target.toLocalDate()
+                            detectedTime = target.toLocalTime().withNano(0)
+                            explicitDate = true
+                        }
+                        unit.startsWith("day") -> {
+                            detectedDate = logicalToday.plusDays(amount.toLong())
+                            explicitDate = true
+                        }
+                        unit.startsWith("week") -> {
+                            detectedDate = logicalToday.plusWeeks(amount.toLong())
+                            explicitDate = true
+                        }
                     }
                 }
             }
@@ -348,10 +362,16 @@ object NaturalDateParser {
         "eight" -> 8
         "nine" -> 9
         "ten" -> 10
+        "eleven" -> 11
+        "twelve" -> 12
         "fifteen" -> 15
         "twenty" -> 20
+        "twenty-five", "twenty five" -> 25
         "thirty" -> 30
+        "forty" -> 40
         "forty-five", "forty five" -> 45
+        "fifty" -> 50
+        "sixty" -> 60
         else -> null
     }
 }

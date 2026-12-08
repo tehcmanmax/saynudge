@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
             val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
             val binnedReminders by viewModel.binnedReminders.collectAsStateWithLifecycle()
             val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
+            val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
             val isTestingApi by viewModel.isTestingApi.collectAsStateWithLifecycle()
             val apiTestStatus by viewModel.apiTestStatus.collectAsStateWithLifecycle()
             val offlineDownloadState by viewModel.offlineDownloadState.collectAsStateWithLifecycle()
@@ -142,8 +143,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(settings.themePreset) {
                 applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
             }
-            LaunchedEffect(isRecording) {
-                setKeepScreenOn(isRecording)
+            LaunchedEffect(isRecording, isProcessing) {
+                setKeepScreenOn(isRecording || isProcessing)
             }
             LaunchedEffect(statusMsg) {
                 statusMsg?.let {

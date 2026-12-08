@@ -163,4 +163,48 @@ class ReminderLifecyclePolicyTest {
             ReminderLifecyclePolicy.nextDailyResetAfter(daytime, eveningReset)
         )
     }
+
+    @Test
+    fun lateNightRemindersAlwaysScheduleInTheFutureAndStayInTodayBeforeReset() {
+        // Tuesday Dec 8 at 01:26 AM (logical today is Dec 7 before 04:00 reset)
+        val lateNight = ZonedDateTime.of(2026, 12, 8, 1, 26, 0, 0, zone)
+
+        // If parser or LLM returns logicalToday (Dec 7) + 02:00, notifyAt must advance to Dec 8 02:00
+        val notifyTodayAt2Am = ReminderLifecyclePolicy.computeNotifyAt(
+            createdAt = lateNight,
+            scheduledDate = LocalDate.of(2026, 12, 7),
+            scheduledTime = LocalTime.of(2, 0)
+        )
+        assertEquals(ZonedDateTime.of(2026, 12, 8, 2, 0, 0, 0, zone), notifyTodayAt2Am)
+
+        // Relative "in 5 minutes" -> Dec 8 01:31, expires at Dec 8 04:00 (still Today, strictly after notifyAt)
+        val notifyIn5Min = ReminderLifecyclePolicy.computeNotifyAt(
+            createdAt = lateNight,
+            scheduledDate = LocalDate.of(2026, 12, 8),
+            scheduledTime = LocalTime.of(1, 31)
+        )
+        assertEquals(ZonedDateTime.of(2026, 12, 8, 1, 31, 0, 0, zone), notifyIn5Min)
+        val expiresIn5Min = ReminderLifecyclePolicy.computeExpiresAt(
+            createdAt = lateNight,
+            scheduledDate = LocalDate.of(2026, 12, 8),
+            notifyAt = notifyIn5Min
+        )
+        assertEquals(ZonedDateTime.of(2026, 12, 8, 4, 0, 0, 0, zone), expiresIn5Min)
+
+        // Even 10 minutes before 04:00 reset, date-only "today" never schedules in the past
+        val justBeforeReset = ZonedDateTime.of(2026, 12, 8, 3, 50, 0, 0, zone)
+        val notifyBeforeReset = ReminderLifecyclePolicy.computeNotifyAt(
+            createdAt = justBeforeReset,
+            scheduledDate = LocalDate.of(2026, 12, 7),
+            scheduledTime = null
+        )
+        assertTrue(notifyBeforeReset != null && notifyBeforeReset.isAfter(justBeforeReset))
+    }
+
+    @Test
+    fun flexibleDateAndTimeParsingAcceptsSingleDigitHoursAndDays() {
+        assertEquals(LocalTime.of(1, 35), ReminderLifecyclePolicy.parseLocalTimeOrNull("1:35"))
+        assertEquals(LocalTime.of(9, 5, 30), ReminderLifecyclePolicy.parseLocalTimeOrNull("9:05:30"))
+        assertEquals(LocalDate.of(2026, 12, 8), ReminderLifecyclePolicy.parseLocalDateOrNull("2026-12-8"))
+    }
 }

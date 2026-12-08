@@ -31,6 +31,8 @@ object ReminderLifecyclePolicy {
     val DEFAULT_RESET_TIME: LocalTime = RESET_TIME
 
     private val TIME_24H_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val FLEXIBLE_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-M-d", Locale.US)
+    private val FLEXIBLE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm[:ss]", Locale.US)
 
     fun formatResetTime(resetTime: LocalTime = DEFAULT_RESET_TIME): String =
         TIME_24H_FMT.format(resetTime)
@@ -67,9 +69,14 @@ object ReminderLifecyclePolicy {
         resetTime: LocalTime = DEFAULT_RESET_TIME
     ): ZonedDateTime {
         val zone = createdAt.zone
-        val effectiveDay = scheduledDate ?: logicalDayOf(createdAt, resetTime)
+        val effectiveDay = notifyAt?.let { logicalDayOf(it, resetTime) }
+            ?: scheduledDate
+            ?: logicalDayOf(createdAt, resetTime)
         var expiresAt = ZonedDateTime.of(effectiveDay.plusDays(1), resetTime, zone)
 
+        if (!expiresAt.isAfter(createdAt)) {
+            expiresAt = nextDailyResetAfter(createdAt, resetTime)
+        }
         if (notifyAt != null && !expiresAt.isAfter(notifyAt)) {
             val notifyLogicalDay = logicalDayOf(notifyAt, resetTime)
             expiresAt = ZonedDateTime.of(notifyLogicalDay.plusDays(1), resetTime, zone)
@@ -89,7 +96,14 @@ object ReminderLifecyclePolicy {
         val zone = createdAt.zone
         return when {
             scheduledDate != null && scheduledTime != null -> {
-                ZonedDateTime.of(scheduledDate, scheduledTime, zone)
+                val candidate = ZonedDateTime.of(scheduledDate, scheduledTime, zone)
+                val logicalToday = logicalDayOf(createdAt, resetTime)
+                if (!candidate.isAfter(createdAt) && scheduledDate == logicalToday) {
+                    val nextDayCandidate = ZonedDateTime.of(scheduledDate.plusDays(1), scheduledTime, zone)
+                    if (nextDayCandidate.isAfter(createdAt)) nextDayCandidate else candidate
+                } else {
+                    candidate
+                }
             }
             scheduledDate != null && scheduledTime == null -> {
                 val defaultSlot = ZonedDateTime.of(
@@ -102,7 +116,12 @@ object ReminderLifecyclePolicy {
                 } else {
                     val fallback = createdAt.plusMinutes(DEFAULT_IMMEDIATE_DELAY_MINUTES)
                     val endOfDay = ZonedDateTime.of(scheduledDate.plusDays(1), resetTime, zone)
-                    if (fallback.isBefore(endOfDay)) fallback else endOfDay.minusMinutes(15)
+                    val beforeReset = endOfDay.minusMinutes(15)
+                    when {
+                        fallback.isBefore(endOfDay) -> fallback
+                        beforeReset.isAfter(createdAt) -> beforeReset
+                        else -> fallback
+                    }
                 }
             }
             scheduledDate == null && scheduledTime != null -> {
@@ -164,11 +183,17 @@ object ReminderLifecyclePolicy {
 
     fun formatLogicalDate(date: LocalDate): String = date.toString()
 
-    fun parseLocalDateOrNull(iso: String?): LocalDate? =
-        iso?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    fun parseLocalDateOrNull(iso: String?): LocalDate? {
+        val clean = iso?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { LocalDate.parse(clean) }.getOrNull()
+            ?: runCatching { LocalDate.parse(clean, FLEXIBLE_DATE_FMT) }.getOrNull()
+    }
 
-    fun parseLocalTimeOrNull(iso: String?): LocalTime? =
-        iso?.takeIf { it.isNotBlank() }?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    fun parseLocalTimeOrNull(iso: String?): LocalTime? {
+        val clean = iso?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { LocalTime.parse(clean) }.getOrNull()
+            ?: runCatching { LocalTime.parse(clean, FLEXIBLE_TIME_FMT) }.getOrNull()
+    }
 
     fun zonedNow(zoneId: ZoneId = ZoneId.systemDefault()): ZonedDateTime = ZonedDateTime.now(zoneId)
 
