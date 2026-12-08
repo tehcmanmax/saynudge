@@ -156,6 +156,81 @@ You'll need to repeat this for every new version — use Obtainium if you want u
 
 ---
 
+## How to Use Saynudge
+
+Saynudge has four tabs at the bottom: **Capture**, **Reminders**, **Archive**, and **Settings**.
+
+### 1. Capture a thought in two seconds
+1. **Squeeze Volume Up + Volume Down together** — even when the phone is locked and the screen is off. *(Or open the app and use the **Capture** tab.)*
+2. **Speak naturally**, for example: *"Take the laundry out in 20 minutes."*
+3. **Finish** by tapping the centered **`×`** button or squeezing both volume keys again.
+
+Saynudge transcribes what you said, pulls out the date/time, and saves the reminder together with your original voice clip.
+
+### 2. Schedule it just by saying when
+Put the time anywhere in your sentence. Saynudge removes it from the task title automatically, so *"Call mom in 30 minutes"* becomes the task **Call mom** with a reminder 30 minutes from now.
+
+**Timers — "in X minutes / hours"** *(counted from the moment you record)*
+
+| Say… | You get a reminder… |
+|---|---|
+| *"…in 15 minutes"* | 15 minutes from now |
+| *"…in 20 minutes"* | 20 minutes from now |
+| *"…in 30 minutes"* or *"…in half an hour"* | 30 minutes from now |
+| *"…in 45 minutes"* | 45 minutes from now |
+| *"…in an hour"* / *"…in one hour"* | 1 hour from now |
+| *"…in 2 hours"* / *"…in three hours"* | 2 / 3 hours from now |
+| *"…in 3 days"* / *"…in 1 week"* | on that day (9:00 AM unless you also say a time) |
+
+Both digits and spoken numbers work (*one–twelve, fifteen, twenty, twenty-five, thirty, forty, forty-five, fifty, sixty*).
+
+**A specific hour or clock time**
+
+| Say… | Reminder time |
+|---|---|
+| *"…at 3 PM"* / *"…at 3 in the afternoon"* | 3:00 PM |
+| *"…at 3"* / *"…at three o'clock"* | the next 3:00 coming up (3 PM if it's already past 3 AM) |
+| *"…at 15:30"* / *"…at 7:45 AM"* | that exact time |
+| *"…at half past four"* / *"…at quarter past nine"* / *"…at quarter to six"* | 4:30 / 9:15 / 5:45 |
+| *"…at noon"* / *"…at midnight"* | 12:00 PM / 12:00 AM |
+| *"…in the morning"* / *"…afternoon"* / *"…evening"* / *"…tonight"* | 9:00 AM / 2:00 PM / 6:00 PM / 8:00 PM |
+
+**A day (combine it with any time above)**
+
+| Say… | Example |
+|---|---|
+| *"today"*, *"tonight"*, *"tomorrow"*, *"day after tomorrow"* | *"Pay rent tomorrow at 10"* |
+| *"Friday"*, *"on Monday"*, *"next Tuesday"* | *"Dentist next Tuesday at 2 PM"* |
+| *"December 24"*, *"24 December"*, *"12/24"*, *"2026-12-24"* | *"Buy gifts December 20 in the evening"* |
+
+**What happens when you say…**
+- **A time** (with or without a day) → an exact alarm-style notification fires at that moment.
+- **A day but no time** → the reminder fires at **9:00 AM** that day (or about an hour from now if 9:00 AM today has already passed).
+- **No time at all** → no alarm; the task simply stays on your **Reminders** list until the next daily reset (default 4:00 AM).
+
+### 3. When the reminder fires
+The notification has three buttons:
+- **Done ✓** — marks the task finished.
+- **+15m** — snooze for 15 minutes.
+- **+1h** — snooze for 1 hour.
+
+### 4. Change the time later (by voice or by typing)
+On the **Reminders** tab, tap the **edit (pencil)** icon on any reminder to open **Edit Reminder**:
+- **Time** field — type it in 24-hour `HH:mm` (e.g. `14:30`), or tap the field's **microphone** and say *"in 20 minutes"*, *"at half past four"*, or *"3 PM"*.
+- **Date** field — type `YYYY-MM-DD` (blank = today), or tap its microphone and say *"tomorrow"* or *"next Friday"*.
+- **Task** field — type or dictate new wording.
+- **Dictate all** — say everything in one go, e.g. *"Call the bank tomorrow at 9."*
+
+Your original voice recording is never overwritten when you edit.
+
+### 5. Manage your list
+- **Swipe a reminder to the left** to mark it done.
+- **Play** the original voice clip, **Share** the audio + text, or export it as an **`.ics`** calendar file.
+- **Clear All** moves every active reminder out of the way at once (with Undo).
+- Each day at your **reset time** (default 4:00 AM, change it in **Settings → Daily Reset Time**), expired reminders move to the **Archive** tab, where you can play and **Restore** them for 30 days before they are deleted for good.
+
+---
+
 ## Frequently Asked Questions (FAQ)
 
 ### Is Saynudge good for ADHD and distraction-free capture?
