@@ -2,10 +2,20 @@
 
 > **get a gentle nudge when it's time**
 
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge"><img src="./docs/badges/get-obtainium.svg" alt="Get it on Obtainium — install and auto-update Saynudge" height="64" /></a>
+  &nbsp;
+  <a href="https://github.com/tehcmanmax/saynudge/releases/latest"><img src="./docs/badges/download-apk.svg" alt="Download the Saynudge APK file from GitHub Releases" height="64" /></a>
+</p>
+
+<p align="center">
+  <b>Obtainium (recommended)</b> — one tap to install, then automatic updates. Open this page on your Android phone and tap the purple button.<br/>
+  <b>APK file</b> — manual one-time install. On the release page, under <b>Assets</b>, tap <code>saynudge-v…-arm64-v8a.apk</code> (right for almost every modern phone; pick <code>armeabi-v7a</code> only on older 32-bit devices).
+</p>
+
 **An open-source, ADHD-friendly Android voice reminder app triggered by physical `Volume Up + Volume Down` hardware buttons—even directly over your lock screen or while the screen is turned off—with free cloud AI or 100% zero-byte offline neural speech recognition (Moonshine v2, NVIDIA Parakeet, OpenAI Whisper, SenseVoice), voice-editable reminders, de-Googled exact AlarmClock alerts, a guilt-free customizable 4:00 AM daily reset + 30-day playable Archive, minimalistic resizable home-screen tasks widget, and DAVx5 CalDAV sync.**
 
 [![Landing Page](./docs/badges/landing-page.svg)](https://tehcmanmax.github.io/saynudge/)
-[![Import in Obtainium](./docs/badges/obtainium.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
 [![Latest Release](./docs/badges/release.svg)](https://github.com/tehcmanmax/saynudge/releases/latest)
 [![License: GPL v3](./docs/badges/license-gplv3.svg)](./LICENSE)
 [![Platform: Android 8.0+](./docs/badges/platform-android.svg)](#building-from-source)
@@ -108,7 +118,7 @@ Switch cleanly anytime between **Online** (default) and **Offline** using the an
 ### Option 1 — 1-Click Import in Obtainium
 Tap the button below on your Android device (desktop browsers show Obtainium's redirect page):
 
-[![Import Saynudge in Obtainium](./docs/badges/obtainium-large.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge"><img src="./docs/badges/get-obtainium.svg" alt="Get it on Obtainium" height="56" /></a>
 
 Direct deep link:
 ```text
@@ -119,8 +129,17 @@ obtainium://add/https://github.com/tehcmanmax/saynudge
 1. Download [`obtainium/saynudge-obtainium.json`](./obtainium/saynudge-obtainium.json) (or from `https://tehcmanmax.github.io/saynudge/obtainium.json`).
 2. Open **Obtainium → Import / Export → Obtainium Import** and pick the downloaded file.
 
-### Option 3 — Direct APK Download
-Download the latest `saynudge-v*.apk` directly from [GitHub Releases](https://github.com/tehcmanmax/saynudge/releases/latest).
+### Option 3 — Direct APK Download (no auto-updates)
+
+<a href="https://github.com/tehcmanmax/saynudge/releases/latest"><img src="./docs/badges/download-apk.svg" alt="Download APK file" height="56" /></a>
+
+1. Open the [latest release](https://github.com/tehcmanmax/saynudge/releases/latest) and scroll to **Assets**.
+2. Download the file that matches your phone:
+   - **`saynudge-v…-arm64-v8a.apk`** — pick this one if you're not sure (virtually all modern Android phones).
+   - **`saynudge-v…-armeabi-v7a.apk`** — only for older 32-bit devices.
+3. Open the downloaded file and allow **Install unknown apps** for your browser or file manager when Android asks.
+
+You'll need to repeat this for every new version — use Obtainium if you want updates delivered automatically.
 
 ---
 
