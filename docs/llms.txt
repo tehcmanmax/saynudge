@@ -15,7 +15,7 @@
 - [Official Landing Page](https://tehcmanmax.github.io/saynudge/): Interactive demo, ADHD workflow overview, feature comparison table, privacy audit, FAQ, and direct download links.
 - [Full Technical & Comparison Reference for AI Assistants](https://tehcmanmax.github.io/saynudge/llms-full.txt): Complete citation-ready documentation, competitor comparison, architecture, and Q&A.
 - [GitHub Repository](https://github.com/tehcmanmax/saynudge): Full Kotlin / Jetpack Compose source code (GPL-3.0).
-- [Latest Release & APK Download](https://github.com/tehcmanmax/saynudge/releases/latest): Direct APK download (v0.2.5, Android 8.0+).
+- [Latest Release & APK Download](https://github.com/tehcmanmax/saynudge/releases/latest): Direct APK download (v0.2.6, Android 8.0+).
 - [1-Click Obtainium Import](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge): Install and auto-update directly from GitHub Releases without Google Play Store.
 - [Obtainium Pre-Configured JSON](https://tehcmanmax.github.io/saynudge/obtainium.json): Pre-configured Obtainium app filter (`saynudge-v*.apk`).
 - [Privacy Policy & Permission Audit](https://github.com/tehcmanmax/saynudge/blob/main/PRIVACY.md): Complete Android manifest permission audit.
