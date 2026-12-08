@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="72" viewBox="0 0 260 72" role="img" aria-label="Download APK file from GitHub Releases">
+  <title>Download APK file from GitHub Releases</title>
+  <rect x="0.5" y="0.5" width="259" height="71" rx="14" fill="#1c1a27" stroke="#4b4563"/>
+  <!-- icon: arrow dropping into a tray -->
+  <g transform="translate(20 16)" fill="none" stroke="#3ddc84" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 3v22"/>
+    <path d="M11 16.5l9 9 9-9"/>
+    <path d="M4 27v6a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3v-6"/>
+  </g>
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" fill="#ffffff">
+    <text x="74" y="30" font-size="12" font-weight="600" letter-spacing="1.2" fill="#b7b2c9">DOWNLOAD</text>
+    <text x="74" y="54" font-size="24" font-weight="700">APK file</text>
+  </g>
+</svg>

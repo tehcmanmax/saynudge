@@ -2,10 +2,20 @@
 
 > **get a gentle nudge when it's time**
 
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge"><img src="./docs/badges/get-obtainium.svg" alt="Get it on Obtainium — install and auto-update Saynudge" height="64" /></a>
+  &nbsp;
+  <a href="https://github.com/tehcmanmax/saynudge/releases/latest"><img src="./docs/badges/download-apk.svg" alt="Download the Saynudge APK file from GitHub Releases" height="64" /></a>
+</p>
+
+<p align="center">
+  <b>Obtainium (recommended)</b> — one tap to install, then automatic updates. Open this page on your Android phone and tap the purple button.<br/>
+  <b>APK file</b> — manual one-time install. On the release page, under <b>Assets</b>, tap <code>saynudge-v…-arm64-v8a.apk</code> (right for almost every modern phone; pick <code>armeabi-v7a</code> only on older 32-bit devices).
+</p>
+
 **An open-source, ADHD-friendly Android voice reminder app triggered by physical `Volume Up + Volume Down` hardware buttons—even directly over your lock screen or while the screen is turned off—with free cloud AI or 100% zero-byte offline neural speech recognition (Moonshine v2, NVIDIA Parakeet, OpenAI Whisper, SenseVoice), voice-editable reminders, de-Googled exact AlarmClock alerts, a guilt-free customizable 4:00 AM daily reset + 30-day playable Archive, minimalistic resizable home-screen tasks widget, and DAVx5 CalDAV sync.**
 
 [![Landing Page](./docs/badges/landing-page.svg)](https://tehcmanmax.github.io/saynudge/)
-[![Import in Obtainium](./docs/badges/obtainium.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
 [![Latest Release](./docs/badges/release.svg)](https://github.com/tehcmanmax/saynudge/releases/latest)
 [![License: GPL v3](./docs/badges/license-gplv3.svg)](./LICENSE)
 [![Platform: Android 8.0+](./docs/badges/platform-android.svg)](#building-from-source)
@@ -108,7 +118,7 @@ Switch cleanly anytime between **Online** (default) and **Offline** using the an
 ### Option 1 — 1-Click Import in Obtainium
 Tap the button below on your Android device (desktop browsers show Obtainium's redirect page):
 
-[![Import Saynudge in Obtainium](./docs/badges/obtainium-large.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge)
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge"><img src="./docs/badges/get-obtainium.svg" alt="Get it on Obtainium" height="56" /></a>
 
 Direct deep link:
 ```text
@@ -119,8 +129,17 @@ obtainium://add/https://github.com/tehcmanmax/saynudge
 1. Download [`obtainium/saynudge-obtainium.json`](./obtainium/saynudge-obtainium.json) (or from `https://tehcmanmax.github.io/saynudge/obtainium.json`).
 2. Open **Obtainium → Import / Export → Obtainium Import** and pick the downloaded file.
 
-### Option 3 — Direct APK Download
-Download the latest `saynudge-v*.apk` directly from [GitHub Releases](https://github.com/tehcmanmax/saynudge/releases/latest).
+### Option 3 — Direct APK Download (no auto-updates)
+
+<a href="https://github.com/tehcmanmax/saynudge/releases/latest"><img src="./docs/badges/download-apk.svg" alt="Download APK file" height="56" /></a>
+
+1. Open the [latest release](https://github.com/tehcmanmax/saynudge/releases/latest) and scroll to **Assets**.
+2. Download the file that matches your phone:
+   - **`saynudge-v…-arm64-v8a.apk`** — pick this one if you're not sure (virtually all modern Android phones).
+   - **`saynudge-v…-armeabi-v7a.apk`** — only for older 32-bit devices.
+3. Open the downloaded file and allow **Install unknown apps** for your browser or file manager when Android asks.
+
+You'll need to repeat this for every new version — use Obtainium if you want updates delivered automatically.
 
 ---
 
@@ -134,6 +153,81 @@ Download the latest `saynudge-v*.apk` directly from [GitHub Releases](https://gi
    - **True Offline Mode:** Download a **Sherpa-ONNX** neural model (start with Moonshine v2 Tiny ~29 MB or Parakeet TDT v3 / Whisper) and select **Offline** in **Settings → Connection** for zero-byte local operation.
 3. **Enable the Volume Up + Volume Down lock-screen & screen-off trigger** in **Settings → Lock-Screen Trigger → Enable Volume Shortcut in Accessibility**.
 4. *(Optional)* Customize your **Theme**, **Daily Reset Time**, or **Calendar & DAVx5 Synchronization** in **Settings**.
+
+---
+
+## How to Use Saynudge
+
+Saynudge has four tabs at the bottom: **Capture**, **Reminders**, **Archive**, and **Settings**.
+
+### 1. Capture a thought in two seconds
+1. **Squeeze Volume Up + Volume Down together** — even when the phone is locked and the screen is off. *(Or open the app and use the **Capture** tab.)*
+2. **Speak naturally**, for example: *"Take the laundry out in 20 minutes."*
+3. **Finish** by tapping the centered **`×`** button or squeezing both volume keys again.
+
+Saynudge transcribes what you said, pulls out the date/time, and saves the reminder together with your original voice clip.
+
+### 2. Schedule it just by saying when
+Put the time anywhere in your sentence. Saynudge removes it from the task title automatically, so *"Call mom in 30 minutes"* becomes the task **Call mom** with a reminder 30 minutes from now.
+
+**Timers — "in X minutes / hours"** *(counted from the moment you record)*
+
+| Say… | You get a reminder… |
+|---|---|
+| *"…in 15 minutes"* | 15 minutes from now |
+| *"…in 20 minutes"* | 20 minutes from now |
+| *"…in 30 minutes"* or *"…in half an hour"* | 30 minutes from now |
+| *"…in 45 minutes"* | 45 minutes from now |
+| *"…in an hour"* / *"…in one hour"* | 1 hour from now |
+| *"…in 2 hours"* / *"…in three hours"* | 2 / 3 hours from now |
+| *"…in 3 days"* / *"…in 1 week"* | on that day (9:00 AM unless you also say a time) |
+
+Both digits and spoken numbers work (*one–twelve, fifteen, twenty, twenty-five, thirty, forty, forty-five, fifty, sixty*).
+
+**A specific hour or clock time**
+
+| Say… | Reminder time |
+|---|---|
+| *"…at 3 PM"* / *"…at 3 in the afternoon"* | 3:00 PM |
+| *"…at 3"* / *"…at three o'clock"* | the next 3:00 coming up (3 PM if it's already past 3 AM) |
+| *"…at 15:30"* / *"…at 7:45 AM"* | that exact time |
+| *"…at half past four"* / *"…at quarter past nine"* / *"…at quarter to six"* | 4:30 / 9:15 / 5:45 |
+| *"…at noon"* / *"…at midnight"* | 12:00 PM / 12:00 AM |
+| *"…in the morning"* / *"…afternoon"* / *"…evening"* / *"…tonight"* | 9:00 AM / 2:00 PM / 6:00 PM / 8:00 PM |
+
+**A day (combine it with any time above)**
+
+| Say… | Example |
+|---|---|
+| *"today"*, *"tonight"*, *"tomorrow"*, *"day after tomorrow"* | *"Pay rent tomorrow at 10"* |
+| *"Friday"*, *"on Monday"*, *"next Tuesday"* | *"Dentist next Tuesday at 2 PM"* |
+| *"December 24"*, *"24 December"*, *"12/24"*, *"2026-12-24"* | *"Buy gifts December 20 in the evening"* |
+
+**What happens when you say…**
+- **A time** (with or without a day) → an exact alarm-style notification fires at that moment.
+- **A day but no time** → the reminder fires at **9:00 AM** that day (or about an hour from now if 9:00 AM today has already passed).
+- **No time at all** → no alarm; the task simply stays on your **Reminders** list until the next daily reset (default 4:00 AM).
+
+### 3. When the reminder fires
+The notification has three buttons:
+- **Done ✓** — marks the task finished.
+- **+15m** — snooze for 15 minutes.
+- **+1h** — snooze for 1 hour.
+
+### 4. Change the time later (by voice or by typing)
+On the **Reminders** tab, tap the **edit (pencil)** icon on any reminder to open **Edit Reminder**:
+- **Time** field — type it in 24-hour `HH:mm` (e.g. `14:30`), or tap the field's **microphone** and say *"in 20 minutes"*, *"at half past four"*, or *"3 PM"*.
+- **Date** field — type `YYYY-MM-DD` (blank = today), or tap its microphone and say *"tomorrow"* or *"next Friday"*.
+- **Task** field — type or dictate new wording.
+- **Dictate all** — say everything in one go, e.g. *"Call the bank tomorrow at 9."*
+
+Your original voice recording is never overwritten when you edit.
+
+### 5. Manage your list
+- **Swipe a reminder to the left** to mark it done.
+- **Play** the original voice clip, **Share** the audio + text, or export it as an **`.ics`** calendar file.
+- **Clear All** moves every active reminder out of the way at once (with Undo).
+- Each day at your **reset time** (default 4:00 AM, change it in **Settings → Daily Reset Time**), expired reminders move to the **Archive** tab, where you can play and **Restore** them for 30 days before they are deleted for good.
 
 ---
 
