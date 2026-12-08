@@ -53,6 +53,7 @@ import dev.tehcmanmax.saynudge.ui.components.LiveWaveformCanvas
 import dev.tehcmanmax.saynudge.ui.components.VolumeTriggerStatusIndicator
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -83,7 +84,7 @@ fun CaptureScreen(
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val resetTime = settings.resetTime
-    val resetCountdownLabel = formatNextResetSummary(resetTime)
+    val resetCountdownLabel = "Resets ${ReminderLifecyclePolicy.formatResetTime(resetTime)}"
 
     Column(
         modifier = modifier
@@ -106,7 +107,7 @@ fun CaptureScreen(
                     color = palette.textPrimary
                 )
                 Text(
-                    text = if (isLockScreenMode) "Lock-screen voice capture" else resetCountdownLabel,
+                    text = if (isLockScreenMode) "Lock screen" else resetCountdownLabel,
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary
                 )
@@ -152,7 +153,7 @@ fun CaptureScreen(
                     .background(palette.surface)
                     .border(
                         width = 1.dp,
-                        color = if (isRecording) palette.accent.copy(alpha = 0.65f) else palette.border,
+                        color = if (isRecording) palette.accent.copy(alpha = 0.65f) else palette.border.copy(alpha = 0.45f),
                         shape = RoundedCornerShape(24.dp)
                     )
                     .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -255,9 +256,10 @@ private fun CapturedConfirmationCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Saved • ${reminder.transcriptionEngine}",
+                    text = "Saved ✓",
                     style = MaterialTheme.typography.labelMedium,
-                    color = palette.accent
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.success
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(
@@ -288,7 +290,7 @@ private fun CapturedConfirmationCard(
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = buildExpiryCaption(reminder),
+                    text = formatCompactReminderTiming(reminder),
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary
                 )
@@ -356,8 +358,8 @@ private fun CapturedConfirmationCard(
     }
 }
 
-private val EXPIRY_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d • HH:mm", Locale.getDefault())
-private val NEXT_RESET_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
+private val SHORT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+private val SHORT_DAY_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
 
 fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
@@ -366,17 +368,19 @@ fun formatDuration(ms: Long): String {
     return String.format(Locale.US, "%02d:%02d", mins, secs)
 }
 
-fun buildExpiryCaption(reminder: ReminderEntity): String {
+fun formatCompactReminderTiming(reminder: ReminderEntity): String {
     val zone = ZoneId.systemDefault()
-    val notifyPart = reminder.notifyAtMillis?.let {
-        "Nudge ${EXPIRY_DATE_FMT.format(Instant.ofEpochMilli(it).atZone(zone))} • "
-    } ?: ""
-    val expiry = Instant.ofEpochMilli(reminder.expiresAtMillis).atZone(zone)
-    return "${notifyPart}Resets ${EXPIRY_DATE_FMT.format(expiry)}"
-}
-
-private fun formatNextResetSummary(resetTime: LocalTime): String {
-    val next = ReminderLifecyclePolicy.nextDailyResetAfter(ReminderLifecyclePolicy.zonedNow(), resetTime)
-    val label = ReminderLifecyclePolicy.formatResetTime(resetTime)
-    return "Day resets at $label (next: ${NEXT_RESET_FMT.format(next)})"
+    val today = LocalDate.now(zone)
+    val notifyMillis = reminder.notifyAtMillis
+    return if (notifyMillis != null) {
+        val notifyZoned = Instant.ofEpochMilli(notifyMillis).atZone(zone)
+        if (notifyZoned.toLocalDate() == today) {
+            SHORT_TIME_FMT.format(notifyZoned)
+        } else {
+            SHORT_DAY_TIME_FMT.format(notifyZoned)
+        }
+    } else {
+        val expiry = Instant.ofEpochMilli(reminder.expiresAtMillis).atZone(zone)
+        "Resets ${SHORT_TIME_FMT.format(expiry)}"
+    }
 }

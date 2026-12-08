@@ -27,6 +27,7 @@ class SherpaOnnxRecognizerEngine {
     companion object {
         private const val WAV_HEADER_BYTES = 44
         private const val SAMPLE_RATE_HZ = 16_000
+        private const val TOKENS_FILE = "tokens.txt"
         private val specialTagRegex = Regex("""<\|[^|>]+\|>""")
         private val multiSpaceRegex = Regex("""\s+""")
     }
@@ -40,7 +41,7 @@ class SherpaOnnxRecognizerEngine {
     fun isValidModelDirectory(dir: File, architecture: SherpaArchitecture): Boolean {
         if (!dir.isDirectory) return false
         val files = dir.listFiles().orEmpty()
-        val hasTokens = files.any { it.isFile && it.name.endsWith("tokens.txt") }
+        val hasTokens = files.any { it.isFile && it.name.endsWith(TOKENS_FILE) }
         val hasWeights = files.any { it.isFile && (it.name.endsWith(".onnx") || it.name.endsWith(".ort")) }
         return hasTokens && hasWeights && buildModelConfig(dir, architecture) != null
     }
@@ -105,8 +106,8 @@ class SherpaOnnxRecognizerEngine {
         architecture: SherpaArchitecture
     ): OfflineModelConfig? {
         val files = dir.listFiles().orEmpty().filter { it.isFile }
-        val tokens = files.firstOrNull { it.name == "tokens.txt" }
-            ?: files.firstOrNull { it.name.endsWith("tokens.txt") }
+        val tokens = files.firstOrNull { it.name == TOKENS_FILE }
+            ?: files.firstOrNull { it.name.endsWith(TOKENS_FILE) }
             ?: return null
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 

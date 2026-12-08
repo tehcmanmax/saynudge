@@ -2,7 +2,9 @@ package dev.tehcmanmax.saynudge.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,15 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -41,16 +43,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.ui.buzzHardwareConfirmation
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private val EDIT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 fun RemindersScreen(
@@ -64,7 +72,6 @@ fun RemindersScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
     val now = ReminderLifecyclePolicy.zonedNow()
     val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now, resetTime)
     val todayResetMillis = ReminderLifecyclePolicy.computeExpiresAt(
@@ -102,17 +109,17 @@ fun RemindersScreen(
                     imageVector = Icons.Rounded.NotificationsActive,
                     contentDescription = null,
                     tint = palette.border,
-                    modifier = Modifier.size(56.dp)
+                    modifier = Modifier.size(48.dp)
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "No active voice reminders",
+                    text = "All clear",
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Press Vol+ & Vol− together anywhere to speak a reminder.",
+                    text = "Press Vol+ & Vol− to capture a fleeting thought.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
@@ -120,11 +127,11 @@ fun RemindersScreen(
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (todayItems.isNotEmpty()) {
-                    item {
-                        SectionLabel(title = "Today • Resets at $resetLabel (${todayItems.size})")
+                    item(key = "section_today") {
+                        SectionLabel(title = "Today (${todayItems.size})")
                     }
                     items(todayItems, key = { it.id }) { reminder ->
                         ActiveReminderCard(
@@ -133,16 +140,16 @@ fun RemindersScreen(
                             onPlayToggle = { onPlayToggle(reminder) },
                             onEdit = { onEdit(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
-                            onMoveToBin = { onMoveToBin(reminder.id) },
+                            onComplete = { onMoveToBin(reminder.id) },
                             modifier = Modifier.animateItem()
                         )
                     }
                 }
 
                 if (upcomingItems.isNotEmpty()) {
-                    item {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        SectionLabel(title = "Scheduled Upcoming (${upcomingItems.size})")
+                    item(key = "section_upcoming") {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        SectionLabel(title = "Upcoming (${upcomingItems.size})")
                     }
                     items(upcomingItems, key = { it.id }) { reminder ->
                         ActiveReminderCard(
@@ -151,7 +158,7 @@ fun RemindersScreen(
                             onPlayToggle = { onPlayToggle(reminder) },
                             onEdit = { onEdit(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
-                            onMoveToBin = { onMoveToBin(reminder.id) },
+                            onComplete = { onMoveToBin(reminder.id) },
                             modifier = Modifier.animateItem()
                         )
                     }
@@ -169,7 +176,7 @@ private fun SectionLabel(title: String) {
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = palette.accent,
-        modifier = Modifier.padding(vertical = 4.dp)
+        modifier = Modifier.padding(vertical = 2.dp)
     )
 }
 
@@ -180,104 +187,128 @@ private fun ActiveReminderCard(
     onPlayToggle: () -> Unit,
     onEdit: () -> Unit,
     onShareIcs: () -> Unit,
-    onMoveToBin: () -> Unit,
+    onComplete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
+    val context = LocalContext.current
+    val timingText = formatCompactReminderTiming(reminder)
+
     Card(
         colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, palette.border, RoundedCornerShape(18.dp))
+            .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = reminder.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
+                // One-tap ADHD-friendly Done check circle with subtle haptic closure
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentSoft.copy(alpha = 0.45f))
+                        .border(1.5.dp, palette.accent.copy(alpha = 0.8f), CircleShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "Mark done",
+                            onClick = {
+                                context.buzzHardwareConfirmation()
+                                onComplete()
+                            }
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Mark done",
+                        tint = palette.accent.copy(alpha = 0.55f),
+                        modifier = Modifier.size(14.dp)
                     )
                 }
 
-                IconButton(onClick = onPlayToggle) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Stop voice audio" else "Play voice audio",
-                        tint = if (isPlaying) palette.accent else palette.secondary
-                    )
-                }
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Text(
+                    text = reminder.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = timingText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (reminder.notifyAtMillis != null) palette.accent else palette.textSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (reminder.notifyAtMillis != null) palette.accentSoft else palette.surfaceVariant
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = palette.secondary,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = buildExpiryCaption(reminder),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isPlaying) palette.accentSoft else palette.surfaceVariant)
+                        .clickable(onClick = onPlayToggle)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Stop voice audio" else "Play voice audio",
+                        tint = if (isPlaying) palette.accent else palette.textSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${formatDuration(reminder.audioDurationMs)} • ${reminder.transcriptionEngine}",
+                        text = formatDuration(reminder.audioDurationMs),
                         style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary
+                        color = if (isPlaying) palette.accent else palette.textSecondary
                     )
                     if (reminder.calendarEventId != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             imageVector = Icons.Rounded.CalendarMonth,
-                            contentDescription = "Synced to DAVx5 Calendar",
+                            contentDescription = "Synced to Calendar",
                             tint = palette.success,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
 
-                Row {
-                    IconButton(onClick = onShareIcs, modifier = Modifier.size(34.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onShareIcs, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.IosShare,
                             contentDescription = "Export .ics",
                             tint = palette.textSecondary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = "Edit reminder",
                             tint = palette.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(onClick = onMoveToBin, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Move to Bin",
-                            tint = palette.danger,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
@@ -295,8 +326,7 @@ fun EditReminderDialog(
     val palette = SaynudgeThemeDefaults.palette
     val zone = ZoneId.systemDefault()
     val existingTime = reminder.notifyAtMillis?.let {
-        Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
-            .format(DateTimeFormatter.ofPattern("HH:mm"))
+        Instant.ofEpochMilli(it).atZone(zone).toLocalTime().format(EDIT_TIME_FMT)
     } ?: ""
 
     var title by remember(reminder.id) { mutableStateOf(reminder.title) }
@@ -307,13 +337,13 @@ fun EditReminderDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
-        title = { Text("Edit Voice Reminder", color = palette.textPrimary) },
+        title = { Text("Edit Reminder", color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Reminder text") },
+                    label = { Text("Task") },
                     singleLine = false,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()

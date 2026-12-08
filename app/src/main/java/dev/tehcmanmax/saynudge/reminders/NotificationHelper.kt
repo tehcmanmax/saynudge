@@ -73,14 +73,25 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val snoozeIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+        val snooze15Intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ReminderAlarmReceiver.ACTION_SNOOZE_REMINDER
             putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminder.id)
         }
-        val snoozePending = PendingIntent.getBroadcast(
+        val snooze15Pending = PendingIntent.getBroadcast(
             context,
             (REMINDER_NOTIF_OFFSET + 100_000 + reminder.id).toInt(),
-            snoozeIntent,
+            snooze15Intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val snooze1hIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_SNOOZE_REMINDER_1H
+            putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminder.id)
+        }
+        val snooze1hPending = PendingIntent.getBroadcast(
+            context,
+            (REMINDER_NOTIF_OFFSET + 150_000 + reminder.id).toInt(),
+            snooze1hIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -105,8 +116,9 @@ object NotificationHelper {
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(openPending)
-            .addAction(0, "Snooze 15m", snoozePending)
-            .addAction(0, "Move to Bin", donePending)
+            .addAction(0, "Done ✓", donePending)
+            .addAction(0, "+15m", snooze15Pending)
+            .addAction(0, "+1h", snooze1hPending)
             .build()
 
         runCatching {

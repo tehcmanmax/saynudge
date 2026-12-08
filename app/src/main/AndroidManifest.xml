@@ -90,6 +90,7 @@
                 <action android:name="dev.tehcmanmax.saynudge.action.TEST_REMINDER" />
                 <action android:name="dev.tehcmanmax.saynudge.action.DAILY_RESET_4AM" />
                 <action android:name="dev.tehcmanmax.saynudge.action.SNOOZE_REMINDER" />
+                <action android:name="dev.tehcmanmax.saynudge.action.SNOOZE_REMINDER_1H" />
                 <action android:name="dev.tehcmanmax.saynudge.action.COMPLETE_REMINDER" />
             </intent-filter>
         </receiver>
@@ -111,7 +112,8 @@
         <receiver
             android:name=".widget.TasksWidgetProvider"
             android:exported="true"
-            android:label="@string/widget_tasks_label">
+            android:label="@string/widget_tasks_label"
+            android:permission="android.permission.BIND_APPWIDGET">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

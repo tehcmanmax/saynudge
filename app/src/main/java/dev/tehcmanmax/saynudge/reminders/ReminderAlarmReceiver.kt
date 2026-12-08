@@ -24,6 +24,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         const val ACTION_TEST_REMINDER = "dev.tehcmanmax.saynudge.action.TEST_REMINDER"
         const val ACTION_DAILY_RESET_4AM = "dev.tehcmanmax.saynudge.action.DAILY_RESET_4AM"
         const val ACTION_SNOOZE_REMINDER = "dev.tehcmanmax.saynudge.action.SNOOZE_REMINDER"
+        const val ACTION_SNOOZE_REMINDER_1H = "dev.tehcmanmax.saynudge.action.SNOOZE_REMINDER_1H"
         const val ACTION_COMPLETE_REMINDER = "dev.tehcmanmax.saynudge.action.COMPLETE_REMINDER"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         private const val WAKE_LOCK_TIMEOUT_MS = 15_000L
@@ -64,6 +65,13 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                         if (id > 0L) {
                             NotificationHelper.cancelReminderNotification(context, id)
                             app.container.reminderRepository.snoozeReminder(id, minutes = 15L)
+                        }
+                    }
+                    ACTION_SNOOZE_REMINDER_1H -> {
+                        val id = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+                        if (id > 0L) {
+                            NotificationHelper.cancelReminderNotification(context, id)
+                            app.container.reminderRepository.snoozeReminder(id, minutes = 60L)
                         }
                     }
                     ACTION_COMPLETE_REMINDER -> {

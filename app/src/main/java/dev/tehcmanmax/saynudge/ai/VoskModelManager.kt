@@ -217,22 +217,35 @@ class VoskModelManager(
             BufferedInputStream(fis, 32_768).use { bis ->
                 BZip2CompressorInputStream(bis).use { bzis ->
                     TarArchiveInputStream(bzis).use { tis ->
-                        var entry = tis.nextEntry
-                        while (entry != null) {
-                            val outFile = safeStrippedEntryFile(canonicalDest, entry.name)
-                            if (outFile != null) {
-                                if (entry.isDirectory) {
-                                    outFile.mkdirs()
-                                } else if (entry.isFile) {
-                                    outFile.parentFile?.mkdirs()
-                                    FileOutputStream(outFile).use { fos -> tis.copyTo(fos) }
-                                }
-                            }
-                            entry = tis.nextEntry
-                        }
+                        extractAllTarEntries(tis, canonicalDest)
                     }
                 }
             }
+        }
+    }
+
+    private fun extractAllTarEntries(tis: TarArchiveInputStream, canonicalDest: File) {
+        var entry = tis.nextEntry
+        while (entry != null) {
+            val outFile = safeStrippedEntryFile(canonicalDest, entry.name)
+            if (outFile != null) {
+                writeTarEntry(tis, entry.isDirectory, entry.isFile, outFile)
+            }
+            entry = tis.nextEntry
+        }
+    }
+
+    private fun writeTarEntry(
+        tis: TarArchiveInputStream,
+        isDirectory: Boolean,
+        isFile: Boolean,
+        outFile: File
+    ) {
+        if (isDirectory) {
+            outFile.mkdirs()
+        } else if (isFile) {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { fos -> tis.copyTo(fos) }
         }
     }
 

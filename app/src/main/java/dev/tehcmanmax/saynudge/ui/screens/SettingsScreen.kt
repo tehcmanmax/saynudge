@@ -1,8 +1,13 @@
 package dev.tehcmanmax.saynudge.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -67,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -152,7 +159,7 @@ fun SettingsScreen(
     ) {
         item(key = "header") {
             Text(
-                text = "Privacy & Settings",
+                text = "Settings",
                 style = MaterialTheme.typography.headlineMedium,
                 color = palette.textPrimary
             )
@@ -388,12 +395,20 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Free & Generous AI Speech Recognition Provider
+        // 4. Free & Generous AI Speech Recognition Provider (Collapsible to reduce visual noise)
         item(key = "ai_provider") {
-            SectionCard(
-                title = "Speech Recognition & Date AI",
+            val aiBadge = when (settings.aiProvider) {
+                AiProviderType.GROQ_FREE -> if (settings.groqApiKey.isNotBlank()) "Groq ✓" else "Groq"
+                AiProviderType.GEMINI_FREE -> if (settings.geminiApiKey.isNotBlank()) "Gemini ✓" else "Gemini"
+                AiProviderType.CUSTOM_OPENAI -> "Custom"
+                AiProviderType.OFFLINE_ONLY -> "Offline"
+            }
+            ExpandableSectionCard(
+                title = "Speech AI Provider",
                 icon = Icons.Rounded.PrivacyTip,
-                accent = palette.accent
+                accent = palette.accent,
+                statusBadge = aiBadge,
+                initiallyExpanded = false
             ) {
             AiProviderType.entries.forEach { provider ->
                 val selected = settings.aiProvider == provider
@@ -599,10 +614,14 @@ fun SettingsScreen(
 
         // 5. Offline Speech Recognition Models (Unified Sherpa-ONNX Neural ASR)
         item(key = "offline_models") {
-            SectionCard(
+            val installedCount = installedOfflineModelIds.size
+            val offlineBadge = if (installedCount > 0) "$installedCount ready ✓" else "Download"
+            ExpandableSectionCard(
                 title = "Offline Speech Models",
                 icon = Icons.Rounded.RecordVoiceOver,
-                accent = palette.success
+                accent = palette.success,
+                statusBadge = offlineBadge,
+                initiallyExpanded = false
             ) {
                 Text(
                     text = "Download a modern neural model once for 100% offline transcription with punctuation and zero Google Services. Start with Moonshine v2 Tiny (~29 MB) for instant English or Whisper / Parakeet v3 for multilingual.",
@@ -625,12 +644,15 @@ fun SettingsScreen(
             }
         }
 
-        // 5b. De-Googled Reminder Delivery & Reliability (No Play Services / No Background Process)
+        // 5b. De-Googled Reminder Delivery & Reliability
         item(key = "reminder_delivery") {
-            SectionCard(
-                title = "Reminder Delivery (No Google Services)",
+            val allReady = canPostNotifications && canScheduleExactAlarms && isBatteryUnrestricted
+            ExpandableSectionCard(
+                title = "Reminder Delivery",
                 icon = Icons.Rounded.NotificationsActive,
-                accent = palette.accent
+                accent = palette.accent,
+                statusBadge = if (allReady) "Ready ✓" else "Check",
+                initiallyExpanded = !allReady
             ) {
                 Text(
                     text = "Saynudge uses native Android AlarmClock alarms so reminders wake the phone on time without Google Play Services or a persistent background app.",
@@ -670,12 +692,14 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Hardware Volume Up + Volume Down Capture Trigger (Only Recording Trigger)
+        // 6. Hardware Volume Up + Volume Down Capture Trigger
         item(key = "volume_trigger") {
-            SectionCard(
-                title = "Volume Up + Down Trigger",
+            ExpandableSectionCard(
+                title = "Lock-Screen Trigger",
                 icon = Icons.Rounded.Lock,
-                accent = palette.secondary
+                accent = palette.secondary,
+                statusBadge = if (isVolumeShortcutEnabled) "Enabled ✓" else "Setup",
+                initiallyExpanded = !isVolumeShortcutEnabled
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -720,10 +744,12 @@ fun SettingsScreen(
 
         // 7. Optional Calendar & DAVx5 Sync
         item(key = "calendar_sync") {
-            SectionCard(
-                title = "Calendar & DAVx5 Synchronization",
+            ExpandableSectionCard(
+                title = "Calendar & DAVx5",
                 icon = Icons.Rounded.CalendarMonth,
-                accent = palette.success
+                accent = palette.success,
+                statusBadge = if (settings.calendarSyncEnabled) "On ✓" else "Off",
+                initiallyExpanded = false
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -840,10 +866,12 @@ fun SettingsScreen(
 
         // 8. Daily Reset & Privacy Audit
         item(key = "privacy_audit") {
-            SectionCard(
-                title = "Reset & Privacy Guarantee",
+            ExpandableSectionCard(
+                title = "Privacy & Reset",
                 icon = Icons.Rounded.Security,
-                accent = palette.secondary
+                accent = palette.secondary,
+                statusBadge = "GPL-3.0",
+                initiallyExpanded = false
             ) {
             PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Bin.")
             PrivacyBullet("Items in Bin are permanently deleted (text + audio files) after 30 days.")
@@ -924,6 +952,82 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun ExpandableSectionCard(
+    title: String,
+    icon: ImageVector,
+    accent: Color,
+    statusBadge: String,
+    initiallyExpanded: Boolean,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "expandChevron_$title"
+    )
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = palette.surface),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(20.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = statusBadge,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (statusBadge.contains("✓")) palette.success else palette.textSecondary
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    tint = palette.textSecondary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRotation)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    content()
+                }
+            }
+        }
     }
 }
 
