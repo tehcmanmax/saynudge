@@ -42,7 +42,7 @@ class ActiveRemindersClearCoordinatorTest {
 
         assertNotNull(event)
         assertEquals(1, event?.clearedCount)
-        assertEquals("Moved 1 reminder to Bin.", event?.message)
+        assertEquals("Moved 1 reminder to Archive.", event?.message)
         assertEquals("Undo", event?.actionLabel)
         assertEquals(event, coordinator.snackbarEvent.value)
         assertTrue(coordinator.hasPendingUndoBatch())
@@ -68,7 +68,7 @@ class ActiveRemindersClearCoordinatorTest {
 
         assertNotNull(event)
         assertEquals(3, event?.clearedCount)
-        assertEquals("Moved 3 reminders to Bin.", event?.message)
+        assertEquals("Moved 3 reminders to Archive.", event?.message)
         assertEquals("Undo", event?.actionLabel)
         assertEquals(event, coordinator.snackbarEvent.value)
     }
@@ -106,7 +106,7 @@ class ActiveRemindersClearCoordinatorTest {
         )
         val firstEvent = coordinator.clearAllActiveReminders()
         assertNotNull(firstEvent)
-        assertEquals("Moved 2 reminders to Bin.", firstEvent?.message)
+        assertEquals("Moved 2 reminders to Archive.", firstEvent?.message)
 
         // Calling clear again when 0 active items exist must NOT overwrite pending undo or snackbar
         assertNull(coordinator.clearAllActiveReminders())
@@ -273,7 +273,7 @@ class ActiveRemindersClearCoordinatorTest {
 
         assertNotNull(firstEvent)
         assertEquals(2, firstEvent?.clearedCount)
-        assertEquals("Moved 2 reminders to Bin.", firstEvent?.message)
+        assertEquals("Moved 2 reminders to Archive.", firstEvent?.message)
         assertEquals(1, repoClearCalls)
         assertTrue(coordinator.hasPendingUndoBatch())
 
@@ -303,13 +303,13 @@ class ActiveRemindersClearCoordinatorTest {
         )
 
         val firstEvent = coordinator.clearAllActiveReminders()!!
-        assertEquals("Moved 2 reminders to Bin.", firstEvent.message)
+        assertEquals("Moved 2 reminders to Archive.", firstEvent.message)
 
         // New active reminder added, then Clear All tapped again
         nextBatch = listOf(ClearedReminderSnapshot(3L, true))
         val secondEvent = coordinator.clearAllActiveReminders()!!
         assertTrue(secondEvent.eventId > firstEvent.eventId)
-        assertEquals("Moved 1 reminder to Bin.", secondEvent.message)
+        assertEquals("Moved 1 reminder to Archive.", secondEvent.message)
         assertEquals(secondEvent, coordinator.snackbarEvent.value)
 
         // Stale dismissal or stale undo from firstEvent must NOT affect secondEvent

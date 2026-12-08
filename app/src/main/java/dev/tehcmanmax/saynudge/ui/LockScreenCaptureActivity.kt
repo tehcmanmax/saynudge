@@ -87,6 +87,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
             val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
             val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
             val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+            val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
             val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
@@ -98,8 +99,17 @@ class LockScreenCaptureActivity : ComponentActivity() {
             LaunchedEffect(isRecording, isProcessing, playingId) {
                 setKeepScreenOn(
                     CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
-                        isRecording = isRecording,
-                        isProcessing = isProcessing,
+                        isRecording = isRecording || voiceEditState.isRecording,
+                        isProcessing = isProcessing || voiceEditState.isTranscribing,
+                        isPlayingAudio = playingId != null
+                    )
+                )
+            }
+            LaunchedEffect(voiceEditState.phase) {
+                setKeepScreenOn(
+                    CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                        isRecording = isRecording || voiceEditState.isRecording,
+                        isProcessing = isProcessing || voiceEditState.isTranscribing,
                         isPlayingAudio = playingId != null
                     )
                 )
@@ -111,6 +121,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
             }
             CollectForegroundHardwareTrigger(hostToken = hostToken) {
+                if (viewModel.voiceEditState.value.isBusy) return@CollectForegroundHardwareTrigger
                 if (hasMicPermissionState) {
                     buzzHardwareConfirmation()
                     viewModel.toggleRecordingFromHardwareTrigger()
@@ -167,7 +178,16 @@ class LockScreenCaptureActivity : ComponentActivity() {
                         onDismiss = { editingReminder = null },
                         onSave = { title, date, time ->
                             viewModel.updateReminder(item.id, title, date, time)
-                        }
+                        },
+                        voiceEditState = voiceEditState,
+                        hasMicPermission = hasMicPermissionState,
+                        onRequestMicPermission = {
+                            awaitingPermissionResult = true
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        onToggleVoiceEdit = viewModel::toggleVoiceEdit,
+                        onCancelVoiceEdit = viewModel::cancelVoiceEdit,
+                        onClearVoiceEditError = viewModel::clearVoiceEditError
                     )
                 }
             }
@@ -188,10 +208,11 @@ class LockScreenCaptureActivity : ComponentActivity() {
         HardwareTriggerBus.onHostResumed(hostToken)
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
+        val voiceEdit = viewModel.voiceEditState.value
         setKeepScreenOn(
             CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
-                isRecording = viewModel.recorder.isRecording.value,
-                isProcessing = viewModel.isProcessing.value,
+                isRecording = viewModel.recorder.isRecording.value || voiceEdit.isRecording,
+                isProcessing = viewModel.isProcessing.value || voiceEdit.isTranscribing,
                 isPlayingAudio = viewModel.playingReminderId.value != null
             )
         )
@@ -205,6 +226,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
     override fun onStop() {
         // Release the microphone synchronously if user turns off screen or navigates away mid-capture.
+        viewModel.cancelVoiceEdit()
         viewModel.stopRecordingIfActiveOnBackground()
         setKeepScreenOn(false)
         super.onStop()

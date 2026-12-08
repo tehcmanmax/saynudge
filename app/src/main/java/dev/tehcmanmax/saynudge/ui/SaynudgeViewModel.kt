@@ -13,6 +13,9 @@ import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.VoiceEditApplyResult
+import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
+import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
 import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
@@ -37,6 +40,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     private val voskManager by lazy { container.voskModelManager }
     private val audioPlayer by lazy { container.audioPlayer }
     private val captureCoordinator: VoiceCaptureCoordinator = container.captureCoordinator
+    private val voiceEditCoordinator: VoiceEditCoordinator = container.voiceEditCoordinator
     private val clearRemindersCoordinator = ActiveRemindersClearCoordinator(
         moveAllActiveToBin = { now -> repository.moveAllActiveToBin(now) },
         restoreBatchFromBin = { batch, now -> repository.restoreBatchFromBin(batch, now) },
@@ -73,6 +77,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     val isProcessing: StateFlow<Boolean> get() = captureCoordinator.isProcessing
     val lastCaptured: StateFlow<CaptureBannerState?> get() = captureCoordinator.lastCaptured
     val statusMessage: StateFlow<String?> get() = captureCoordinator.statusMessage
+    val voiceEditState: StateFlow<VoiceEditUiState> get() = voiceEditCoordinator.state
     val clearAllSnackbarEvent: StateFlow<ClearAllSnackbarEvent?> get() = clearRemindersCoordinator.snackbarEvent
 
     private val _isTestingApi = MutableStateFlow(false)
@@ -108,6 +113,22 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun releaseMicrophoneImmediate() {
         captureCoordinator.releaseMicrophoneIfAbandoned()
+    }
+
+    fun toggleVoiceEdit(
+        target: VoiceEditTarget,
+        currentDraft: VoiceEditDraft,
+        onApplied: (VoiceEditApplyResult) -> Unit
+    ) {
+        voiceEditCoordinator.toggleRecording(target, currentDraft, onApplied)
+    }
+
+    fun cancelVoiceEdit() {
+        voiceEditCoordinator.cancel()
+    }
+
+    fun clearVoiceEditError() {
+        voiceEditCoordinator.clearError()
     }
 
     fun clearLastCaptured() {
@@ -154,7 +175,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun restoreFromBin(reminderId: Long) {
         viewModelScope.launch {
             repository.restoreFromBin(reminderId)
-            captureCoordinator.emitStatusMessage("Reminder restored from Bin.")
+            captureCoordinator.emitStatusMessage(RESTORED_FROM_ARCHIVE_MESSAGE)
         }
     }
 
@@ -192,7 +213,11 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
             val resetLabel = ReminderLifecyclePolicy.formatResetTime(settingsRepo.currentSettings().resetTime)
             val report = repository.runLifecycleSweep()
             captureCoordinator.emitStatusMessage(
-                "$resetLabel reset check: ${report.movedToBinCount} moved to Bin, ${report.permanentlyPurgedCount} permanently purged."
+                formatResetSweepStatus(
+                    resetLabel = resetLabel,
+                    movedToArchiveCount = report.movedToBinCount,
+                    permanentlyPurgedCount = report.permanentlyPurgedCount
+                )
             )
         }
     }
@@ -383,9 +408,21 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         audioPlayer.stop()
+        voiceEditCoordinator.cancel()
         if (!HardwareTriggerBus.isCaptureForeground()) {
             captureCoordinator.releaseMicrophoneIfAbandoned()
         }
         super.onCleared()
+    }
+
+    companion object {
+        internal const val RESTORED_FROM_ARCHIVE_MESSAGE = "Reminder restored from Archive."
+
+        internal fun formatResetSweepStatus(
+            resetLabel: String,
+            movedToArchiveCount: Int,
+            permanentlyPurgedCount: Int
+        ): String =
+            "$resetLabel reset check: $movedToArchiveCount moved to Archive, $permanentlyPurgedCount permanently purged."
     }
 }

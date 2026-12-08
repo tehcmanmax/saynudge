@@ -44,6 +44,15 @@ import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalTime
 
+internal const val ARCHIVE_SCREEN_TITLE = "Archive"
+internal const val ARCHIVE_SCREEN_SUBTITLE = "Auto-clears after 30 days"
+internal const val ARCHIVE_EMPTY_ACTION_LABEL = "Empty Archive"
+internal const val ARCHIVE_EMPTY_TITLE = "Archive is empty"
+internal const val ARCHIVE_EMPTY_DESCRIPTION = "Expired or completed reminders remain restorable here for 30 days."
+internal const val ARCHIVE_EMPTY_DIALOG_TITLE = "Empty Archive Permanently?"
+internal const val ARCHIVE_EMPTY_DIALOG_BODY =
+    "This immediately deletes all archived reminders and wipes their voice audio files from storage."
+
 @Composable
 fun BinScreen(
     binnedReminders: List<ReminderEntity>,
@@ -56,7 +65,8 @@ fun BinScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
+    @Suppress("UNUSED_VARIABLE")
+    val unusedResetTime = resetTime
     var confirmEmpty by remember { mutableStateOf(false) }
 
     Column(
@@ -72,12 +82,12 @@ fun BinScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Bin",
+                    text = ARCHIVE_SCREEN_TITLE,
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.textPrimary
                 )
                 Text(
-                    text = "Auto-clears after 30 days • Resets at $resetLabel",
+                    text = ARCHIVE_SCREEN_SUBTITLE,
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary
                 )
@@ -85,7 +95,7 @@ fun BinScreen(
 
             if (binnedReminders.isNotEmpty()) {
                 TextButton(onClick = { confirmEmpty = true }) {
-                    Text("Empty Bin", color = palette.danger)
+                    Text(ARCHIVE_EMPTY_ACTION_LABEL, color = palette.danger)
                 }
             }
         }
@@ -108,13 +118,13 @@ fun BinScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Bin is empty",
+                    text = ARCHIVE_EMPTY_TITLE,
                     style = MaterialTheme.typography.titleMedium,
                     color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Reminders moved here at the $resetLabel reset remain restorable for 30 days.",
+                    text = ARCHIVE_EMPTY_DESCRIPTION,
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
@@ -205,10 +215,10 @@ fun BinScreen(
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
             containerColor = palette.surface,
-            title = { Text("Empty Bin Permanently?", color = palette.textPrimary) },
+            title = { Text(ARCHIVE_EMPTY_DIALOG_TITLE, color = palette.textPrimary) },
             text = {
                 Text(
-                    "This immediately deletes all binned reminders and wipes their voice audio files from storage.",
+                    ARCHIVE_EMPTY_DIALOG_BODY,
                     color = palette.textSecondary
                 )
             },

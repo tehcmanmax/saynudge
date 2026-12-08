@@ -253,7 +253,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Moves expired reminders to Bin at $resetLabel",
+                        text = "Moves expired reminders to Archive at $resetLabel",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary
                     )
@@ -722,7 +722,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Press Volume Up + Volume Down together to start recording directly over your lock screen (or inside Saynudge). Press Volume Up + Volume Down again to stop and transcribe.\n\nPrivacy note: Saynudge Volume Shortcut declares canRetrieveWindowContent=\"false\" so Android strictly prevents it from reading screen content.",
+                text = "Press Volume Up + Volume Down together to start recording directly over your lock screen—or even wake the screen when locked and turned off (automatically yielding while music or media is playing). Press Volume Up + Volume Down again (or tap ×) to stop and transcribe.\n\nPrivacy note: Saynudge Volume Shortcut declares canRetrieveWindowContent=\"false\" so Android strictly prevents it from reading screen content.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
@@ -873,8 +873,8 @@ fun SettingsScreen(
                 statusBadge = "GPL-3.0",
                 initiallyExpanded = false
             ) {
-            PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Bin.")
-            PrivacyBullet("Items in Bin are permanently deleted (text + audio files) after 30 days.")
+            PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Archive.")
+            PrivacyBullet("Items in Archive are permanently deleted (text + audio files) after 30 days.")
             PrivacyBullet("Zero analytics, zero telemetry, zero ads, no camera / location / contacts permissions.")
             PrivacyBullet("Open-source GPL-3.0-or-later software hosted on GitHub.")
 
@@ -930,7 +930,7 @@ fun SettingsScreen(
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "Expired reminders and voice clips move to the Bin at this time every day.",
+                        text = "Expired reminders and voice clips move to Archive at this time every day.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary
                     )

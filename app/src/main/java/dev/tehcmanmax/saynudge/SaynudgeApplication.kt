@@ -16,12 +16,15 @@ import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.reminders.ReminderScheduler
 import dev.tehcmanmax.saynudge.ui.VoiceCaptureCoordinator
+import dev.tehcmanmax.saynudge.ui.VoiceEditCoordinator
 import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class SaynudgeContainer(app: Application) {
@@ -92,12 +95,46 @@ class SaynudgeContainer(app: Application) {
         VoiceRecorderController(app, appScope)
     }
 
+    private val voiceEditCoordinatorLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val tempDir = File(app.cacheDir, "voice_edit_tmp")
+        VoiceEditCoordinator(
+            scope = appScope,
+            isMainCaptureBusy = { captureCoordinator.isProcessing.value || voiceRecorder.hasActiveCapture() },
+            createTempAudioFile = {
+                tempDir.mkdirs()
+                File(tempDir, "edit_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.wav")
+            },
+            startHardwareRecording = { tempFile -> voiceRecorder.startRecording(tempFile) },
+            beginStopForSave = { voiceRecorder.beginStopForSave() },
+            awaitClip = { session -> voiceRecorder.awaitClip(session) },
+            releaseHardwareImmediate = { voiceRecorder.releaseImmediate() },
+            stopAudioPlayback = { audioPlayer.stop() },
+            currentSettings = { settingsRepository.currentSettings() },
+            processAudio = { file, settings, now ->
+                transcriptionRouter.processAudio(file, settings, now)
+            },
+            callbackDispatcher = Dispatchers.Main.immediate
+        )
+    }
+
+    /**
+     * Dedicated temporary-file voice-editing coordinator for [EditReminderDialog].
+     * Always deletes temp WAV files after transcription/cancel and never overwrites saved audio.
+     */
+    val voiceEditCoordinator: VoiceEditCoordinator by voiceEditCoordinatorLazy
+
     /**
      * Single process-wide capture, transcription, and persistence pipeline shared across
      * MainActivity and LockScreenCaptureActivity so finishing a recording always saves & schedules.
      */
     val captureCoordinator: VoiceCaptureCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        VoiceCaptureCoordinator.create(app, this)
+        VoiceCaptureCoordinator.create(
+            context = app,
+            container = this,
+            isVoiceEditActive = {
+                voiceEditCoordinatorLazy.isInitialized() && voiceEditCoordinator.isActive()
+            }
+        )
     }
 
     fun releaseIdleNativeMemory() {

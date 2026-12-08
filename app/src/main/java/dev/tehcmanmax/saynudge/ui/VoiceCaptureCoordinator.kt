@@ -52,12 +52,17 @@ class VoiceCaptureCoordinator(
     private val processAudio: suspend (File, AppSettings, ZonedDateTime) -> TranscriptionResult,
     private val saveReminder: suspend (File, Long, TranscriptionResult, ZonedDateTime) -> ReminderEntity,
     private val acquireSaveWakeLock: () -> (() -> Unit) = { {} },
-    private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() }
+    private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() },
+    private val isVoiceEditActive: () -> Boolean = { false }
 ) {
     companion object {
         private const val SAVE_WAKE_LOCK_TIMEOUT_MS = 45_000L
 
-        fun create(context: Context, container: SaynudgeContainer): VoiceCaptureCoordinator {
+        fun create(
+            context: Context,
+            container: SaynudgeContainer,
+            isVoiceEditActive: () -> Boolean = { false }
+        ): VoiceCaptureCoordinator {
             val appContext = context.applicationContext
             return VoiceCaptureCoordinator(
                 appScope = container.appScope,
@@ -80,7 +85,8 @@ class VoiceCaptureCoordinator(
                         createdAt = createdAt
                     )
                 },
-                acquireSaveWakeLock = { acquirePartialWakeLock(appContext) }
+                acquireSaveWakeLock = { acquirePartialWakeLock(appContext) },
+                isVoiceEditActive = isVoiceEditActive
             )
         }
 
@@ -112,7 +118,7 @@ class VoiceCaptureCoordinator(
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
     fun toggleRecordingFromHardwareTrigger() {
-        if (_isProcessing.value || stopInFlight.get()) return
+        if (isVoiceEditActive() || _isProcessing.value || stopInFlight.get()) return
         if (isRecordingNow()) {
             stopAndProcessRecording()
         } else {
@@ -121,7 +127,7 @@ class VoiceCaptureCoordinator(
     }
 
     fun startRecording(): Boolean {
-        if (_isProcessing.value || stopInFlight.get()) return false
+        if (isVoiceEditActive() || _isProcessing.value || stopInFlight.get()) return false
         stopAudioPlayback()
         _lastCaptured.value = null
         val started = startHardwareRecording()
@@ -132,6 +138,7 @@ class VoiceCaptureCoordinator(
     }
 
     fun stopAndProcessRecording(): Job? {
+        if (isVoiceEditActive()) return null
         if (!stopInFlight.compareAndSet(false, true)) return null
 
         // Atomically stop hardware capture and claim the WAV session on the calling thread
@@ -195,6 +202,7 @@ class VoiceCaptureCoordinator(
      * or turns off the screen mid-recording: claims and saves valid speech asynchronously.
      */
     fun stopRecordingIfActiveOnBackground(): Job? {
+        if (isVoiceEditActive()) return null
         return if (hasActiveCapture()) {
             stopAndProcessRecording()
         } else {
@@ -204,10 +212,10 @@ class VoiceCaptureCoordinator(
 
     /**
      * Releases any still-unclaimed hardware capture without ever disturbing a recording
-     * already claimed and being saved by [stopAndProcessRecording].
+     * already claimed and being saved by [stopAndProcessRecording] or an active voice-edit session.
      */
     fun releaseMicrophoneIfAbandoned() {
-        if (!stopInFlight.get()) {
+        if (!isVoiceEditActive() && !stopInFlight.get()) {
             releaseHardwareImmediate()
         }
     }

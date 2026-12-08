@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
@@ -36,9 +38,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxState
@@ -46,6 +50,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +70,13 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.VoiceEditApplyResult
+import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
+import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
+import dev.tehcmanmax.saynudge.ui.VoiceEditUiState
 import dev.tehcmanmax.saynudge.ui.buzzHardwareConfirmation
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgePalette
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
@@ -340,20 +350,20 @@ private fun ActiveReminderCard(
                         modifier = Modifier.weight(1f)
                     )
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    if (timingText != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
 
-                    Text(
-                        text = timingText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (reminder.notifyAtMillis != null) palette.accent else palette.textSecondary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (reminder.notifyAtMillis != null) palette.accentSoft else palette.surfaceVariant
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                        Text(
+                            text = timingText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.accent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accentSoft)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -489,11 +499,19 @@ private fun SwipeDoneBackground(dismissState: SwipeToDismissBoxState) {
     }
 }
 
+internal const val DICTATE_ALL_BUTTON_LABEL = "Dictate all"
+
 @Composable
 fun EditReminderDialog(
     reminder: ReminderEntity,
     onDismiss: () -> Unit,
-    onSave: (title: String, date: LocalDate?, time: LocalTime?) -> Unit
+    onSave: (title: String, date: LocalDate?, time: LocalTime?) -> Unit,
+    voiceEditState: VoiceEditUiState = VoiceEditUiState(),
+    hasMicPermission: Boolean = true,
+    onRequestMicPermission: () -> Unit = {},
+    onToggleVoiceEdit: (VoiceEditTarget, VoiceEditDraft, (VoiceEditApplyResult) -> Unit) -> Unit = { _, _, _ -> },
+    onCancelVoiceEdit: () -> Unit = {},
+    onClearVoiceEditError: () -> Unit = {}
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val zone = ZoneId.systemDefault()
@@ -504,71 +522,253 @@ fun EditReminderDialog(
     var title by remember(reminder.id) { mutableStateOf(reminder.title) }
     var dateInput by remember(reminder.id) { mutableStateOf(reminder.scheduledDateIso ?: "") }
     var timeInput by remember(reminder.id) { mutableStateOf(existingTime) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var errorText by remember(reminder.id) { mutableStateOf<String?>(null) }
+    val currentCancelVoiceEdit by rememberUpdatedState(onCancelVoiceEdit)
+
+    DisposableEffect(reminder.id) {
+        onDispose {
+            currentCancelVoiceEdit()
+        }
+    }
+
+    fun dismissAndCancel() {
+        onCancelVoiceEdit()
+        onDismiss()
+    }
+
+    fun handleVoiceTap(target: VoiceEditTarget) {
+        if (voiceEditState.isTranscribing) return
+        if (voiceEditState.isRecording && voiceEditState.activeTarget != target) return
+        if (!voiceEditState.isRecording && !hasMicPermission) {
+            errorText = "Microphone permission is required for voice editing."
+            onRequestMicPermission()
+            return
+        }
+        errorText = null
+        onClearVoiceEditError()
+        val draft = VoiceEditDraft(title = title, dateInput = dateInput, timeInput = timeInput)
+        onToggleVoiceEdit(target, draft) { applied ->
+            title = applied.draft.title
+            dateInput = applied.draft.dateInput
+            timeInput = applied.draft.timeInput
+            errorText = applied.errorMessage
+        }
+    }
+
+    val isRecordingAll = voiceEditState.isRecording && voiceEditState.activeTarget == VoiceEditTarget.ALL
+    val canTapAll = !voiceEditState.isTranscribing && (!voiceEditState.isRecording || isRecordingAll)
+    val displayedError = errorText ?: voiceEditState.errorMessage
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::dismissAndCancel,
         containerColor = palette.surface,
         title = { Text("Edit Reminder", color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { handleVoiceTap(VoiceEditTarget.ALL) },
+                    enabled = canTapAll,
+                    border = BorderStroke(
+                        width = if (isRecordingAll) 1.5.dp else 1.dp,
+                        color = if (isRecordingAll) palette.accent else palette.border
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isRecordingAll) palette.accentSoft else Color.Transparent,
+                        contentColor = if (isRecordingAll) palette.accent else palette.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = if (isRecordingAll) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                        contentDescription = if (isRecordingAll) "Stop dictating all fields" else DICTATE_ALL_BUTTON_LABEL,
+                        tint = if (canTapAll) palette.accent else palette.border,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isRecordingAll) "Stop dictating" else DICTATE_ALL_BUTTON_LABEL,
+                        fontWeight = if (isRecordingAll) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                }
+
+                if (voiceEditState.isRecording) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accentSoft)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                        )
+                        Text(
+                            text = "Listening for ${voiceEditState.activeTarget?.displayLabel ?: "speech"}…",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.accent
+                        )
+                    }
+                } else if (voiceEditState.isTranscribing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.surfaceVariant)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.accent
+                        )
+                        Text(
+                            text = "Transcribing…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = {
+                        title = it
+                        errorText = null
+                        onClearVoiceEditError()
+                    },
                     label = { Text("Task") },
                     singleLine = false,
                     maxLines = 3,
+                    trailingIcon = {
+                        FieldVoiceMicButton(
+                            target = VoiceEditTarget.TASK,
+                            voiceEditState = voiceEditState,
+                            onClick = { handleVoiceTap(VoiceEditTarget.TASK) }
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = dateInput,
-                    onValueChange = { dateInput = it },
+                    onValueChange = {
+                        dateInput = it
+                        errorText = null
+                        onClearVoiceEditError()
+                    },
                     label = { Text("Date (YYYY-MM-DD, blank = today)") },
                     singleLine = true,
+                    trailingIcon = {
+                        FieldVoiceMicButton(
+                            target = VoiceEditTarget.DATE,
+                            voiceEditState = voiceEditState,
+                            onClick = { handleVoiceTap(VoiceEditTarget.DATE) }
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = timeInput,
-                    onValueChange = { timeInput = it },
+                    onValueChange = {
+                        timeInput = it
+                        errorText = null
+                        onClearVoiceEditError()
+                    },
                     label = { Text("Time (HH:mm 24h, optional)") },
                     singleLine = true,
+                    trailingIcon = {
+                        FieldVoiceMicButton(
+                            target = VoiceEditTarget.TIME,
+                            voiceEditState = voiceEditState,
+                            onClick = { handleVoiceTap(VoiceEditTarget.TIME) }
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
-                errorText?.let { err ->
+                displayedError?.let { err ->
                     Text(err, color = palette.danger, style = MaterialTheme.typography.labelMedium)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val parsedDate = if (dateInput.isBlank()) {
-                    null
-                } else {
-                    ReminderLifecyclePolicy.parseLocalDateOrNull(dateInput.trim())
+            TextButton(
+                enabled = !voiceEditState.isBusy,
+                onClick = {
+                    val parsedDate = if (dateInput.isBlank()) {
+                        null
+                    } else {
+                        ReminderLifecyclePolicy.parseLocalDateOrNull(dateInput.trim())
+                    }
+                    if (dateInput.isNotBlank() && parsedDate == null) {
+                        errorText = "Use YYYY-MM-DD format for date."
+                        return@TextButton
+                    }
+                    val parsedTime = if (timeInput.isBlank()) {
+                        null
+                    } else {
+                        ReminderLifecyclePolicy.parseLocalTimeOrNull(timeInput.trim())
+                    }
+                    if (timeInput.isNotBlank() && parsedTime == null) {
+                        errorText = "Use HH:mm (24h) format for time."
+                        return@TextButton
+                    }
+                    onCancelVoiceEdit()
+                    onSave(title, parsedDate, parsedTime)
+                    onDismiss()
                 }
-                if (dateInput.isNotBlank() && parsedDate == null) {
-                    errorText = "Use YYYY-MM-DD format for date."
-                    return@TextButton
-                }
-                val parsedTime = if (timeInput.isBlank()) {
-                    null
-                } else {
-                    ReminderLifecyclePolicy.parseLocalTimeOrNull(timeInput.trim())
-                }
-                if (timeInput.isNotBlank() && parsedTime == null) {
-                    errorText = "Use HH:mm (24h) format for time."
-                    return@TextButton
-                }
-                onSave(title, parsedDate, parsedTime)
-                onDismiss()
-            }) {
-                Text("Save", color = palette.accent)
+            ) {
+                Text(
+                    text = "Save",
+                    color = if (voiceEditState.isBusy) palette.textSecondary else palette.accent
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = ::dismissAndCancel) {
                 Text("Cancel")
             }
         }
     )
+}
+
+@Composable
+private fun FieldVoiceMicButton(
+    target: VoiceEditTarget,
+    voiceEditState: VoiceEditUiState,
+    onClick: () -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    val isActiveRecording = voiceEditState.isRecording && voiceEditState.activeTarget == target
+    val enabled = !voiceEditState.isTranscribing && (!voiceEditState.isRecording || isActiveRecording)
+
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(if (isActiveRecording) palette.accentSoft else Color.Transparent)
+    ) {
+        Icon(
+            imageVector = if (isActiveRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+            contentDescription = if (isActiveRecording) {
+                "Stop dictating ${target.displayLabel}"
+            } else {
+                "Dictate ${target.displayLabel}"
+            },
+            tint = when {
+                isActiveRecording -> palette.accent
+                enabled -> palette.textSecondary
+                else -> palette.border
+            },
+            modifier = Modifier.size(20.dp)
+        )
+    }
 }
