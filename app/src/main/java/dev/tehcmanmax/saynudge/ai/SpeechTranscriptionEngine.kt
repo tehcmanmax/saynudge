@@ -6,7 +6,11 @@ import dev.tehcmanmax.saynudge.domain.TranscriptionResult
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.OffsetTime
 import java.time.ZonedDateTime
 
 interface SpeechTranscriptionEngine {
@@ -49,6 +53,7 @@ object ExtractionJsonHelper {
             appendLine("Rules:")
             appendLine("- Set hasExplicitDate=true ONLY when the speaker mentions a specific date, weekday, relative day (today/tomorrow), or duration (in 2 hours).")
             appendLine("- scheduledDate must always be the actual future calendar date (YYYY-MM-DD) when the reminder fires (e.g., if current local timestamp is ${now.toLocalDate()} before $resetLabel and the user says 'in 10 minutes' or 'at 02:00', use ${now.toLocalDate()}, not $logicalToday).")
+            appendLine("- scheduledTime must always be the speaker's exact local wall-clock time in 24-hour HH:mm format (e.g., '5 p.m.' -> '17:00', '9:30 a.m.' -> '09:30'); NEVER convert to UTC or add/subtract any timezone offset.")
             appendLine("- If no date is mentioned, set scheduledDate=null and hasExplicitDate=false.")
             appendLine("- Preserve the speaker's original language in rawTranscript and reminderText.")
         }
@@ -77,11 +82,17 @@ object ExtractionJsonHelper {
             ?: ""
 
         val localFallback = NaturalDateParser.parse(raw, now, resetTime)
-        val parsedDate = ReminderLifecyclePolicy.parseLocalDateOrNull(payload?.scheduledDate)
+        val parsedDate = parseExtractedDate(payload?.scheduledDate, now)
             ?: localFallback.scheduledDate
-        val parsedTime = ReminderLifecyclePolicy.parseLocalTimeOrNull(payload?.scheduledTime)
-            ?: localFallback.scheduledTime
-        val explicitDate = payload?.hasExplicitDate ?: (parsedDate != null || localFallback.hasExplicitDate)
+        val referenceDate = parsedDate ?: now.toLocalDate()
+        val llmTime = parseExtractedTime(payload?.scheduledTime, now, referenceDate)
+        val unambiguousSpokenTime = NaturalDateParser.extractSingleUnambiguousClockTime(raw)
+        val parsedTime = unambiguousSpokenTime ?: llmTime ?: localFallback.scheduledTime
+        val explicitDate = when {
+            payload?.hasExplicitDate == true -> true
+            payload?.scheduledDate == null && localFallback.hasExplicitDate -> true
+            else -> payload?.hasExplicitDate ?: (parsedDate != null || localFallback.hasExplicitDate)
+        }
         val title = payload?.reminderText?.takeIf { it.isNotBlank() }
             ?: localFallback.cleanedText.ifBlank { raw }
 
@@ -94,6 +105,37 @@ object ExtractionJsonHelper {
             engineLabel = engineLabel,
             usedNetwork = usedNetwork
         )
+    }
+
+    internal fun parseExtractedDate(rawDate: String?, now: ZonedDateTime): LocalDate? {
+        val clean = rawDate?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        ReminderLifecyclePolicy.parseLocalDateOrNull(clean)?.let { return it }
+        runCatching { OffsetDateTime.parse(clean).atZoneSameInstant(now.zone).toLocalDate() }
+            .getOrNull()?.let { return it }
+        runCatching { ZonedDateTime.parse(clean).withZoneSameInstant(now.zone).toLocalDate() }
+            .getOrNull()?.let { return it }
+        runCatching { LocalDateTime.parse(clean).toLocalDate() }
+            .getOrNull()?.let { return it }
+        return null
+    }
+
+    internal fun parseExtractedTime(
+        rawTime: String?,
+        now: ZonedDateTime,
+        referenceDate: LocalDate = now.toLocalDate()
+    ): LocalTime? {
+        val clean = rawTime?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        ReminderLifecyclePolicy.parseLocalTimeOrNull(clean)?.let { return it }
+        runCatching {
+            OffsetTime.parse(clean).atDate(referenceDate).atZoneSameInstant(now.zone).toLocalTime()
+        }.getOrNull()?.let { return it }
+        runCatching { OffsetDateTime.parse(clean).atZoneSameInstant(now.zone).toLocalTime() }
+            .getOrNull()?.let { return it }
+        runCatching { ZonedDateTime.parse(clean).withZoneSameInstant(now.zone).toLocalTime() }
+            .getOrNull()?.let { return it }
+        runCatching { LocalDateTime.parse(clean).toLocalTime() }
+            .getOrNull()?.let { return it }
+        return NaturalDateParser.parseExplicitClockTimeOrNull(clean)
     }
 
     fun stripCodeFences(raw: String): String {

@@ -103,4 +103,112 @@ class NaturalDateParserTest {
         assertEquals(LocalDate.of(2026, 12, 8), parsed.scheduledDate)
         assertEquals(LocalTime.of(14, 30), parsed.scheduledTime)
     }
+
+    @Test
+    fun parsesSpokenWordHoursAndSpacedMeridiemWithoutOneHourFallback() {
+        val variants = listOf(
+            "Schedule a task today at 5 p.m. to ask how to set",
+            "Schedule a task today at five p.m. to ask how to set",
+            "Schedule a task today at five pm to ask how to set",
+            "Schedule a task today at five p m to ask how to set",
+            "Schedule a task today at 5 p m to ask how to set",
+            "Schedule a task today at 5 p. m. to ask how to set",
+            "Schedule a task today at 5 o'clock pm to ask how to set",
+            "Schedule a task today at five o'clock p.m. to ask how to set"
+        )
+
+        variants.forEach { transcript ->
+            val parsed = NaturalDateParser.parse(transcript, now)
+            assertTrue("Expected explicit date for: $transcript", parsed.hasExplicitDate)
+            assertEquals("Wrong date for: $transcript", LocalDate.of(2026, 12, 7), parsed.scheduledDate)
+            assertEquals("Wrong time for: $transcript", LocalTime.of(17, 0), parsed.scheduledTime)
+
+            val notifyAt = ReminderLifecyclePolicy.computeNotifyAt(
+                createdAt = now,
+                scheduledDate = parsed.scheduledDate,
+                scheduledTime = parsed.scheduledTime
+            )
+            assertEquals(
+                "Reminder must fire at 17:00, not +1h fallback, for: $transcript",
+                ZonedDateTime.of(2026, 12, 7, 17, 0, 0, 0, ZoneId.of("Europe/Zurich")),
+                notifyAt
+            )
+        }
+    }
+
+    @Test
+    fun parsesSpokenMinutesAndDotSeparatedTimesWithMeridiem() {
+        val spoken = NaturalDateParser.parse("Call dentist today at five thirty p.m.", now)
+        assertEquals(LocalTime.of(17, 30), spoken.scheduledTime)
+
+        val ohFive = NaturalDateParser.parse("Check oven today at five oh five pm", now)
+        assertEquals(LocalTime.of(17, 5), ohFive.scheduledTime)
+
+        val dotTime = NaturalDateParser.parse("Meet Alex today at 5.30 p.m.", now)
+        assertEquals(LocalTime.of(17, 30), dotTime.scheduledTime)
+    }
+
+    @Test
+    fun resolvesBareAfternoonHourAndAvoidsFalseWordMatches() {
+        val bareDigit = NaturalDateParser.parse("Schedule a task today at 5 to ask how to set", now)
+        assertEquals(LocalTime.of(17, 0), bareDigit.scheduledTime)
+
+        val bareWord = NaturalDateParser.parse("Schedule a task today at five to ask how to set", now)
+        assertEquals(LocalTime.of(17, 0), bareWord.scheduledTime)
+
+        val oClock = NaturalDateParser.parse("Schedule a task today at five o'clock", now)
+        assertEquals(LocalTime.of(17, 0), oClock.scheduledTime)
+
+        val nonTimePhrase = NaturalDateParser.parse("Look at one thing today", now)
+        assertNull(nonTimePhrase.scheduledTime)
+    }
+
+    @Test
+    fun tonightDoesNotOverrideExplicitSpokenTime() {
+        val explicit = NaturalDateParser.parse("Call mom tonight at 9 p.m.", now)
+        assertEquals(LocalDate.of(2026, 12, 7), explicit.scheduledDate)
+        assertEquals(LocalTime.of(21, 0), explicit.scheduledTime)
+
+        val bareTonightHour = NaturalDateParser.parse("Call mom tonight at 9", now)
+        assertEquals(LocalTime.of(21, 0), bareTonightHour.scheduledTime)
+
+        val defaultTonight = NaturalDateParser.parse("Take out trash tonight", now)
+        assertEquals(LocalTime.of(20, 0), defaultTonight.scheduledTime)
+    }
+
+    @Test
+    fun lateNightTodayAtFivePmSchedulesAt1700NotOneHourAhead() {
+        val lateNight = ZonedDateTime.of(2026, 12, 8, 2, 47, 0, 0, ZoneId.of("Europe/Zurich"))
+        val parsed = NaturalDateParser.parse("Schedule a task today at five p.m. to ask how to set", lateNight)
+        val notifyAt = ReminderLifecyclePolicy.computeNotifyAt(
+            createdAt = lateNight,
+            scheduledDate = parsed.scheduledDate,
+            scheduledTime = parsed.scheduledTime
+        )
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 8, 17, 0, 0, 0, ZoneId.of("Europe/Zurich")),
+            notifyAt
+        )
+    }
+
+    @Test
+    fun extractSingleUnambiguousClockTimeGuardsAgainstMultiTimeAndRelativeOffsets() {
+        assertEquals(
+            LocalTime.of(17, 0),
+            NaturalDateParser.extractSingleUnambiguousClockTime("Schedule a task today at 5 p.m. to ask how to set")
+        )
+        assertEquals(
+            LocalTime.of(17, 0),
+            NaturalDateParser.extractSingleUnambiguousClockTime("Schedule a task today at five p.m. to ask how to set")
+        )
+        assertNull(
+            NaturalDateParser.extractSingleUnambiguousClockTime("Move the 3 p.m. call to 5 p.m.")
+        )
+        assertNull(
+            NaturalDateParser.extractSingleUnambiguousClockTime("Remind me 30 minutes before the 5 p.m. meeting")
+        )
+        assertNull(
+            NaturalDateParser.extractSingleUnambiguousClockTime("Have dinner at 7")
+        )
+    }
 }

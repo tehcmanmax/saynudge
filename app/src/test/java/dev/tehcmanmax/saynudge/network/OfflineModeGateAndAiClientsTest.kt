@@ -1,5 +1,6 @@
 package dev.tehcmanmax.saynudge.network
 
+import dev.tehcmanmax.saynudge.ai.ExtractionJsonHelper
 import dev.tehcmanmax.saynudge.ai.GeminiFreeTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.OpenAiCompatibleTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.SpeechTranscriptionEngine
@@ -261,5 +262,62 @@ class OfflineModeGateAndAiClientsTest {
         assertTrue(CalendarSyncManager.isDavx5AccountType("at.bitfire.davdroid.address_book"))
         assertTrue(CalendarSyncManager.isDavx5AccountType("org.example.caldav"))
         assertFalse(CalendarSyncManager.isDavx5AccountType("com.google"))
+    }
+
+    @Test
+    fun extractionHelperCorrectsTimezoneShiftedLlmTimeForExplicitSpokenClockTime() {
+        val shiftedJson =
+            """{"rawTranscript":"Schedule a task today at 5 p.m. to ask how to set","reminderText":"Ask how to set","scheduledDate":"2026-12-07","scheduledTime":"18:00","hasExplicitDate":true}"""
+
+        val result = ExtractionJsonHelper.parsePayloadToResult(
+            jsonBody = shiftedJson,
+            fallbackTranscript = null,
+            now = now,
+            engineLabel = "Gemini",
+            usedNetwork = true
+        )
+
+        assertEquals(LocalDate.of(2026, 12, 7), result.scheduledDate)
+        assertEquals(LocalTime.of(17, 0), result.scheduledTime)
+        assertTrue(result.hasExplicitDate)
+    }
+
+    @Test
+    fun extractionHelperParses12HourAndOffsetTimesAndPreservesRelativeLlmMath() {
+        val twelveHourJson =
+            """{"rawTranscript":"Erinnere mich heute um 17 Uhr","reminderText":"Erinnere mich","scheduledDate":"2026-12-07","scheduledTime":"5:00 PM","hasExplicitDate":true}"""
+        val twelveHourResult = ExtractionJsonHelper.parsePayloadToResult(
+            jsonBody = twelveHourJson,
+            fallbackTranscript = null,
+            now = now,
+            engineLabel = "Groq",
+            usedNetwork = true
+        )
+        assertEquals(LocalTime.of(17, 0), twelveHourResult.scheduledTime)
+
+        val utcOffsetJson =
+            """{"rawTranscript":"Erinnere mich heute um 17 Uhr","reminderText":"Erinnere mich","scheduledDate":"2026-12-07","scheduledTime":"16:00:00Z","hasExplicitDate":true}"""
+        val utcOffsetResult = ExtractionJsonHelper.parsePayloadToResult(
+            jsonBody = utcOffsetJson,
+            fallbackTranscript = null,
+            now = now,
+            engineLabel = "Groq",
+            usedNetwork = true
+        )
+        assertEquals(LocalTime.of(17, 0), utcOffsetResult.scheduledTime)
+
+        val relativeAnchorJson =
+            """{"rawTranscript":"Remind me 30 minutes before the 5 p.m. meeting","reminderText":"5 p.m. meeting","scheduledDate":"2026-12-07","scheduledTime":"16:30","hasExplicitDate":true}"""
+        val relativeResult = ExtractionJsonHelper.parsePayloadToResult(
+            jsonBody = relativeAnchorJson,
+            fallbackTranscript = null,
+            now = now,
+            engineLabel = "Groq",
+            usedNetwork = true
+        )
+        assertEquals(LocalTime.of(16, 30), relativeResult.scheduledTime)
+
+        val prompt = ExtractionJsonHelper.buildExtractionPrompt(now)
+        assertTrue(prompt.contains("NEVER convert to UTC or add/subtract any timezone offset"))
     }
 }
