@@ -32,21 +32,20 @@ import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
-import kotlinx.coroutines.delay
 
 /**
- * Single-screen, distraction-free voice capture activity launched directly over
- * the Android lock screen when pressing Volume Up + Volume Down together.
- * Pressing Volume Up + Volume Down again stops recording immediately (releasing the mic),
- * transcribes, schedules, clears keep-screen-on, and dismisses cleanly so the activity
- * never lingers in the background draining battery.
+ * Single-screen, distraction-free voice capture activity launched when pressing Volume Up +
+ * Volume Down together while Saynudge is not already foreground (unlocked screen or lock screen).
+ * Pressing Volume Up + Volume Down again (or tapping the center finish button) stops recording
+ * immediately (releasing the mic), transcribes, schedules, clears keep-screen-on once idle, and
+ * stays open displaying the confirmation card until the user explicitly closes it or leaves /
+ * turns off the screen.
  */
 class LockScreenCaptureActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_QUICK_CAPTURE = "dev.tehcmanmax.saynudge.action.QUICK_CAPTURE"
         const val EXTRA_FROM_HARDWARE_SHORTCUT = "extra_from_hardware_shortcut"
-        private const val AUTO_CLOSE_AFTER_SAVE_MS = 3_800L
     }
 
     private val viewModel: SaynudgeViewModel by viewModels()
@@ -55,11 +54,9 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
     private var hasMicPermissionState by mutableStateOf(false)
     private var isVolumeShortcutEnabledState by mutableStateOf(false)
-    private var fromHardwareShortcutState by mutableStateOf(false)
     private var hardwareLaunchNonce by mutableIntStateOf(0)
     private var awaitingPermissionResult = false
-    /** True while the user is sharing from the confirmation card; pauses auto-close (user is interacting). */
-    private var isSharingState by mutableStateOf(false)
+    private var awaitingKeyguardDismiss = false
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -75,14 +72,21 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
-        handleIncomingIntent(intent)
+        val fromHardwareShortcut = intent?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
+        if (
+            CaptureOverlayLifecyclePolicy.shouldConsumeInitialHardwareLaunchIntent(
+                hasSavedInstanceState = savedInstanceState != null,
+                fromHardwareShortcut = fromHardwareShortcut
+            )
+        ) {
+            triggerHardwareLaunchIfIdle()
+        }
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
             val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
             val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
-            val lastCaptured by viewModel.lastCaptured.collectAsStateWithLifecycle()
             val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
@@ -90,9 +94,15 @@ class LockScreenCaptureActivity : ComponentActivity() {
             LaunchedEffect(settings.themePreset) {
                 applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
             }
-            // Keep screen awake ONLY while actively recording or transcribing; clear immediately after.
-            LaunchedEffect(isRecording, isProcessing) {
-                setKeepScreenOn(isRecording || isProcessing)
+            // Keep screen awake ONLY while actively recording, transcribing/saving, or playing audio.
+            LaunchedEffect(isRecording, isProcessing, playingId) {
+                setKeepScreenOn(
+                    CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                        isRecording = isRecording,
+                        isProcessing = isProcessing,
+                        isPlayingAudio = playingId != null
+                    )
+                )
             }
             LaunchedEffect(statusMsg) {
                 statusMsg?.let {
@@ -110,45 +120,16 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
             }
             var lastAutoStartedNonce by remember { mutableIntStateOf(0) }
-            val initialCapturedId = remember(hardwareLaunchNonce) {
-                viewModel.lastCaptured.value?.reminder?.id
-            }
             LaunchedEffect(hardwareLaunchNonce, hasMicPermissionState) {
                 if (
-                    fromHardwareShortcutState &&
                     hardwareLaunchNonce > lastAutoStartedNonce &&
                     hasMicPermissionState &&
-                    !viewModel.recorder.isRecording.value
+                    !viewModel.recorder.isRecording.value &&
+                    !viewModel.isProcessing.value
                 ) {
                     lastAutoStartedNonce = hardwareLaunchNonce
                     buzzHardwareConfirmation()
                     viewModel.startRecording()
-                }
-            }
-            // Once lock-screen recording & transcription finish, dismiss cleanly after a short
-            // confirmation glance (unless the user is playing back audio, editing, or sharing).
-            LaunchedEffect(
-                lastCaptured?.reminder?.id,
-                isRecording,
-                isProcessing,
-                editingReminder,
-                playingId,
-                isSharingState
-            ) {
-                if (
-                    fromHardwareShortcutState &&
-                    lastCaptured != null &&
-                    lastCaptured?.reminder?.id != initialCapturedId &&
-                    !isRecording &&
-                    !isProcessing &&
-                    editingReminder == null &&
-                    playingId == null &&
-                    !isSharingState
-                ) {
-                    delay(AUTO_CLOSE_AFTER_SAVE_MS)
-                    if (!viewModel.recorder.isRecording.value && !viewModel.isProcessing.value) {
-                        dismissLockScreenCleanly()
-                    }
                 }
             }
 
@@ -196,16 +177,24 @@ class LockScreenCaptureActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false)) {
+            triggerHardwareLaunchIfIdle()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        // Returning from the share chooser: resume the normal auto-close countdown.
-        isSharingState = false
+        awaitingKeyguardDismiss = false
         HardwareTriggerBus.onHostResumed(hostToken)
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
+        setKeepScreenOn(
+            CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                isRecording = viewModel.recorder.isRecording.value,
+                isProcessing = viewModel.isProcessing.value,
+                isPlayingAudio = viewModel.playingReminderId.value != null
+            )
+        )
     }
 
     override fun onPause() {
@@ -221,7 +210,13 @@ class LockScreenCaptureActivity : ComponentActivity() {
         super.onStop()
         // Never leave the lock-screen overlay sitting idle in the background/Recents;
         // any in-flight transcription continues safely on appScope.
-        if (!isChangingConfigurations && !awaitingPermissionResult) {
+        if (
+            CaptureOverlayLifecyclePolicy.shouldDismissOverlayOnStop(
+                isChangingConfigurations = isChangingConfigurations,
+                awaitingPermissionResult = awaitingPermissionResult,
+                awaitingKeyguardDismiss = awaitingKeyguardDismiss
+            )
+        ) {
             dismissLockScreenCleanly()
         }
     }
@@ -243,38 +238,45 @@ class LockScreenCaptureActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun handleIncomingIntent(incoming: Intent?) {
-        val fromShortcut = incoming?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
-        fromHardwareShortcutState = fromShortcut
-        if (fromShortcut) {
+    private fun triggerHardwareLaunchIfIdle() {
+        if (!viewModel.recorder.isRecording.value && !viewModel.isProcessing.value) {
             hardwareLaunchNonce++
         }
     }
 
     /**
-     * Shares over the lock screen: asks the keyguard to dismiss first (so the chooser is visible),
-     * then launches the chooser in its own task so this overlay's finishAndRemoveTask() on
-     * auto-close / onStop can never tear down the chooser or the chosen share target.
+     * Shares from the capture overlay: when locked, asks the keyguard to dismiss first (so the
+     * chooser is visible) while holding [awaitingKeyguardDismiss] so an OEM unlock transition
+     * cannot tear down this overlay via [onStop] before the callback runs, then launches the
+     * chooser in its own task so [finishAndRemoveTask] on [onStop] can never tear down the
+     * chooser or the chosen share target.
      */
     private fun shareReminderFromLockScreen(reminder: ReminderEntity) {
-        isSharingState = true
-        val launchShare = {
-            val launched = shareReminderAudioAndText(
+        val launchShare: () -> Unit = {
+            shareReminderAudioAndText(
                 reminder = reminder,
                 onStatusMessage = viewModel::showStatusMessage,
                 launchInNewTask = true
             )
-            if (!launched) isSharingState = false
         }
         val keyguardManager = getSystemService(KeyguardManager::class.java)
         if (keyguardManager?.isKeyguardLocked == true) {
+            awaitingKeyguardDismiss = true
             keyguardManager.requestDismissKeyguard(
                 this,
                 object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() = launchShare()
-                    override fun onDismissError() = launchShare()
+                    override fun onDismissSucceeded() {
+                        awaitingKeyguardDismiss = false
+                        launchShare()
+                    }
+
+                    override fun onDismissError() {
+                        awaitingKeyguardDismiss = false
+                        launchShare()
+                    }
+
                     override fun onDismissCancelled() {
-                        isSharingState = false
+                        awaitingKeyguardDismiss = false
                     }
                 }
             )
