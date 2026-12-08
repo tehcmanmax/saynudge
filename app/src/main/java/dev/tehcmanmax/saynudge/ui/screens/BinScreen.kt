@@ -72,12 +72,12 @@ fun BinScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Bin (30-Day Retention)",
+                    text = "Bin",
                     style = MaterialTheme.typography.headlineMedium,
                     color = palette.textPrimary
                 )
                 Text(
-                    text = "Daily reset at $resetLabel • Permanently deleted with audio after 30 days.",
+                    text = "Auto-clears after 30 days • Resets at $resetLabel",
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary
                 )
@@ -152,9 +152,9 @@ fun BinScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Permanently deletes in $daysLeft day(s) • ${formatDuration(reminder.audioDurationMs)}",
+                                        text = "${daysLeft}d left • ${formatDuration(reminder.audioDurationMs)}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = palette.danger.copy(alpha = 0.9f)
+                                        color = palette.textSecondary
                                     )
                                 }
 

@@ -79,6 +79,10 @@ class MainActivity : ComponentActivity() {
     private var hasMicPermissionState by mutableStateOf(false)
     private var hasCalendarPermissionState by mutableStateOf(false)
     private var isVolumeShortcutEnabledState by mutableStateOf(false)
+    private var canPostNotificationsState by mutableStateOf(true)
+    private var canScheduleExactAlarmsState by mutableStateOf(true)
+    private var isBatteryUnrestrictedState by mutableStateOf(true)
+    private var requestedRemindersTabNonce by mutableStateOf(0)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -130,6 +134,11 @@ class MainActivity : ComponentActivity() {
             val tabStateHolder = rememberSaveableStateHolder()
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
+            LaunchedEffect(requestedRemindersTabNonce) {
+                if (requestedRemindersTabNonce > 0) {
+                    selectedTab = MainTab.REMINDERS
+                }
+            }
             LaunchedEffect(settings.themePreset) {
                 applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
             }
@@ -284,8 +293,13 @@ class MainActivity : ComponentActivity() {
                                     offlineDownloadState = offlineDownloadState,
                                     installedOfflineModelIds = installedOfflineModels,
                                     isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
+                                    canPostNotifications = canPostNotificationsState,
+                                    canScheduleExactAlarms = canScheduleExactAlarmsState,
+                                    isBatteryUnrestricted = isBatteryUnrestrictedState,
                                     onToggleOfflineMode = viewModel::setOfflineMode,
                                     onSelectThemePreset = viewModel::setThemePreset,
+                                    onSelectWidgetSize = viewModel::setWidgetSizePreset,
+                                    onPinTasksWidget = viewModel::pinTasksWidget,
                                     onSetDailyResetTime = viewModel::setDailyResetTime,
                                     onSelectAiProvider = viewModel::setAiProvider,
                                     onSaveGroqKey = viewModel::setGroqApiKey,
@@ -296,6 +310,10 @@ class MainActivity : ComponentActivity() {
                                     onSelectOfflineModel = viewModel::selectOfflineModel,
                                     onDeleteOfflineModel = viewModel::deleteOfflineModel,
                                     onOpenAccessibilitySettings = { openAccessibilitySettingsSafely() },
+                                    onOpenNotificationSettings = { openNotificationSettingsSafely() },
+                                    onOpenExactAlarmSettings = { openExactAlarmSettingsSafely() },
+                                    onRequestBatteryUnrestricted = { requestIgnoreBatteryOptimizationsSafely() },
+                                    onSendTestReminder = viewModel::scheduleTestReminder,
                                     onToggleCalendarSync = viewModel::setCalendarSyncEnabled,
                                     onRequestCalendarPermissions = {
                                         calendarPermissionsLauncher.launch(
@@ -328,6 +346,14 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasExtra("open_reminder_id")) {
+            requestedRemindersTabNonce++
         }
     }
 
@@ -371,6 +397,9 @@ class MainActivity : ComponentActivity() {
         hasMicPermissionState = hasRecordAudioPermission()
         hasCalendarPermissionState = viewModel.hasCalendarPermissions()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
+        canPostNotificationsState = viewModel.canPostNotifications()
+        canScheduleExactAlarmsState = viewModel.canScheduleExactAlarms()
+        isBatteryUnrestrictedState = viewModel.isIgnoringBatteryOptimizations()
     }
 
     private fun requestNotificationPermissionIfNeeded() {

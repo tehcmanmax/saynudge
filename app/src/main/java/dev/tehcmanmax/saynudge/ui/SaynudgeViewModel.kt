@@ -1,6 +1,7 @@
 package dev.tehcmanmax.saynudge.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tehcmanmax.saynudge.SaynudgeApplication
@@ -13,7 +14,10 @@ import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
+import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
+import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +29,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 
+@Immutable
 data class CaptureBannerState(
     val reminder: ReminderEntity,
     val warningMessage: String? = null
@@ -253,6 +258,23 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun setThemePreset(preset: AppThemePreset) {
         viewModelScope.launch {
             settingsRepo.setThemePreset(preset)
+            TasksWidgetProvider.refreshAll(app)
+        }
+    }
+
+    fun setWidgetSizePreset(preset: WidgetSizePreset) {
+        viewModelScope.launch {
+            settingsRepo.setWidgetSizePreset(preset)
+            TasksWidgetProvider.refreshAll(app)
+        }
+    }
+
+    fun pinTasksWidget() {
+        val pinned = TasksWidgetProvider.requestPinWidget(app)
+        _statusMessage.value = if (pinned) {
+            "Confirm to place the Saynudge Tasks widget on your home screen."
+        } else {
+            "Long-press your home screen → Widgets → Saynudge Tasks to add and resize."
         }
     }
 
@@ -369,6 +391,22 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         calendarManager.buildIcsExport(reminder)
 
     fun hasCalendarPermissions(): Boolean = calendarManager.hasCalendarPermissions()
+
+    fun canPostNotifications(): Boolean = NotificationHelper.canPostNotifications(app)
+
+    fun canScheduleExactAlarms(): Boolean = container.reminderScheduler.canScheduleExactAlarms()
+
+    fun isIgnoringBatteryOptimizations(): Boolean =
+        container.reminderScheduler.isIgnoringBatteryOptimizations()
+
+    fun scheduleTestReminder() {
+        if (!canPostNotifications()) {
+            _statusMessage.value = "Allow Notifications first to receive reminder alerts."
+            return
+        }
+        container.reminderScheduler.scheduleTestReminderInSeconds(5)
+        _statusMessage.value = "Test alarm scheduled — fires in 5 seconds via AlarmManager."
+    }
 
     fun blockedOfflineRequestsCount(): Int = container.offlineModeGate.blockedCount()
 

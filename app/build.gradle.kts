@@ -13,23 +13,26 @@ android {
         applicationId = "dev.tehcmanmax.saynudge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
+    }
 
-        // Ship lean ARM native libraries (covers 99.9% of physical Android phones + Apple Silicon
-        // emulators) and omit unused x86/x86_64/mips/armeabi binaries to slash APK size.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    // Per-ABI lean APKs (~9.5–10.5 MB) powered by unified Sherpa-ONNX (Moonshine v2, Parakeet, Whisper, SenseVoice)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
     androidResources {
-        // Keep English resources only to shrink resources.arsc
         localeFilters += listOf("en")
     }
 
@@ -37,8 +40,6 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Use the existing debug signing config when no external keystore is provided so
-            // Obtainium users upgrading from v0.2.x update cleanly in-place with R8 optimization.
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -62,12 +63,13 @@ android {
 
     packaging {
         jniLibs {
-            // Deflate-compress native .so libraries (~68% smaller libvosk.so in APK)
             useLegacyPackaging = true
             excludes += listOf(
                 "lib/mips/**",
                 "lib/mips64/**",
-                "lib/armeabi/**"
+                "lib/armeabi/**",
+                "lib/x86/**",
+                "lib/x86_64/**"
             )
         }
         resources {
@@ -75,6 +77,8 @@ android {
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/INDEX.LIST",
                 "/META-INF/*.version",
+                "/META-INF/androidx/**",
+                "org/apache/commons/codec/**",
                 "DebugProbesKt.bin"
             )
         }
@@ -104,13 +108,16 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.vosk.android)
+    implementation("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:${libs.versions.sherpaOnnx.get()}@aar")
+    implementation(libs.commons.compress) {
+        exclude(group = "commons-codec", module = "commons-codec")
+        exclude(group = "org.apache.commons", module = "commons-lang3")
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

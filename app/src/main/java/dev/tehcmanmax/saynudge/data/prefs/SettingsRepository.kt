@@ -14,6 +14,7 @@ import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,7 @@ class SettingsRepository(
     private object Keys {
         val OFFLINE_MODE = booleanPreferencesKey("offline_mode")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val WIDGET_SIZE_PRESET = stringPreferencesKey("widget_size_preset")
         val RESET_HOUR = intPreferencesKey("reset_hour")
         val RESET_MINUTE = intPreferencesKey("reset_minute")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
@@ -57,6 +59,9 @@ class SettingsRepository(
             themePreset = prefs[Keys.THEME_PRESET]
                 ?.let { runCatching { AppThemePreset.valueOf(it) }.getOrNull() }
                 ?: AppThemePreset.AMETHYST,
+            widgetSizePreset = prefs[Keys.WIDGET_SIZE_PRESET]
+                ?.let { runCatching { WidgetSizePreset.valueOf(it) }.getOrNull() }
+                ?: WidgetSizePreset.NORMAL,
             resetHour = (prefs[Keys.RESET_HOUR] ?: ReminderLifecyclePolicy.RESET_HOUR).coerceIn(0, 23),
             resetMinute = (prefs[Keys.RESET_MINUTE] ?: ReminderLifecyclePolicy.RESET_MINUTE).coerceIn(0, 59),
             aiProvider = prefs[Keys.AI_PROVIDER]
@@ -69,7 +74,7 @@ class SettingsRepository(
             customApiKey = prefs[Keys.CUSTOM_API_KEY] ?: "",
             customSttModel = prefs[Keys.CUSTOM_STT_MODEL] ?: "whisper-1",
             customLlmModel = prefs[Keys.CUSTOM_LLM_MODEL] ?: "llama3.2",
-            offlineVoskModelId = prefs[Keys.OFFLINE_VOSK_MODEL] ?: OfflineModelOption.EN_US.id,
+            offlineVoskModelId = prefs[Keys.OFFLINE_VOSK_MODEL] ?: OfflineModelOption.MOONSHINE_V2_TINY_EN.id,
             calendarSyncEnabled = prefs[Keys.CALENDAR_SYNC_ENABLED] ?: false,
             selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
@@ -86,6 +91,10 @@ class SettingsRepository(
 
     suspend fun setThemePreset(preset: AppThemePreset) {
         dataStore.edit { it[Keys.THEME_PRESET] = preset.name }
+    }
+
+    suspend fun setWidgetSizePreset(preset: WidgetSizePreset) {
+        dataStore.edit { it[Keys.WIDGET_SIZE_PRESET] = preset.name }
     }
 
     suspend fun setResetTime(hour: Int, minute: Int) {

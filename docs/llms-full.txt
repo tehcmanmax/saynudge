@@ -2,7 +2,7 @@
 
 Canonical Website: https://tehcmanmax.github.io/saynudge/
 Source Code: https://github.com/tehcmanmax/saynudge
-Latest Release: https://github.com/tehcmanmax/saynudge/releases/latest (v0.2.2)
+Latest Release: https://github.com/tehcmanmax/saynudge/releases/latest (v0.2.3)
 Obtainium 1-Click Import: https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge
 License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
 Platform: Android 8.0+ (API 26+, compiled against API 36), native Kotlin + Jetpack Compose + Material 3

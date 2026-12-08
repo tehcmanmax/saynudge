@@ -5,37 +5,73 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
+import android.os.PowerManager
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.ui.MainActivity
 import java.time.LocalTime
 import java.time.ZonedDateTime
-import java.util.concurrent.TimeUnit
 
 /**
- * Coordinates exact/inexact reminder notifications, the configurable daily reset alarm
- * (default 04:00 AM, customizable to any time), and a periodic WorkManager safety net
- * for daily rollover & 30-day Bin purge.
+ * Coordinates reliable reminder delivery on standard and de-Googled Android devices
+ * (zero Google Play Services, zero persistent background service):
+ *
+ * - Scheduled user reminders use [AlarmManager.setAlarmClock] which wakes the device reliably
+ *   out of Deep Doze to the exact second without needing Play Services or a background process.
+ * - Daily reset housekeeping uses [AlarmManager.setExactAndAllowWhileIdle] (with inexact fallback)
+ *   plus a periodic WorkManager safety net.
  */
 class ReminderScheduler(private val context: Context) {
 
     companion object {
         private const val REQUEST_CODE_DAILY_RESET = 40_004
+        private const val REQUEST_CODE_TEST_REMINDER = 40_009
         private const val REMINDER_ALARM_OFFSET = 50_000
-        private const val WORK_NAME_LIFECYCLE = "saynudge_lifecycle_safety_net"
+        private const val SHOW_INTENT_OFFSET = 80_000
+        private const val PAST_GRACE_MS = 60_000L
     }
 
     private val alarmManager: AlarmManager
         get() = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+    fun canScheduleExactAlarms(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    fun isIgnoringBatteryOptimizations(): Boolean {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return true
+        return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
     fun scheduleReminderAlarm(reminder: ReminderEntity) {
         val triggerAt = reminder.notifyAtMillis ?: return
-        if (triggerAt <= System.currentTimeMillis()) return
+        val now = System.currentTimeMillis()
+        if (triggerAt <= now - PAST_GRACE_MS) return
 
+        val effectiveTrigger = maxOf(triggerAt, now + 500L)
         val pendingIntent = reminderPendingIntent(reminder.id)
-        scheduleAlarmAt(triggerAt, pendingIntent)
+        val showIntent = showReminderPendingIntent(reminder.id)
+        scheduleUserAlarmClock(effectiveTrigger, showIntent, pendingIntent)
+    }
+
+    fun scheduleTestReminderInSeconds(seconds: Int = 5) {
+        val triggerAt = System.currentTimeMillis() + seconds.coerceIn(2, 60) * 1_000L
+        val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_TEST_REMINDER
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_TEST_REMINDER,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val showIntent = showReminderPendingIntent(-1L)
+        scheduleUserAlarmClock(triggerAt, showIntent, pendingIntent)
     }
 
     fun cancelReminderAlarm(reminderId: Long) {
@@ -57,16 +93,7 @@ class ReminderScheduler(private val context: Context) {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        scheduleAlarmAt(nextReset.toInstant().toEpochMilli(), pendingIntent)
-    }
-
-    fun ensurePeriodicLifecycleWorker() {
-        val request = PeriodicWorkRequestBuilder<DailyLifecycleWorker>(6, TimeUnit.HOURS).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            WORK_NAME_LIFECYCLE,
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
+        scheduleBackgroundHousekeepingAlarm(nextReset.toInstant().toEpochMilli(), pendingIntent)
     }
 
     private fun reminderPendingIntent(reminderId: Long): PendingIntent {
@@ -82,14 +109,49 @@ class ReminderScheduler(private val context: Context) {
         )
     }
 
-    private fun scheduleAlarmAt(triggerAtMillis: Long, pendingIntent: PendingIntent) {
-        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
+    private fun showReminderPendingIntent(reminderId: Long): PendingIntent {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (reminderId > 0L) {
+                putExtra("open_reminder_id", reminderId)
+            }
         }
+        return PendingIntent.getActivity(
+            context,
+            (SHOW_INTENT_OFFSET + reminderId.coerceAtLeast(0L)).toInt(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * Uses [AlarmManager.setAlarmClock] as primary delivery so scheduled reminders wake Deep Doze
+     * accurately on de-Googled / GrapheneOS / Android 14+ devices with zero background service.
+     */
+    private fun scheduleUserAlarmClock(
+        triggerAtMillis: Long,
+        showIntent: PendingIntent,
+        operation: PendingIntent
+    ) {
+        val scheduled = runCatching {
+            alarmManager.setAlarmClock(
+                AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
+                operation
+            )
+            true
+        }.getOrDefault(false)
+
+        if (!scheduled) {
+            scheduleBackgroundHousekeepingAlarm(triggerAtMillis, operation)
+        }
+    }
+
+    private fun scheduleBackgroundHousekeepingAlarm(
+        triggerAtMillis: Long,
+        pendingIntent: PendingIntent
+    ) {
         runCatching {
-            if (canExact) {
+            if (canScheduleExactAlarms()) {
                 alarmManager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     triggerAtMillis,

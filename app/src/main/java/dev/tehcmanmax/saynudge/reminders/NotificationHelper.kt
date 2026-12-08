@@ -1,6 +1,7 @@
 package dev.tehcmanmax.saynudge.reminders
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,6 +19,7 @@ import dev.tehcmanmax.saynudge.ui.MainActivity
 object NotificationHelper {
     const val CHANNEL_REMINDERS = "saynudge_reminders"
     private const val LEGACY_LOCKSCREEN_NOTIFICATION_ID = 4001
+    private const val TEST_REMINDER_NOTIFICATION_ID = 9_999
     private const val REMINDER_NOTIF_OFFSET = 10_000
 
     fun ensureChannels(context: Context) {
@@ -31,6 +33,7 @@ object NotificationHelper {
             description = "Scheduled voice reminder alerts from Saynudge"
             enableVibration(true)
             setShowBadge(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
         manager.createNotificationChannel(reminderChannel)
@@ -44,7 +47,7 @@ object NotificationHelper {
     }
 
     fun canPostNotifications(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val permissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -52,6 +55,7 @@ object NotificationHelper {
         } else {
             true
         }
+        return permissionGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
     fun showReminderNotification(context: Context, reminder: ReminderEntity) {
@@ -69,14 +73,25 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val snoozeIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+        val snooze15Intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ReminderAlarmReceiver.ACTION_SNOOZE_REMINDER
             putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminder.id)
         }
-        val snoozePending = PendingIntent.getBroadcast(
+        val snooze15Pending = PendingIntent.getBroadcast(
             context,
             (REMINDER_NOTIF_OFFSET + 100_000 + reminder.id).toInt(),
-            snoozeIntent,
+            snooze15Intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val snooze1hIntent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_SNOOZE_REMINDER_1H
+            putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminder.id)
+        }
+        val snooze1hPending = PendingIntent.getBroadcast(
+            context,
+            (REMINDER_NOTIF_OFFSET + 150_000 + reminder.id).toInt(),
+            snooze1hIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -94,26 +109,53 @@ object NotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_mic_tile)
             .setContentTitle(reminder.title)
-            .setContentText(
-                reminder.rawTranscript.takeIf { it.isNotBlank() && it != reminder.title }
-                    ?: "Tap to open & replay voice note"
-            )
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    reminder.rawTranscript.ifBlank { reminder.title }
-                )
-            )
+            .setContentText("Tap to open & replay voice note")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(openPending)
-            .addAction(0, "Snooze 15m", snoozePending)
-            .addAction(0, "Move to Bin", donePending)
+            .addAction(0, "Done ✓", donePending)
+            .addAction(0, "+15m", snooze15Pending)
+            .addAction(0, "+1h", snooze1hPending)
             .build()
 
         runCatching {
             NotificationManagerCompat.from(context)
                 .notify(notificationIdFor(reminder.id), notification)
+        }
+    }
+
+    fun showTestReminderNotification(context: Context) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            TEST_REMINDER_NOTIFICATION_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_mic_tile)
+            .setContentTitle("Saynudge Reminders Ready ✓")
+            .setContentText("Exact AlarmManager delivery works without Google Services or background apps.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(openPending)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(TEST_REMINDER_NOTIFICATION_ID, notification)
         }
     }
 
