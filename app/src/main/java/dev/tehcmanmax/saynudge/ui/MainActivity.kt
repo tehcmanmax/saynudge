@@ -39,8 +39,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -131,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
             val calendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
             val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
+            val clearAllSnackbar by viewModel.clearAllSnackbarEvent.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             val tabStateHolder = rememberSaveableStateHolder()
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
@@ -150,6 +153,21 @@ class MainActivity : ComponentActivity() {
                 statusMsg?.let {
                     snackbarHostState.showSnackbar(it)
                     viewModel.consumeStatusMessage()
+                }
+            }
+            LaunchedEffect(clearAllSnackbar?.eventId) {
+                clearAllSnackbar?.let { event ->
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = event.message,
+                        actionLabel = event.actionLabel,
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.undoClearAllActiveReminders(event.eventId)
+                    } else {
+                        viewModel.dismissClearAllSnackbar(event.eventId)
+                    }
                 }
             }
             CollectForegroundHardwareTrigger(hostToken = hostToken) {
@@ -270,6 +288,7 @@ class MainActivity : ComponentActivity() {
                                         shareIcs(viewModel.buildIcsForReminder(reminder), reminder.title)
                                     },
                                     onMoveToBin = viewModel::moveToBin,
+                                    onClearAll = viewModel::clearAllActiveReminders,
                                     modifier = Modifier.fillMaxSize()
                                 )
 

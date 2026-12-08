@@ -222,6 +222,13 @@ class VoiceCaptureCoordinator(
         }
     }
 
+    fun onRemindersBinned(reminderIds: Set<Long>) {
+        val currentId = _lastCaptured.value?.reminder?.id ?: return
+        if (currentId in reminderIds) {
+            _lastCaptured.value = null
+        }
+    }
+
     fun onReminderUpdated(updated: ReminderEntity) {
         if (_lastCaptured.value?.reminder?.id == updated.id) {
             _lastCaptured.value = _lastCaptured.value?.copy(reminder = updated)

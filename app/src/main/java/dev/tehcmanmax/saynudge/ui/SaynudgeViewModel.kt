@@ -37,6 +37,13 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     private val voskManager by lazy { container.voskModelManager }
     private val audioPlayer by lazy { container.audioPlayer }
     private val captureCoordinator: VoiceCaptureCoordinator = container.captureCoordinator
+    private val clearRemindersCoordinator = ActiveRemindersClearCoordinator(
+        moveAllActiveToBin = { now -> repository.moveAllActiveToBin(now) },
+        restoreBatchFromBin = { batch, now -> repository.restoreBatchFromBin(batch, now) },
+        currentPlayingReminderId = { playingReminderId.value },
+        stopAudioPlayback = { audioPlayer.stop() },
+        onRemindersBinned = { ids -> captureCoordinator.onRemindersBinned(ids) }
+    )
 
     /** Process-wide single microphone recorder shared safely across capture hosts. */
     val recorder: VoiceRecorderController = container.voiceRecorder
@@ -66,6 +73,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     val isProcessing: StateFlow<Boolean> get() = captureCoordinator.isProcessing
     val lastCaptured: StateFlow<CaptureBannerState?> get() = captureCoordinator.lastCaptured
     val statusMessage: StateFlow<String?> get() = captureCoordinator.statusMessage
+    val clearAllSnackbarEvent: StateFlow<ClearAllSnackbarEvent?> get() = clearRemindersCoordinator.snackbarEvent
 
     private val _isTestingApi = MutableStateFlow(false)
     val isTestingApi: StateFlow<Boolean> = _isTestingApi.asStateFlow()
@@ -120,6 +128,22 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
             repository.moveToBin(reminderId)
             captureCoordinator.onReminderBinned(reminderId)
         }
+    }
+
+    fun clearAllActiveReminders() {
+        viewModelScope.launch {
+            clearRemindersCoordinator.clearAllActiveReminders()
+        }
+    }
+
+    fun undoClearAllActiveReminders(eventId: Long? = null) {
+        viewModelScope.launch {
+            clearRemindersCoordinator.undoClearAllActiveReminders(eventId)
+        }
+    }
+
+    fun dismissClearAllSnackbar(eventId: Long) {
+        clearRemindersCoordinator.dismissClearAllSnackbar(eventId)
     }
 
     fun restoreFromBin(reminderId: Long) {

@@ -23,7 +23,12 @@ import java.util.TimeZone
  * synchronize seamlessly through DAVx5 (CalDAV) to Nextcloud, Radicale, Baikal,
  * Fastmail, or any CalDAV server without requiring Saynudge to store server passwords.
  */
-class CalendarSyncManager(private val context: Context) {
+interface CalendarEventSync {
+    suspend fun insertReminderEvent(calendarId: Long, reminder: ReminderEntity): Long?
+    suspend fun deleteCalendarEvent(eventId: Long)
+}
+
+class CalendarSyncManager(private val context: Context) : CalendarEventSync {
 
     companion object {
         private val DAVX5_ACCOUNT_MARKERS = listOf(
@@ -100,7 +105,7 @@ class CalendarSyncManager(private val context: Context) {
         results.sortedWith(compareByDescending<DeviceCalendar> { it.isDavx5 }.thenBy { it.displayName })
     }
 
-    suspend fun insertReminderEvent(
+    override suspend fun insertReminderEvent(
         calendarId: Long,
         reminder: ReminderEntity
     ): Long? = withContext(Dispatchers.IO) {
@@ -138,11 +143,13 @@ class CalendarSyncManager(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun deleteCalendarEvent(eventId: Long) = withContext(Dispatchers.IO) {
-        if (!hasCalendarPermissions()) return@withContext
-        runCatching {
-            val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-            context.contentResolver.delete(deleteUri, null, null)
+    override suspend fun deleteCalendarEvent(eventId: Long) {
+        withContext(Dispatchers.IO) {
+            if (!hasCalendarPermissions()) return@withContext
+            runCatching {
+                val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+                context.contentResolver.delete(deleteUri, null, null)
+            }
         }
     }
 

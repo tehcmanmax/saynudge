@@ -21,7 +21,16 @@ import java.time.ZonedDateTime
  * - Daily reset housekeeping uses [AlarmManager.setExactAndAllowWhileIdle] (with inexact fallback)
  *   plus a periodic WorkManager safety net.
  */
-class ReminderScheduler(private val context: Context) {
+interface ReminderAlarmScheduler {
+    fun scheduleReminderAlarm(reminder: ReminderEntity)
+    fun cancelReminderAlarm(reminderId: Long)
+    fun scheduleNextDailyReset(
+        now: ZonedDateTime = ZonedDateTime.now(),
+        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
+    )
+}
+
+class ReminderScheduler(private val context: Context) : ReminderAlarmScheduler {
 
     companion object {
         private const val REQUEST_CODE_DAILY_RESET = 40_004
@@ -48,7 +57,7 @@ class ReminderScheduler(private val context: Context) {
         return powerManager.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    fun scheduleReminderAlarm(reminder: ReminderEntity) {
+    override fun scheduleReminderAlarm(reminder: ReminderEntity) {
         val triggerAt = reminder.notifyAtMillis ?: return
         val now = System.currentTimeMillis()
         if (triggerAt <= now - PAST_GRACE_MS) return
@@ -74,14 +83,14 @@ class ReminderScheduler(private val context: Context) {
         scheduleUserAlarmClock(triggerAt, showIntent, pendingIntent)
     }
 
-    fun cancelReminderAlarm(reminderId: Long) {
+    override fun cancelReminderAlarm(reminderId: Long) {
         alarmManager.cancel(reminderPendingIntent(reminderId))
         NotificationHelper.cancelReminderNotification(context, reminderId)
     }
 
-    fun scheduleNextDailyReset(
-        now: ZonedDateTime = ZonedDateTime.now(),
-        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
+    override fun scheduleNextDailyReset(
+        now: ZonedDateTime,
+        resetTime: LocalTime
     ) {
         val nextReset = ReminderLifecyclePolicy.nextDailyResetAfter(now, resetTime)
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
