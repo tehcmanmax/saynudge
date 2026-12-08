@@ -1,6 +1,7 @@
 package dev.tehcmanmax.saynudge.ui
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import dev.tehcmanmax.saynudge.share.shareReminderAudioAndText
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
@@ -56,6 +58,8 @@ class LockScreenCaptureActivity : ComponentActivity() {
     private var fromHardwareShortcutState by mutableStateOf(false)
     private var hardwareLaunchNonce by mutableIntStateOf(0)
     private var awaitingPermissionResult = false
+    /** True while the user is sharing from the confirmation card; pauses auto-close (user is interacting). */
+    private var isSharingState by mutableStateOf(false)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -122,8 +126,15 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
             }
             // Once lock-screen recording & transcription finish, dismiss cleanly after a short
-            // confirmation glance (unless the user is playing back audio or editing).
-            LaunchedEffect(lastCaptured?.reminder?.id, isRecording, isProcessing, editingReminder, playingId) {
+            // confirmation glance (unless the user is playing back audio, editing, or sharing).
+            LaunchedEffect(
+                lastCaptured?.reminder?.id,
+                isRecording,
+                isProcessing,
+                editingReminder,
+                playingId,
+                isSharingState
+            ) {
                 if (
                     fromHardwareShortcutState &&
                     lastCaptured != null &&
@@ -131,7 +142,8 @@ class LockScreenCaptureActivity : ComponentActivity() {
                     !isRecording &&
                     !isProcessing &&
                     editingReminder == null &&
-                    playingId == null
+                    playingId == null &&
+                    !isSharingState
                 ) {
                     delay(AUTO_CLOSE_AFTER_SAVE_MS)
                     if (!viewModel.recorder.isRecording.value && !viewModel.isProcessing.value) {
@@ -157,6 +169,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
                         },
                         onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
                         onEditReminder = { editingReminder = it },
+                        onShareReminder = ::shareReminderFromLockScreen,
                         onCloseLockScreen = {
                             viewModel.stopRecordingIfActiveOnBackground()
                             dismissLockScreenCleanly()
@@ -188,6 +201,8 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning from the share chooser: resume the normal auto-close countdown.
+        isSharingState = false
         HardwareTriggerBus.onHostResumed(hostToken)
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
@@ -233,6 +248,38 @@ class LockScreenCaptureActivity : ComponentActivity() {
         fromHardwareShortcutState = fromShortcut
         if (fromShortcut) {
             hardwareLaunchNonce++
+        }
+    }
+
+    /**
+     * Shares over the lock screen: asks the keyguard to dismiss first (so the chooser is visible),
+     * then launches the chooser in its own task so this overlay's finishAndRemoveTask() on
+     * auto-close / onStop can never tear down the chooser or the chosen share target.
+     */
+    private fun shareReminderFromLockScreen(reminder: ReminderEntity) {
+        isSharingState = true
+        val launchShare = {
+            val launched = shareReminderAudioAndText(
+                reminder = reminder,
+                onStatusMessage = viewModel::showStatusMessage,
+                launchInNewTask = true
+            )
+            if (!launched) isSharingState = false
+        }
+        val keyguardManager = getSystemService(KeyguardManager::class.java)
+        if (keyguardManager?.isKeyguardLocked == true) {
+            keyguardManager.requestDismissKeyguard(
+                this,
+                object : KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() = launchShare()
+                    override fun onDismissError() = launchShare()
+                    override fun onDismissCancelled() {
+                        isSharingState = false
+                    }
+                }
+            )
+        } else {
+            launchShare()
         }
     }
 

@@ -118,6 +118,11 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         captureCoordinator.consumeStatusMessage()
     }
 
+    /** Surfaces a brief user-visible status (snackbar) message, e.g. share fallbacks. */
+    fun showStatusMessage(message: String) {
+        captureCoordinator.emitStatusMessage(message)
+    }
+
     fun togglePlayback(reminder: ReminderEntity) {
         audioPlayer.togglePlayback(reminder.id, reminder.audioFilePath)
     }
