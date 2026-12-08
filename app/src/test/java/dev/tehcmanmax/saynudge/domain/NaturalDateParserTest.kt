@@ -74,4 +74,33 @@ class NaturalDateParserTest {
         assertEquals(LocalDate.of(2026, 12, 8), parsed.scheduledDate)
         assertEquals(LocalTime.of(8, 0), parsed.scheduledTime)
     }
+
+    @Test
+    fun parsesRelativeMinutesAndHoursLateAtNightOnActualFutureCalendarDate() {
+        // Tuesday Dec 8 at 01:26:45 AM (before 04:00 reset)
+        val lateNight = ZonedDateTime.of(2026, 12, 8, 1, 26, 45, 0, ZoneId.of("Europe/Zurich"))
+
+        val inFiveMins = NaturalDateParser.parse("Remind me to check laundry in 5 minutes", lateNight)
+        assertTrue(inFiveMins.hasExplicitDate)
+        assertEquals(LocalDate.of(2026, 12, 8), inFiveMins.scheduledDate)
+        assertEquals(LocalTime.of(1, 31, 45), inFiveMins.scheduledTime)
+
+        val inHalfHour = NaturalDateParser.parse("Take medicine in half an hour", lateNight)
+        assertTrue(inHalfHour.hasExplicitDate)
+        assertEquals(LocalDate.of(2026, 12, 8), inHalfHour.scheduledDate)
+        assertEquals(LocalTime.of(1, 56, 45), inHalfHour.scheduledTime)
+
+        val inTwoHours = NaturalDateParser.parse("Lock door in 2 hours", lateNight)
+        assertTrue(inTwoHours.hasExplicitDate)
+        assertEquals(LocalDate.of(2026, 12, 8), inTwoHours.scheduledDate)
+        assertEquals(LocalTime.of(3, 26, 45), inTwoHours.scheduledTime)
+    }
+
+    @Test
+    fun parsesBare24HourTimeWithoutAtKeyword() {
+        val parsed = NaturalDateParser.parse("Team standup tomorrow 14:30", now)
+        assertTrue(parsed.hasExplicitDate)
+        assertEquals(LocalDate.of(2026, 12, 8), parsed.scheduledDate)
+        assertEquals(LocalTime.of(14, 30), parsed.scheduledTime)
+    }
 }

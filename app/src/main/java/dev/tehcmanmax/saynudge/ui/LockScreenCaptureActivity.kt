@@ -106,6 +106,9 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
             }
             var lastAutoStartedNonce by remember { mutableIntStateOf(0) }
+            val initialCapturedId = remember(hardwareLaunchNonce) {
+                viewModel.lastCaptured.value?.reminder?.id
+            }
             LaunchedEffect(hardwareLaunchNonce, hasMicPermissionState) {
                 if (
                     fromHardwareShortcutState &&
@@ -124,6 +127,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 if (
                     fromHardwareShortcutState &&
                     lastCaptured != null &&
+                    lastCaptured?.reminder?.id != initialCapturedId &&
                     !isRecording &&
                     !isProcessing &&
                     editingReminder == null &&
@@ -153,7 +157,10 @@ class LockScreenCaptureActivity : ComponentActivity() {
                         },
                         onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
                         onEditReminder = { editingReminder = it },
-                        onCloseLockScreen = { dismissLockScreenCleanly() },
+                        onCloseLockScreen = {
+                            viewModel.stopRecordingIfActiveOnBackground()
+                            dismissLockScreenCleanly()
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)

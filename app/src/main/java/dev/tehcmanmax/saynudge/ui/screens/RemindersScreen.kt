@@ -1,5 +1,10 @@
 package dev.tehcmanmax.saynudge.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -34,18 +38,29 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
@@ -57,8 +72,24 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 private val EDIT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val CARD_SHAPE = RoundedCornerShape(18.dp)
+private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.35f
+private const val SWIPE_FADE_START_FRACTION = 0.65f
+
+internal fun isSwipeToFinishValue(value: SwipeToDismissBoxValue): Boolean =
+    value == SwipeToDismissBoxValue.EndToStart
+
+internal fun swipeCardAlpha(swipeFraction: Float): Float {
+    val clamped = swipeFraction.coerceIn(0f, 1f)
+    return if (clamped > SWIPE_FADE_START_FRACTION) {
+        ((1f - clamped) / (1f - SWIPE_FADE_START_FRACTION)).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
+}
 
 @Composable
 fun RemindersScreen(
@@ -87,12 +118,13 @@ fun RemindersScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(vertical = 14.dp)
     ) {
         Text(
             text = "Active Reminders",
             style = MaterialTheme.typography.headlineMedium,
-            color = palette.textPrimary
+            color = palette.textPrimary,
+            modifier = Modifier.padding(horizontal = 18.dp)
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -101,7 +133,7 @@ fun RemindersScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(24.dp),
+                    .padding(horizontal = 42.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -126,7 +158,8 @@ fun RemindersScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (todayItems.isNotEmpty()) {
@@ -192,126 +225,215 @@ private fun ActiveReminderCard(
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val currentOnComplete by rememberUpdatedState(onComplete)
     val timingText = formatCompactReminderTiming(reminder)
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = palette.surface),
-        shape = RoundedCornerShape(18.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+    var hasCompleted by remember(reminder.id) { mutableStateOf(false) }
+    val dismissState = remember(reminder.id, density) {
+        SwipeToDismissBoxState(
+            initialValue = SwipeToDismissBoxValue.Settled,
+            density = density,
+            confirmValueChange = ::isSwipeToFinishValue,
+            positionalThreshold = { totalDistance -> totalDistance * SWIPE_DISMISS_THRESHOLD_FRACTION }
+        )
+    }
+
+    LaunchedEffect(dismissState.currentValue) {
+        if (isSwipeToFinishValue(dismissState.currentValue) && !hasCompleted) {
+            hasCompleted = true
+            context.buzzHardwareConfirmation()
+            currentOnComplete()
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        gesturesEnabled = !hasCompleted,
+        modifier = modifier.fillMaxWidth(),
+        backgroundContent = {
+            SwipeDoneBackground(dismissState = dismissState)
+        }
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // One-tap ADHD-friendly Done check circle with subtle haptic closure
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(palette.accentSoft.copy(alpha = 0.45f))
-                        .border(1.5.dp, palette.accent.copy(alpha = 0.8f), CircleShape)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Mark done",
-                            onClick = {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = palette.surface),
+            shape = CARD_SHAPE,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = when {
+                        isSwipeToFinishValue(dismissState.currentValue) -> 0f
+                        isSwipeToFinishValue(dismissState.dismissDirection) && size.width > 0f -> {
+                            val fraction = (abs(dismissState.requireOffset()) / size.width).coerceIn(0f, 1f)
+                            swipeCardAlpha(fraction)
+                        }
+                        else -> 1f
+                    }
+                }
+                .border(1.dp, palette.border.copy(alpha = 0.65f), CARD_SHAPE)
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(label = "Mark done") {
+                            if (!hasCompleted) {
+                                hasCompleted = true
                                 context.buzzHardwareConfirmation()
-                                onComplete()
+                                currentOnComplete()
                             }
-                        )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Mark done",
-                        tint = palette.accent.copy(alpha = 0.55f),
-                        modifier = Modifier.size(14.dp)
+                            true
+                        }
                     )
                 }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Text(
-                    text = reminder.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Text(
-                    text = timingText,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (reminder.notifyAtMillis != null) palette.accent else palette.textSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (reminder.notifyAtMillis != null) palette.accentSoft else palette.surfaceVariant
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (isPlaying) palette.accentSoft else palette.surfaceVariant)
-                        .clickable(onClick = onPlayToggle)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Stop voice audio" else "Play voice audio",
-                        tint = if (isPlaying) palette.accent else palette.textSecondary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = formatDuration(reminder.audioDurationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isPlaying) palette.accent else palette.textSecondary
+                        text = reminder.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (reminder.calendarEventId != null) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.CalendarMonth,
-                            contentDescription = "Synced to Calendar",
-                            tint = palette.success,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Text(
+                        text = timingText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = if (reminder.notifyAtMillis != null) palette.accent else palette.textSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (reminder.notifyAtMillis != null) palette.accentSoft else palette.surfaceVariant
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onShareIcs, modifier = Modifier.size(32.dp)) {
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isPlaying) palette.accentSoft else palette.surfaceVariant)
+                            .clickable(onClick = onPlayToggle)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.IosShare,
-                            contentDescription = "Export .ics",
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(17.dp)
+                            imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Stop voice audio" else "Play voice audio",
+                            tint = if (isPlaying) palette.accent else palette.textSecondary,
+                            modifier = Modifier.size(15.dp)
                         )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = formatDuration(reminder.audioDurationMs),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isPlaying) palette.accent else palette.textSecondary
+                        )
+                        if (reminder.calendarEventId != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = "Synced to Calendar",
+                                tint = palette.success,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Edit reminder",
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(17.dp)
-                        )
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onShareIcs, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.IosShare,
+                                contentDescription = "Export .ics",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit reminder",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeDoneBackground(dismissState: SwipeToDismissBoxState) {
+    val palette = SaynudgeThemeDefaults.palette
+    val isSwipingLeft = isSwipeToFinishValue(dismissState.dismissDirection) ||
+        isSwipeToFinishValue(dismissState.currentValue)
+    val isPastThreshold = isSwipeToFinishValue(dismissState.targetValue) ||
+        isSwipeToFinishValue(dismissState.currentValue)
+
+    val backgroundColor by animateColorAsState(
+        targetValue = when {
+            !isSwipingLeft -> Color.Transparent
+            isPastThreshold -> palette.accent
+            else -> palette.accentSoft
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "swipeDoneBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isPastThreshold) palette.onAccent else palette.accent,
+        animationSpec = tween(durationMillis = 160),
+        label = "swipeDoneFg"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (isPastThreshold) 1.15f else 0.92f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "swipeDoneCheckScale"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(CARD_SHAPE)
+            .background(backgroundColor)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        if (isSwipingLeft) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Done",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .scale(checkScale)
+                )
             }
         }
     }

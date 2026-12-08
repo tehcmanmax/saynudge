@@ -48,6 +48,7 @@ object ExtractionJsonHelper {
             appendLine("""{"rawTranscript":"verbatim speech","reminderText":"clean actionable task","scheduledDate":"YYYY-MM-DD or null","scheduledTime":"HH:mm (24h) or null","hasExplicitDate":true or false}""")
             appendLine("Rules:")
             appendLine("- Set hasExplicitDate=true ONLY when the speaker mentions a specific date, weekday, relative day (today/tomorrow), or duration (in 2 hours).")
+            appendLine("- scheduledDate must always be the actual future calendar date (YYYY-MM-DD) when the reminder fires (e.g., if current local timestamp is ${now.toLocalDate()} before $resetLabel and the user says 'in 10 minutes' or 'at 02:00', use ${now.toLocalDate()}, not $logicalToday).")
             appendLine("- If no date is mentioned, set scheduledDate=null and hasExplicitDate=false.")
             appendLine("- Preserve the speaker's original language in rawTranscript and reminderText.")
         }

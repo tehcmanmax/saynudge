@@ -49,8 +49,7 @@ class ReminderRepository(
             scheduledTime = transcription.scheduledTime,
             resetTime = resetTime
         )
-        val effectiveDate = transcription.scheduledDate
-            ?: notifyAt?.let { ReminderLifecyclePolicy.logicalDayOf(it, resetTime) }
+        val effectiveDate = notifyAt?.toLocalDate() ?: transcription.scheduledDate
         val expiresAt = ReminderLifecyclePolicy.computeExpiresAt(
             createdAt = createdAt,
             scheduledDate = if (transcription.hasExplicitDate) effectiveDate else null,
@@ -101,9 +100,8 @@ class ReminderRepository(
     ): ReminderEntity? {
         val existing = dao.getById(reminderId) ?: return null
         val resetTime = settingsRepository.currentSettings().resetTime
-        val createdZoned = ReminderLifecyclePolicy.toZonedDateTime(existing.createdAtMillis, now.zone)
         val notifyAt = ReminderLifecyclePolicy.computeNotifyAt(
-            createdAt = createdZoned,
+            createdAt = now,
             scheduledDate = newDate,
             scheduledTime = newTime,
             resetTime = resetTime

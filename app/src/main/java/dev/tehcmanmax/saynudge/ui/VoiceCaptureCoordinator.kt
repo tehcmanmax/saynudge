@@ -1,0 +1,238 @@
+package dev.tehcmanmax.saynudge.ui
+
+import android.content.Context
+import android.os.PowerManager
+import androidx.compose.runtime.Immutable
+import dev.tehcmanmax.saynudge.SaynudgeContainer
+import dev.tehcmanmax.saynudge.audio.PendingStopSession
+import dev.tehcmanmax.saynudge.audio.RecordedAudioClip
+import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicBoolean
+
+@Immutable
+data class CaptureBannerState(
+    val reminder: ReminderEntity,
+    val warningMessage: String? = null
+)
+
+/**
+ * Process-wide voice capture, transcription, and persistence coordinator shared across
+ * [MainActivity] and [LockScreenCaptureActivity].
+ *
+ * Guarantees that once the user finishes a recording (via center ×, Vol+ & Vol−, top-right close,
+ * Back/Home, or locking the screen):
+ * 1. The active WAV recording session is claimed synchronously before Activity teardown can run.
+ * 2. [isProcessing] transitions synchronously to `true` with zero idle gap.
+ * 3. A bounded partial WakeLock keeps the CPU awake until transcription, Room persistence, and
+ *    exact AlarmManager scheduling complete.
+ * 4. Even if cloud/offline transcription fails unexpectedly, the recorded voice audio is still
+ *    persisted as an active reminder so finished recordings are never silently lost.
+ */
+class VoiceCaptureCoordinator(
+    private val appScope: CoroutineScope,
+    private val isRecordingNow: () -> Boolean,
+    private val hasActiveCapture: () -> Boolean,
+    private val startHardwareRecording: () -> Boolean,
+    private val beginStopForSave: () -> PendingStopSession?,
+    private val awaitClip: suspend (PendingStopSession) -> RecordedAudioClip?,
+    private val releaseHardwareImmediate: () -> Unit,
+    private val stopAudioPlayback: () -> Unit,
+    private val currentSettings: suspend () -> AppSettings,
+    private val processAudio: suspend (File, AppSettings, ZonedDateTime) -> TranscriptionResult,
+    private val saveReminder: suspend (File, Long, TranscriptionResult, ZonedDateTime) -> ReminderEntity,
+    private val acquireSaveWakeLock: () -> (() -> Unit) = { {} },
+    private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() }
+) {
+    companion object {
+        private const val SAVE_WAKE_LOCK_TIMEOUT_MS = 45_000L
+
+        fun create(context: Context, container: SaynudgeContainer): VoiceCaptureCoordinator {
+            val appContext = context.applicationContext
+            return VoiceCaptureCoordinator(
+                appScope = container.appScope,
+                isRecordingNow = { container.voiceRecorder.isRecording.value },
+                hasActiveCapture = { container.voiceRecorder.hasActiveCapture() },
+                startHardwareRecording = { container.voiceRecorder.startRecording() },
+                beginStopForSave = { container.voiceRecorder.beginStopForSave() },
+                awaitClip = { session -> container.voiceRecorder.awaitClip(session) },
+                releaseHardwareImmediate = { container.voiceRecorder.releaseImmediate() },
+                stopAudioPlayback = { container.audioPlayer.stop() },
+                currentSettings = { container.settingsRepository.currentSettings() },
+                processAudio = { file, settings, now ->
+                    container.transcriptionRouter.processAudio(file, settings, now)
+                },
+                saveReminder = { file, durationMs, transcription, createdAt ->
+                    container.reminderRepository.createFromTranscription(
+                        audioFile = file,
+                        durationMs = durationMs,
+                        transcription = transcription,
+                        createdAt = createdAt
+                    )
+                },
+                acquireSaveWakeLock = { acquirePartialWakeLock(appContext) }
+            )
+        }
+
+        private fun acquirePartialWakeLock(context: Context): () -> Unit {
+            val wakeLock = runCatching {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "saynudge:capture_save")?.apply {
+                    setReferenceCounted(false)
+                    acquire(SAVE_WAKE_LOCK_TIMEOUT_MS)
+                }
+            }.getOrNull()
+            return {
+                runCatching {
+                    if (wakeLock?.isHeld == true) wakeLock.release()
+                }
+            }
+        }
+    }
+
+    private val stopInFlight = AtomicBoolean(false)
+
+    private val _isProcessing = MutableStateFlow(false)
+    val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+
+    private val _lastCaptured = MutableStateFlow<CaptureBannerState?>(null)
+    val lastCaptured: StateFlow<CaptureBannerState?> = _lastCaptured.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    fun toggleRecordingFromHardwareTrigger() {
+        if (_isProcessing.value || stopInFlight.get()) return
+        if (isRecordingNow()) {
+            stopAndProcessRecording()
+        } else {
+            startRecording()
+        }
+    }
+
+    fun startRecording(): Boolean {
+        if (_isProcessing.value || stopInFlight.get()) return false
+        stopAudioPlayback()
+        _lastCaptured.value = null
+        val started = startHardwareRecording()
+        if (!started) {
+            _statusMessage.value = "Microphone permission is required to record voice reminders."
+        }
+        return started
+    }
+
+    fun stopAndProcessRecording(): Job? {
+        if (!stopInFlight.compareAndSet(false, true)) return null
+
+        // Atomically stop hardware capture and claim the WAV session on the calling thread
+        // before Activity onStop/onDestroy/onCleared can run.
+        val pendingSession = beginStopForSave()
+        if (pendingSession == null) {
+            stopInFlight.set(false)
+            return null
+        }
+
+        // Flip to processing synchronously so the UI and keep-screen-on never flash idle.
+        _isProcessing.value = true
+        val releaseWakeLock = acquireSaveWakeLock()
+
+        return appScope.launch {
+            try {
+                val clip = awaitClip(pendingSession)
+                if (clip == null) {
+                    _statusMessage.value = "Speak briefly before finishing the recording."
+                    return@launch
+                }
+
+                val now = nowProvider()
+                val settings = currentSettings()
+                val transcription = try {
+                    processAudio(clip.file, settings, now)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    TranscriptionResult(
+                        rawTranscript = "",
+                        reminderTitle = "Voice reminder (audio saved)",
+                        scheduledDate = null,
+                        scheduledTime = null,
+                        hasExplicitDate = false,
+                        engineLabel = "Audio Fallback",
+                        usedNetwork = false,
+                        warningMessage = "Transcription error (${error.message?.take(120) ?: "unknown"}); voice audio saved."
+                    )
+                }
+
+                val saved = saveReminder(clip.file, clip.durationMs, transcription, now)
+                _lastCaptured.value = CaptureBannerState(
+                    reminder = saved,
+                    warningMessage = transcription.warningMessage
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                _statusMessage.value = "Could not save recording: ${error.message ?: "unknown error"}"
+            } finally {
+                _isProcessing.value = false
+                stopInFlight.set(false)
+                releaseWakeLock()
+            }
+        }
+    }
+
+    /**
+     * Ensures the microphone never stays active when the user backgrounds the app, taps close,
+     * or turns off the screen mid-recording: claims and saves valid speech asynchronously.
+     */
+    fun stopRecordingIfActiveOnBackground(): Job? {
+        return if (hasActiveCapture()) {
+            stopAndProcessRecording()
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Releases any still-unclaimed hardware capture without ever disturbing a recording
+     * already claimed and being saved by [stopAndProcessRecording].
+     */
+    fun releaseMicrophoneIfAbandoned() {
+        if (!stopInFlight.get()) {
+            releaseHardwareImmediate()
+        }
+    }
+
+    fun clearLastCaptured() {
+        _lastCaptured.value = null
+    }
+
+    fun onReminderBinned(reminderId: Long) {
+        if (_lastCaptured.value?.reminder?.id == reminderId) {
+            _lastCaptured.value = null
+        }
+    }
+
+    fun onReminderUpdated(updated: ReminderEntity) {
+        if (_lastCaptured.value?.reminder?.id == updated.id) {
+            _lastCaptured.value = _lastCaptured.value?.copy(reminder = updated)
+        }
+    }
+
+    fun emitStatusMessage(message: String) {
+        _statusMessage.value = message
+    }
+
+    fun consumeStatusMessage() {
+        _statusMessage.value = null
+    }
+}

@@ -1,7 +1,6 @@
 package dev.tehcmanmax.saynudge.ui
 
 import android.app.Application
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tehcmanmax.saynudge.SaynudgeApplication
@@ -26,14 +25,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZonedDateTime
-import java.util.concurrent.atomic.AtomicBoolean
-
-@Immutable
-data class CaptureBannerState(
-    val reminder: ReminderEntity,
-    val warningMessage: String? = null
-)
 
 class SaynudgeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -45,11 +36,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     private val calendarManager by lazy { container.calendarSyncManager }
     private val voskManager by lazy { container.voskModelManager }
     private val audioPlayer by lazy { container.audioPlayer }
+    private val captureCoordinator: VoiceCaptureCoordinator = container.captureCoordinator
 
     /** Process-wide single microphone recorder shared safely across capture hosts. */
     val recorder: VoiceRecorderController = container.voiceRecorder
-
-    private val stopInFlight = AtomicBoolean(false)
 
     val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -73,20 +63,15 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     val offlineDownloadState: StateFlow<OfflineModelDownloadState> get() = voskManager.downloadState
     val installedOfflineModelIds: StateFlow<Set<String>> get() = voskManager.installedModelIds
 
-    private val _isProcessing = MutableStateFlow(false)
-    val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+    val isProcessing: StateFlow<Boolean> get() = captureCoordinator.isProcessing
+    val lastCaptured: StateFlow<CaptureBannerState?> get() = captureCoordinator.lastCaptured
+    val statusMessage: StateFlow<String?> get() = captureCoordinator.statusMessage
 
     private val _isTestingApi = MutableStateFlow(false)
     val isTestingApi: StateFlow<Boolean> = _isTestingApi.asStateFlow()
 
     private val _apiTestStatus = MutableStateFlow<String?>(null)
     val apiTestStatus: StateFlow<String?> = _apiTestStatus.asStateFlow()
-
-    private val _lastCaptured = MutableStateFlow<CaptureBannerState?>(null)
-    val lastCaptured: StateFlow<CaptureBannerState?> = _lastCaptured.asStateFlow()
-
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
     private val _deviceCalendars = MutableStateFlow<List<DeviceCalendar>>(emptyList())
     val deviceCalendars: StateFlow<List<DeviceCalendar>> = _deviceCalendars.asStateFlow()
@@ -96,66 +81,13 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleRecordingFromHardwareTrigger() {
-        if (_isProcessing.value || stopInFlight.get()) return
-        if (recorder.isRecording.value) {
-            stopAndProcessRecording()
-        } else {
-            startRecording()
-        }
+        captureCoordinator.toggleRecordingFromHardwareTrigger()
     }
 
-    fun startRecording(): Boolean {
-        if (_isProcessing.value || stopInFlight.get()) return false
-        audioPlayer.stop()
-        _lastCaptured.value = null
-        val started = recorder.startRecording()
-        if (!started) {
-            _statusMessage.value = "Microphone permission is required to record voice reminders."
-        }
-        return started
-    }
+    fun startRecording(): Boolean = captureCoordinator.startRecording()
 
     fun stopAndProcessRecording() {
-        if (!stopInFlight.compareAndSet(false, true)) return
-        // Immediately stop hardware AudioRecord synchronously (0 ms delay) before transcribing.
-        recorder.stopHardwareCaptureImmediately()
-        // Run on appScope so even if the lock-screen activity closes immediately after
-        // releasing the microphone, transcription and Room saving still complete cleanly.
-        container.appScope.launch {
-            try {
-                val clip = recorder.stopRecording()
-                if (clip == null) {
-                    _statusMessage.value = "Speak briefly before pressing Vol+ & Vol− again."
-                    return@launch
-                }
-                _isProcessing.value = true
-                try {
-                    val now = ZonedDateTime.now()
-                    val currentSettings = settingsRepo.currentSettings()
-                    val result = router.processAudio(
-                        audioFile = clip.file,
-                        settings = currentSettings,
-                        now = now
-                    )
-                    val saved = repository.createFromTranscription(
-                        audioFile = clip.file,
-                        durationMs = clip.durationMs,
-                        transcription = result,
-                        createdAt = now
-                    )
-                    _lastCaptured.value = CaptureBannerState(
-                        reminder = saved,
-                        warningMessage = result.warningMessage
-                    )
-                } catch (error: Exception) {
-                    _statusMessage.value = "Could not process recording: ${error.message ?: "unknown error"}"
-                } finally {
-                    _isProcessing.value = false
-                }
-            } finally {
-                stopInFlight.set(false)
-            }
-        }
+        captureCoordinator.stopAndProcessRecording()
     }
 
     /**
@@ -163,21 +95,19 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
      * the screen off mid-recording: stops hardware capture immediately and saves valid speech.
      */
     fun stopRecordingIfActiveOnBackground() {
-        if (recorder.isRecording.value) {
-            stopAndProcessRecording()
-        }
+        captureCoordinator.stopRecordingIfActiveOnBackground()
     }
 
     fun releaseMicrophoneImmediate() {
-        recorder.releaseImmediate()
+        captureCoordinator.releaseMicrophoneIfAbandoned()
     }
 
     fun clearLastCaptured() {
-        _lastCaptured.value = null
+        captureCoordinator.clearLastCaptured()
     }
 
     fun consumeStatusMessage() {
-        _statusMessage.value = null
+        captureCoordinator.consumeStatusMessage()
     }
 
     fun togglePlayback(reminder: ReminderEntity) {
@@ -188,16 +118,14 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             if (playingReminderId.value == reminderId) audioPlayer.stop()
             repository.moveToBin(reminderId)
-            if (_lastCaptured.value?.reminder?.id == reminderId) {
-                _lastCaptured.value = null
-            }
+            captureCoordinator.onReminderBinned(reminderId)
         }
     }
 
     fun restoreFromBin(reminderId: Long) {
         viewModelScope.launch {
             repository.restoreFromBin(reminderId)
-            _statusMessage.value = "Reminder restored from Bin."
+            captureCoordinator.emitStatusMessage("Reminder restored from Bin.")
         }
     }
 
@@ -213,7 +141,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
             audioPlayer.stop()
             val removed = repository.emptyBin()
             if (removed > 0) {
-                _statusMessage.value = "Permanently deleted $removed item(s) and audio files."
+                captureCoordinator.emitStatusMessage(
+                    "Permanently deleted $removed item(s) and audio files."
+                )
             }
         }
     }
@@ -221,10 +151,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun updateReminder(reminderId: Long, title: String, date: LocalDate?, time: LocalTime?) {
         viewModelScope.launch {
             val updated = repository.updateReminderDetails(reminderId, title, date, time)
-            if (updated != null && _lastCaptured.value?.reminder?.id == reminderId) {
-                _lastCaptured.value = _lastCaptured.value?.copy(reminder = updated)
+            if (updated != null) {
+                captureCoordinator.onReminderUpdated(updated)
             }
-            _statusMessage.value = "Reminder updated."
+            captureCoordinator.emitStatusMessage("Reminder updated.")
         }
     }
 
@@ -232,8 +162,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val resetLabel = ReminderLifecyclePolicy.formatResetTime(settingsRepo.currentSettings().resetTime)
             val report = repository.runLifecycleSweep()
-            _statusMessage.value =
+            captureCoordinator.emitStatusMessage(
                 "$resetLabel reset check: ${report.movedToBinCount} moved to Bin, ${report.permanentlyPurgedCount} permanently purged."
+            )
         }
     }
 
@@ -247,11 +178,13 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun setOfflineMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setOfflineMode(enabled)
-            _statusMessage.value = if (enabled) {
-                "Offline — all outbound network requests blocked."
-            } else {
-                "Online — cloud AI speech recognition enabled."
-            }
+            captureCoordinator.emitStatusMessage(
+                if (enabled) {
+                    "Offline — all outbound network requests blocked."
+                } else {
+                    "Online — cloud AI speech recognition enabled."
+                }
+            )
         }
     }
 
@@ -271,11 +204,13 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun pinTasksWidget() {
         val pinned = TasksWidgetProvider.requestPinWidget(app)
-        _statusMessage.value = if (pinned) {
-            "Confirm to place the Saynudge Tasks widget on your home screen."
-        } else {
-            "Long-press your home screen → Widgets → Saynudge Tasks to add and resize."
-        }
+        captureCoordinator.emitStatusMessage(
+            if (pinned) {
+                "Confirm to place the Saynudge Tasks widget on your home screen."
+            } else {
+                "Long-press your home screen → Widgets → Saynudge Tasks to add and resize."
+            }
+        )
     }
 
     fun setDailyResetTime(hour: Int, minute: Int) {
@@ -283,8 +218,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
             settingsRepo.setResetTime(hour, minute)
             val newTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
             repository.applyNewResetTime(newTime)
-            _statusMessage.value =
+            captureCoordinator.emitStatusMessage(
                 "Daily reset time updated to ${ReminderLifecyclePolicy.formatResetTime(newTime)}."
+            )
         }
     }
 
@@ -298,21 +234,21 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun setGroqApiKey(key: String) {
         viewModelScope.launch {
             settingsRepo.setGroqApiKey(key)
-            _statusMessage.value = "Groq API key saved locally."
+            captureCoordinator.emitStatusMessage("Groq API key saved locally.")
         }
     }
 
     fun setGeminiConfig(key: String, modelOverride: String) {
         viewModelScope.launch {
             settingsRepo.setGeminiConfig(key, modelOverride)
-            _statusMessage.value = "Gemini settings saved locally."
+            captureCoordinator.emitStatusMessage("Gemini settings saved locally.")
         }
     }
 
     fun setCustomEndpoint(baseUrl: String, apiKey: String, sttModel: String, llmModel: String) {
         viewModelScope.launch {
             settingsRepo.setCustomEndpoint(baseUrl, apiKey, sttModel, llmModel)
-            _statusMessage.value = "Custom AI endpoint saved locally."
+            captureCoordinator.emitStatusMessage("Custom AI endpoint saved locally.")
         }
     }
 
@@ -334,15 +270,21 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val current = settingsRepo.currentSettings()
             if (current.offlineMode) {
-                _statusMessage.value = "Temporarily switch Connection to Online to download the ${option.displayName} model, then switch back to Offline."
+                captureCoordinator.emitStatusMessage(
+                    "Temporarily switch Connection to Online to download the ${option.displayName} model, then switch back to Offline."
+                )
                 return@launch
             }
             val result = voskManager.downloadModel(option)
             result.onSuccess {
                 settingsRepo.setOfflineVoskModelId(option.id)
-                _statusMessage.value = "Downloaded ${option.displayName} offline model — ready for 100% offline use."
+                captureCoordinator.emitStatusMessage(
+                    "Downloaded ${option.displayName} offline model — ready for 100% offline use."
+                )
             }.onFailure { err ->
-                _statusMessage.value = "Model download failed: ${err.message ?: "network error"}"
+                captureCoordinator.emitStatusMessage(
+                    "Model download failed: ${err.message ?: "network error"}"
+                )
             }
         }
     }
@@ -350,14 +292,14 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun selectOfflineModel(option: OfflineModelOption) {
         viewModelScope.launch {
             settingsRepo.setOfflineVoskModelId(option.id)
-            _statusMessage.value = "Active offline model set to ${option.displayName}."
+            captureCoordinator.emitStatusMessage("Active offline model set to ${option.displayName}.")
         }
     }
 
     fun deleteOfflineModel(option: OfflineModelOption) {
         viewModelScope.launch {
             voskManager.deleteModel(option.id)
-            _statusMessage.value = "Removed ${option.displayName} offline model."
+            captureCoordinator.emitStatusMessage("Removed ${option.displayName} offline model.")
         }
     }
 
@@ -383,7 +325,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
                 name = calendar.displayName,
                 account = calendar.accountName
             )
-            _statusMessage.value = "Synced calendar set to ${calendar.displayName}"
+            captureCoordinator.emitStatusMessage("Synced calendar set to ${calendar.displayName}")
         }
     }
 
@@ -401,11 +343,11 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun scheduleTestReminder() {
         if (!canPostNotifications()) {
-            _statusMessage.value = "Allow Notifications first to receive reminder alerts."
+            captureCoordinator.emitStatusMessage("Allow Notifications first to receive reminder alerts.")
             return
         }
         container.reminderScheduler.scheduleTestReminderInSeconds(5)
-        _statusMessage.value = "Test alarm scheduled — fires in 5 seconds via AlarmManager."
+        captureCoordinator.emitStatusMessage("Test alarm scheduled — fires in 5 seconds via AlarmManager.")
     }
 
     fun blockedOfflineRequestsCount(): Int = container.offlineModeGate.blockedCount()
@@ -413,7 +355,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         audioPlayer.stop()
         if (!HardwareTriggerBus.isCaptureForeground()) {
-            recorder.releaseImmediate()
+            captureCoordinator.releaseMicrophoneIfAbandoned()
         }
         super.onCleared()
     }

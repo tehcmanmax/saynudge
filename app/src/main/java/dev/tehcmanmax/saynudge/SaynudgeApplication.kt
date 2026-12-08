@@ -15,6 +15,7 @@ import dev.tehcmanmax.saynudge.network.OfflineGuardInterceptor
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.reminders.ReminderScheduler
+import dev.tehcmanmax.saynudge.ui.VoiceCaptureCoordinator
 import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +90,14 @@ class SaynudgeContainer(app: Application) {
      */
     val voiceRecorder: VoiceRecorderController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         VoiceRecorderController(app, appScope)
+    }
+
+    /**
+     * Single process-wide capture, transcription, and persistence pipeline shared across
+     * MainActivity and LockScreenCaptureActivity so finishing a recording always saves & schedules.
+     */
+    val captureCoordinator: VoiceCaptureCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        VoiceCaptureCoordinator.create(app, this)
     }
 
     fun releaseIdleNativeMemory() {
