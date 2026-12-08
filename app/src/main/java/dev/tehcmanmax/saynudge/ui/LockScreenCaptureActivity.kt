@@ -83,115 +83,123 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
 
         setContent {
-            val settings by viewModel.settings.collectAsStateWithLifecycle()
-            val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
-            val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
-            val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
-            val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
-            val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
-            val snackbarHostState = remember { SnackbarHostState() }
-            var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
+            LockScreenCaptureContent()
+        }
+    }
 
-            LaunchedEffect(settings.themePreset) {
-                applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
-            }
-            // Keep screen awake ONLY while actively recording, transcribing/saving, or playing audio.
-            LaunchedEffect(isRecording, isProcessing, playingId) {
-                setKeepScreenOn(
-                    CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
-                        isRecording = isRecording || voiceEditState.isRecording,
-                        isProcessing = isProcessing || voiceEditState.isTranscribing,
-                        isPlayingAudio = playingId != null
-                    )
-                )
-            }
-            LaunchedEffect(voiceEditState.phase) {
-                setKeepScreenOn(
-                    CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
-                        isRecording = isRecording || voiceEditState.isRecording,
-                        isProcessing = isProcessing || voiceEditState.isTranscribing,
-                        isPlayingAudio = playingId != null
-                    )
-                )
-            }
-            LaunchedEffect(statusMsg) {
-                statusMsg?.let {
-                    snackbarHostState.showSnackbar(it)
-                    viewModel.consumeStatusMessage()
-                }
-            }
-            CollectForegroundHardwareTrigger(hostToken = hostToken) {
-                if (viewModel.voiceEditState.value.isBusy) return@CollectForegroundHardwareTrigger
-                if (hasMicPermissionState) {
-                    buzzHardwareConfirmation()
-                    viewModel.toggleRecordingFromHardwareTrigger()
-                } else {
-                    awaitingPermissionResult = true
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
-            }
-            var lastAutoStartedNonce by remember { mutableIntStateOf(0) }
-            LaunchedEffect(hardwareLaunchNonce, hasMicPermissionState) {
-                if (
-                    hardwareLaunchNonce > lastAutoStartedNonce &&
-                    hasMicPermissionState &&
-                    !viewModel.recorder.isRecording.value &&
-                    !viewModel.isProcessing.value
-                ) {
-                    lastAutoStartedNonce = hardwareLaunchNonce
-                    buzzHardwareConfirmation()
-                    viewModel.startRecording()
-                }
-            }
+    @androidx.compose.runtime.Composable
+    private fun LockScreenCaptureContent() {
+        val settings by viewModel.settings.collectAsStateWithLifecycle()
+        val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
+        val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
+        val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+        val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
+        val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { SnackbarHostState() }
+        var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
-            SaynudgeTheme(preset = settings.themePreset) {
-                Scaffold(
-                    containerColor = SaynudgeThemeDefaults.palette.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) }
-                ) { innerPadding ->
-                    SaynudgeCaptureHost(
-                        viewModel = viewModel,
-                        settings = settings,
-                        isLockScreenMode = true,
-                        hasMicPermission = hasMicPermissionState,
-                        isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
-                        onRequestMicPermission = {
-                            awaitingPermissionResult = true
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        },
-                        onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
-                        onEditReminder = { editingReminder = it },
-                        onShareReminder = ::shareReminderFromLockScreen,
-                        onCloseLockScreen = {
-                            viewModel.stopRecordingIfActiveOnBackground()
-                            dismissLockScreenCleanly()
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    )
-                }
-
-                editingReminder?.let { item ->
-                    EditReminderDialog(
-                        reminder = item,
-                        onDismiss = { editingReminder = null },
-                        onSave = { title, date, time ->
-                            viewModel.updateReminder(item.id, title, date, time)
-                        },
-                        voiceEditState = voiceEditState,
-                        hasMicPermission = hasMicPermissionState,
-                        onRequestMicPermission = {
-                            awaitingPermissionResult = true
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        },
-                        onToggleVoiceEdit = viewModel::toggleVoiceEdit,
-                        onCancelVoiceEdit = viewModel::cancelVoiceEdit,
-                        onClearVoiceEditError = viewModel::clearVoiceEditError
-                    )
-                }
+        LaunchedEffect(settings.themePreset) {
+            applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
+        }
+        // Keep screen awake ONLY while actively recording, transcribing/saving, or playing audio.
+        LaunchedEffect(isRecording, isProcessing, playingId) {
+            syncKeepScreenOn(isRecording, isProcessing, voiceEditState, playingId != null)
+        }
+        LaunchedEffect(voiceEditState.phase) {
+            syncKeepScreenOn(isRecording, isProcessing, voiceEditState, playingId != null)
+        }
+        LaunchedEffect(statusMsg) {
+            statusMsg?.let {
+                snackbarHostState.showSnackbar(it)
+                viewModel.consumeStatusMessage()
             }
         }
+        CollectForegroundHardwareTrigger(hostToken = hostToken) {
+            if (viewModel.voiceEditState.value.isBusy) return@CollectForegroundHardwareTrigger
+            if (hasMicPermissionState) {
+                buzzHardwareConfirmation()
+                viewModel.toggleRecordingFromHardwareTrigger()
+            } else {
+                awaitingPermissionResult = true
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        var lastAutoStartedNonce by remember { mutableIntStateOf(0) }
+        LaunchedEffect(hardwareLaunchNonce, hasMicPermissionState) {
+            if (
+                hardwareLaunchNonce > lastAutoStartedNonce &&
+                hasMicPermissionState &&
+                !viewModel.recorder.isRecording.value &&
+                !viewModel.isProcessing.value
+            ) {
+                lastAutoStartedNonce = hardwareLaunchNonce
+                buzzHardwareConfirmation()
+                viewModel.startRecording()
+            }
+        }
+
+        SaynudgeTheme(preset = settings.themePreset) {
+            Scaffold(
+                containerColor = SaynudgeThemeDefaults.palette.background,
+                snackbarHost = { SnackbarHost(snackbarHostState) }
+            ) { innerPadding ->
+                SaynudgeCaptureHost(
+                    viewModel = viewModel,
+                    settings = settings,
+                    isLockScreenMode = true,
+                    hasMicPermission = hasMicPermissionState,
+                    isVolumeShortcutEnabled = isVolumeShortcutEnabledState,
+                    onRequestMicPermission = {
+                        awaitingPermissionResult = true
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
+                    onEditReminder = { editingReminder = it },
+                    onShareReminder = ::shareReminderFromLockScreen,
+                    onCloseLockScreen = {
+                        viewModel.stopRecordingIfActiveOnBackground()
+                        dismissLockScreenCleanly()
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
+            }
+
+            editingReminder?.let { item ->
+                EditReminderDialog(
+                    reminder = item,
+                    onDismiss = { editingReminder = null },
+                    onSave = { title, date, time ->
+                        viewModel.updateReminder(item.id, title, date, time)
+                    },
+                    voiceEditState = voiceEditState,
+                    hasMicPermission = hasMicPermissionState,
+                    onRequestMicPermission = {
+                        awaitingPermissionResult = true
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onToggleVoiceEdit = viewModel::toggleVoiceEdit,
+                    onCancelVoiceEdit = viewModel::cancelVoiceEdit,
+                    onClearVoiceEditError = viewModel::clearVoiceEditError
+                )
+            }
+        }
+    }
+
+    private fun syncKeepScreenOn(
+        isRecording: Boolean,
+        isProcessing: Boolean,
+        voiceEditState: VoiceEditUiState,
+        isPlayingAudio: Boolean
+    ) {
+        setKeepScreenOn(
+            CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                isRecording = isRecording || voiceEditState.isRecording,
+                isProcessing = isProcessing || voiceEditState.isTranscribing,
+                isPlayingAudio = isPlayingAudio
+            )
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

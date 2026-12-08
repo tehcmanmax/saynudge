@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
 
@@ -64,7 +66,7 @@ class VoiceEditCoordinator(
     private val currentSettings: suspend () -> AppSettings,
     private val processAudio: suspend (File, AppSettings, ZonedDateTime) -> TranscriptionResult,
     private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() },
-    private val deleteFile: (File) -> Unit = { file -> runCatching { if (file.exists()) file.delete() } },
+    private val deleteFile: (File) -> Unit = { file -> runCatching { Files.deleteIfExists(file.toPath()) } },
     private val callbackDispatcher: CoroutineDispatcher? = null
 ) {
     private val stateLock = Any()
@@ -136,122 +138,136 @@ class VoiceEditCoordinator(
         }
     }
 
-    private fun stopAndTranscribe(
-        target: VoiceEditTarget,
-        currentDraft: VoiceEditDraft,
-        onApplied: (VoiceEditApplyResult) -> Unit
-    ) {
-        val sessionId: Long
-        val pendingSession: PendingStopSession?
-        val tempFile: File?
+    private data class ClaimedVoiceEditSession(
+        val sessionId: Long,
+        val tempFile: File?,
+        val pendingSession: PendingStopSession
+    )
 
+    private fun claimRecordingForTranscribe(target: VoiceEditTarget): ClaimedVoiceEditSession? {
         synchronized(stateLock) {
             if (_state.value.phase != VoiceEditPhase.RECORDING || _state.value.activeTarget != target) {
-                return
+                return null
             }
-            sessionId = activeSessionId
-            tempFile = activeTempFile
-            pendingSession = beginStopForSave()
-            if (pendingSession == null) {
+            val sessionId = activeSessionId
+            val tempFile = activeTempFile
+            val pending = beginStopForSave()
+            if (pending == null) {
                 activeTempFile = null
                 tempFile?.let(deleteFile)
-                _state.value = VoiceEditUiState(
-                    phase = VoiceEditPhase.IDLE,
-                    activeTarget = null,
-                    errorMessage = "Speak briefly before stopping."
-                )
-                return
+                setIdleError("Speak briefly before stopping.")
+                return null
             }
             _state.value = VoiceEditUiState(
                 phase = VoiceEditPhase.TRANSCRIBING,
                 activeTarget = target,
                 errorMessage = null
             )
+            return ClaimedVoiceEditSession(sessionId, tempFile, pending)
         }
+    }
 
-        val claimedSession = pendingSession ?: return
-
+    private fun stopAndTranscribe(
+        target: VoiceEditTarget,
+        currentDraft: VoiceEditDraft,
+        onApplied: (VoiceEditApplyResult) -> Unit
+    ) {
+        val claimed = claimRecordingForTranscribe(target) ?: return
         val job = scope.launch {
-            var clipFile: File? = claimedSession.file
-            try {
-                val clip = awaitClip(claimedSession)
-                if (clip != null) {
-                    clipFile = clip.file
-                }
-                if (!isActive || activeSessionId != sessionId) return@launch
-                if (clip == null) {
-                    if (activeSessionId == sessionId) {
-                        _state.value = VoiceEditUiState(
-                            phase = VoiceEditPhase.IDLE,
-                            activeTarget = null,
-                            errorMessage = "Speak briefly before stopping."
-                        )
-                    }
-                    return@launch
-                }
-
-                val now = nowProvider()
-                val settings = currentSettings()
-                val transcription = processAudio(clip.file, settings, now)
-                if (!isActive || activeSessionId != sessionId) return@launch
-
-                val applied = VoiceEditFieldParser.apply(
-                    target = target,
-                    current = currentDraft,
-                    transcription = transcription,
-                    now = now,
-                    resetTime = settings.resetTime
-                )
-                if (activeSessionId == sessionId) {
-                    _state.value = VoiceEditUiState(
-                        phase = VoiceEditPhase.IDLE,
-                        activeTarget = null,
-                        errorMessage = applied.errorMessage
-                    )
-                    if (callbackDispatcher != null) {
-                        withContext(callbackDispatcher) {
-                            if (activeSessionId == sessionId) {
-                                onApplied(applied)
-                            }
-                        }
-                    } else {
-                        onApplied(applied)
-                    }
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Throwable) {
-                if (activeSessionId == sessionId) {
-                    _state.value = VoiceEditUiState(
-                        phase = VoiceEditPhase.IDLE,
-                        activeTarget = null,
-                        errorMessage = "Voice edit failed: ${error.message?.take(100) ?: "unknown error"}"
-                    )
-                }
-            } finally {
-                withContext(NonCancellable) {
-                    tempFile?.let(deleteFile)
-                    val remainingClip = clipFile
-                    if (remainingClip != null && remainingClip != tempFile) {
-                        deleteFile(remainingClip)
-                    }
-                    synchronized(stateLock) {
-                        if (activeSessionId == sessionId) {
-                            activeTempFile = null
-                            transcribeJob = null
-                        }
-                    }
-                }
-            }
+            runVoiceEditTranscription(claimed, target, currentDraft, onApplied)
         }
-
         synchronized(stateLock) {
-            if (activeSessionId == sessionId) {
+            if (activeSessionId == claimed.sessionId) {
                 transcribeJob = job
             } else {
                 job.cancel()
             }
         }
+    }
+
+    private suspend fun runVoiceEditTranscription(
+        claimed: ClaimedVoiceEditSession,
+        target: VoiceEditTarget,
+        currentDraft: VoiceEditDraft,
+        onApplied: (VoiceEditApplyResult) -> Unit
+    ) {
+        var clipFile: File? = claimed.pendingSession.file
+        try {
+            val clip = awaitClip(claimed.pendingSession)
+            if (clip != null) clipFile = clip.file
+            if (!currentCoroutineContext().isActive || activeSessionId != claimed.sessionId) return
+            if (clip == null) {
+                setIdleError("Speak briefly before stopping.")
+                return
+            }
+
+            val now = nowProvider()
+            val settings = currentSettings()
+            val transcription = processAudio(clip.file, settings, now)
+            if (!currentCoroutineContext().isActive || activeSessionId != claimed.sessionId) return
+
+            val applied = VoiceEditFieldParser.apply(
+                target = target,
+                current = currentDraft,
+                transcription = transcription,
+                now = now,
+                resetTime = settings.resetTime
+            )
+            deliverAppliedResult(claimed.sessionId, applied, onApplied)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            if (activeSessionId == claimed.sessionId) {
+                setIdleError("Voice edit failed: ${error.message?.take(100) ?: "unknown error"}")
+            }
+        } finally {
+            cleanupTranscriptionResources(claimed.sessionId, claimed.tempFile, clipFile)
+        }
+    }
+
+    private suspend fun deliverAppliedResult(
+        sessionId: Long,
+        applied: VoiceEditApplyResult,
+        onApplied: (VoiceEditApplyResult) -> Unit
+    ) {
+        if (activeSessionId != sessionId) return
+        _state.value = VoiceEditUiState(
+            phase = VoiceEditPhase.IDLE,
+            activeTarget = null,
+            errorMessage = applied.errorMessage
+        )
+        if (callbackDispatcher != null) {
+            withContext(callbackDispatcher) {
+                if (activeSessionId == sessionId) onApplied(applied)
+            }
+        } else {
+            onApplied(applied)
+        }
+    }
+
+    private suspend fun cleanupTranscriptionResources(
+        sessionId: Long,
+        tempFile: File?,
+        clipFile: File?
+    ) = withContext(NonCancellable) {
+        tempFile?.let(deleteFile)
+        if (clipFile != null && clipFile != tempFile) {
+            deleteFile(clipFile)
+        }
+        synchronized(stateLock) {
+            if (activeSessionId == sessionId) {
+                activeTempFile = null
+                transcribeJob = null
+            }
+        }
+    }
+
+    private fun setIdleError(message: String) {
+        _state.value = VoiceEditUiState(
+            phase = VoiceEditPhase.IDLE,
+            activeTarget = null,
+            errorMessage = message
+        )
     }
 
     /**

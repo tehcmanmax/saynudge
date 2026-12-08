@@ -555,8 +555,6 @@ fun EditReminderDialog(
         }
     }
 
-    val isRecordingAll = voiceEditState.isRecording && voiceEditState.activeTarget == VoiceEditTarget.ALL
-    val canTapAll = !voiceEditState.isTranscribing && (!voiceEditState.isRecording || isRecordingAll)
     val displayedError = errorText ?: voiceEditState.errorMessage
 
     AlertDialog(
@@ -565,78 +563,11 @@ fun EditReminderDialog(
         title = { Text("Edit Reminder", color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = { handleVoiceTap(VoiceEditTarget.ALL) },
-                    enabled = canTapAll,
-                    border = BorderStroke(
-                        width = if (isRecordingAll) 1.5.dp else 1.dp,
-                        color = if (isRecordingAll) palette.accent else palette.border
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isRecordingAll) palette.accentSoft else Color.Transparent,
-                        contentColor = if (isRecordingAll) palette.accent else palette.textPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = if (isRecordingAll) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        contentDescription = if (isRecordingAll) "Stop dictating all fields" else DICTATE_ALL_BUTTON_LABEL,
-                        tint = if (canTapAll) palette.accent else palette.border,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isRecordingAll) "Stop dictating" else DICTATE_ALL_BUTTON_LABEL,
-                        fontWeight = if (isRecordingAll) FontWeight.SemiBold else FontWeight.Medium
-                    )
-                }
-
-                if (voiceEditState.isRecording) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.accentSoft)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(palette.accent)
-                        )
-                        Text(
-                            text = "Listening for ${voiceEditState.activeTarget?.displayLabel ?: "speech"}…",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.accent
-                        )
-                    }
-                } else if (voiceEditState.isTranscribing) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.surfaceVariant)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = palette.accent
-                        )
-                        Text(
-                            text = "Transcribing…",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary
-                        )
-                    }
-                }
-
+                DictateAllButton(
+                    voiceEditState = voiceEditState,
+                    onClick = { handleVoiceTap(VoiceEditTarget.ALL) }
+                )
+                VoiceEditStatusBanner(voiceEditState = voiceEditState)
                 OutlinedTextField(
                     value = title,
                     onValueChange = {
@@ -701,27 +632,12 @@ fun EditReminderDialog(
             TextButton(
                 enabled = !voiceEditState.isBusy,
                 onClick = {
-                    val parsedDate = if (dateInput.isBlank()) {
-                        null
-                    } else {
-                        ReminderLifecyclePolicy.parseLocalDateOrNull(dateInput.trim())
+                    val validationError = validateEditInputs(dateInput, timeInput) { parsedDate, parsedTime ->
+                        onCancelVoiceEdit()
+                        onSave(title, parsedDate, parsedTime)
+                        onDismiss()
                     }
-                    if (dateInput.isNotBlank() && parsedDate == null) {
-                        errorText = "Use YYYY-MM-DD format for date."
-                        return@TextButton
-                    }
-                    val parsedTime = if (timeInput.isBlank()) {
-                        null
-                    } else {
-                        ReminderLifecyclePolicy.parseLocalTimeOrNull(timeInput.trim())
-                    }
-                    if (timeInput.isNotBlank() && parsedTime == null) {
-                        errorText = "Use HH:mm (24h) format for time."
-                        return@TextButton
-                    }
-                    onCancelVoiceEdit()
-                    onSave(title, parsedDate, parsedTime)
-                    onDismiss()
+                    if (validationError != null) errorText = validationError
                 }
             ) {
                 Text(
@@ -736,6 +652,106 @@ fun EditReminderDialog(
             }
         }
     )
+}
+
+private fun validateEditInputs(
+    dateInput: String,
+    timeInput: String,
+    onValid: (LocalDate?, LocalTime?) -> Unit
+): String? {
+    val parsedDate = dateInput.trim().takeIf { it.isNotEmpty() }?.let {
+        ReminderLifecyclePolicy.parseLocalDateOrNull(it) ?: return "Use YYYY-MM-DD format for date."
+    }
+    val parsedTime = timeInput.trim().takeIf { it.isNotEmpty() }?.let {
+        ReminderLifecyclePolicy.parseLocalTimeOrNull(it) ?: return "Use HH:mm (24h) format for time."
+    }
+    onValid(parsedDate, parsedTime)
+    return null
+}
+
+@Composable
+private fun DictateAllButton(
+    voiceEditState: VoiceEditUiState,
+    onClick: () -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    val isRecordingAll = voiceEditState.isRecording && voiceEditState.activeTarget == VoiceEditTarget.ALL
+    val canTapAll = !voiceEditState.isTranscribing && (!voiceEditState.isRecording || isRecordingAll)
+    OutlinedButton(
+        onClick = onClick,
+        enabled = canTapAll,
+        border = BorderStroke(
+            width = if (isRecordingAll) 1.5.dp else 1.dp,
+            color = if (isRecordingAll) palette.accent else palette.border
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (isRecordingAll) palette.accentSoft else Color.Transparent,
+            contentColor = if (isRecordingAll) palette.accent else palette.textPrimary
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            imageVector = if (isRecordingAll) Icons.Rounded.Stop else Icons.Rounded.Mic,
+            contentDescription = if (isRecordingAll) "Stop dictating all fields" else DICTATE_ALL_BUTTON_LABEL,
+            tint = if (canTapAll) palette.accent else palette.border,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (isRecordingAll) "Stop dictating" else DICTATE_ALL_BUTTON_LABEL,
+            fontWeight = if (isRecordingAll) FontWeight.SemiBold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun VoiceEditStatusBanner(voiceEditState: VoiceEditUiState) {
+    val palette = SaynudgeThemeDefaults.palette
+    if (voiceEditState.isRecording) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.accentSoft)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+            )
+            Text(
+                text = "Listening for ${voiceEditState.activeTarget?.displayLabel ?: "speech"}…",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = palette.accent
+            )
+        }
+    } else if (voiceEditState.isTranscribing) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.surfaceVariant)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = palette.accent
+            )
+            Text(
+                text = "Transcribing…",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textSecondary
+            )
+        }
+    }
 }
 
 @Composable

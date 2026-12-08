@@ -213,17 +213,19 @@ class VolumeChordDetectorTest {
         val succeeded = ScreenOffTriggerPolicy.dispatchDetectedChord(
             isScreenInteractive = false,
             isCaptureForeground = false,
-            tryEmitToggle = { events.add("toggle"); true },
-            tryClaimExternalLaunch = { events.add("claim"); true },
-            deactivateMediaSession = { events.add("deactivate") },
-            acquireWakeLock = { events.add("acquire_wl") },
-            releaseWakeLock = { events.add("release_wl") },
-            launchLockScreenCapture = {
-                events.add("launch")
-                throw SecurityException("background activity launch blocked")
-            },
-            resyncMediaSession = { events.add("resync") },
-            onLaunchError = { caught.add(it) }
+            actions = ScreenOffChordActions(
+                tryEmitToggle = { events.add("toggle"); true },
+                tryClaimExternalLaunch = { events.add("claim"); true },
+                deactivateMediaSession = { events.add("deactivate") },
+                acquireWakeLock = { events.add("acquire_wl") },
+                releaseWakeLock = { events.add("release_wl") },
+                launchLockScreenCapture = {
+                    events.add("launch")
+                    throw SecurityException("background activity launch blocked")
+                },
+                resyncMediaSession = { events.add("resync") },
+                onLaunchError = { caught.add(it) }
+            )
         )
 
         assertFalse(succeeded)
@@ -242,17 +244,19 @@ class VolumeChordDetectorTest {
         val succeeded = ScreenOffTriggerPolicy.dispatchDetectedChord(
             isScreenInteractive = true,
             isCaptureForeground = false,
-            tryEmitToggle = { events.add("toggle"); true },
-            tryClaimExternalLaunch = { events.add("claim"); true },
-            deactivateMediaSession = { events.add("deactivate") },
-            acquireWakeLock = { events.add("acquire_wl") },
-            releaseWakeLock = { events.add("release_wl") },
-            launchLockScreenCapture = {
-                events.add("launch")
-                throw IllegalStateException("activity unavailable")
-            },
-            resyncMediaSession = { events.add("resync") },
-            onLaunchError = { caught.add(it) }
+            actions = ScreenOffChordActions(
+                tryEmitToggle = { events.add("toggle"); true },
+                tryClaimExternalLaunch = { events.add("claim"); true },
+                deactivateMediaSession = { events.add("deactivate") },
+                acquireWakeLock = { events.add("acquire_wl") },
+                releaseWakeLock = { events.add("release_wl") },
+                launchLockScreenCapture = {
+                    events.add("launch")
+                    throw IllegalStateException("activity unavailable")
+                },
+                resyncMediaSession = { events.add("resync") },
+                onLaunchError = { caught.add(it) }
+            )
         )
 
         assertFalse(succeeded)
@@ -270,13 +274,15 @@ class VolumeChordDetectorTest {
         val succeeded = ScreenOffTriggerPolicy.dispatchDetectedChord(
             isScreenInteractive = false,
             isCaptureForeground = false,
-            tryEmitToggle = { events.add("toggle"); true },
-            tryClaimExternalLaunch = { events.add("claim_rejected"); false },
-            deactivateMediaSession = { events.add("deactivate") },
-            acquireWakeLock = { events.add("acquire_wl") },
-            releaseWakeLock = { events.add("release_wl") },
-            launchLockScreenCapture = { events.add("launch") },
-            resyncMediaSession = { events.add("resync") }
+            actions = ScreenOffChordActions(
+                tryEmitToggle = { events.add("toggle"); true },
+                tryClaimExternalLaunch = { events.add("claim_rejected"); false },
+                deactivateMediaSession = { events.add("deactivate") },
+                acquireWakeLock = { events.add("acquire_wl") },
+                releaseWakeLock = { events.add("release_wl") },
+                launchLockScreenCapture = { events.add("launch") },
+                resyncMediaSession = { events.add("resync") }
+            )
         )
 
         assertFalse(succeeded)

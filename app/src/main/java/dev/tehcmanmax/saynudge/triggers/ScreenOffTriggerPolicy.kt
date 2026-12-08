@@ -13,6 +13,20 @@ enum class ScreenOffChordAction {
 }
 
 /**
+ * Side-effect callbacks executed by [ScreenOffTriggerPolicy.dispatchDetectedChord].
+ */
+data class ScreenOffChordActions(
+    val tryEmitToggle: () -> Boolean,
+    val tryClaimExternalLaunch: () -> Boolean,
+    val deactivateMediaSession: () -> Unit,
+    val acquireWakeLock: () -> Unit,
+    val releaseWakeLock: () -> Unit,
+    val launchLockScreenCapture: () -> Unit,
+    val resyncMediaSession: () -> Unit,
+    val onLaunchError: (Exception) -> Unit = {}
+)
+
+/**
  * Pure, JVM-testable policy governing screen-off MediaSession activation and chord routing
  * (zero android.* imports).
  */
@@ -54,53 +68,47 @@ object ScreenOffTriggerPolicy {
 
     /**
      * Pure, JVM-testable resilient dispatcher for a detected hardware chord:
-     * - Checks global debounce ([tryClaimExternalLaunch]) BEFORE tearing down the screen-off
-     *   MediaSession so a debounced duplicate callback never strands the trigger dead.
-     * - Catches any exception thrown while launching [LockScreenCaptureActivity] so the host
+     * - Checks global debounce ([ScreenOffChordActions.tryClaimExternalLaunch]) BEFORE tearing
+     *   down the screen-off MediaSession so a debounced duplicate callback never strands the
+     *   trigger dead.
+     * - Catches any exception thrown while launching LockScreenCaptureActivity so the host
      *   AccessibilityService never crashes, immediately releases any acquired WakeLock, and
-     *   re-arms the screen-off listener via [resyncMediaSession].
+     *   re-arms the screen-off listener via [ScreenOffChordActions.resyncMediaSession].
      *
      * @return true if the chord triggered an active toggle or successful activity launch.
      */
     fun dispatchDetectedChord(
         isScreenInteractive: Boolean,
         isCaptureForeground: Boolean,
-        tryEmitToggle: () -> Boolean,
-        tryClaimExternalLaunch: () -> Boolean,
-        deactivateMediaSession: () -> Unit,
-        acquireWakeLock: () -> Unit,
-        releaseWakeLock: () -> Unit,
-        launchLockScreenCapture: () -> Unit,
-        resyncMediaSession: () -> Unit,
-        onLaunchError: (Exception) -> Unit = {}
+        actions: ScreenOffChordActions
     ): Boolean {
         return when (resolveChordAction(isScreenInteractive, isCaptureForeground)) {
-            ScreenOffChordAction.TOGGLE_FOREGROUND -> tryEmitToggle()
+            ScreenOffChordAction.TOGGLE_FOREGROUND -> actions.tryEmitToggle()
 
             ScreenOffChordAction.WAKE_AND_LAUNCH_LOCK_SCREEN -> {
-                if (!tryClaimExternalLaunch()) return false
-                deactivateMediaSession()
-                acquireWakeLock()
+                if (!actions.tryClaimExternalLaunch()) return false
+                actions.deactivateMediaSession()
+                actions.acquireWakeLock()
                 try {
-                    launchLockScreenCapture()
+                    actions.launchLockScreenCapture()
                     true
                 } catch (error: Exception) {
-                    onLaunchError(error)
-                    releaseWakeLock()
-                    resyncMediaSession()
+                    actions.onLaunchError(error)
+                    actions.releaseWakeLock()
+                    actions.resyncMediaSession()
                     false
                 }
             }
 
             ScreenOffChordAction.LAUNCH_LOCK_SCREEN -> {
-                if (!tryClaimExternalLaunch()) return false
-                deactivateMediaSession()
+                if (!actions.tryClaimExternalLaunch()) return false
+                actions.deactivateMediaSession()
                 try {
-                    launchLockScreenCapture()
+                    actions.launchLockScreenCapture()
                     true
                 } catch (error: Exception) {
-                    onLaunchError(error)
-                    resyncMediaSession()
+                    actions.onLaunchError(error)
+                    actions.resyncMediaSession()
                     false
                 }
             }

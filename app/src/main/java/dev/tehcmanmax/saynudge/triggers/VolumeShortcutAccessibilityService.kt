@@ -113,16 +113,18 @@ class VolumeShortcutAccessibilityService : AccessibilityService() {
         ScreenOffTriggerPolicy.dispatchDetectedChord(
             isScreenInteractive = isScreenInteractive,
             isCaptureForeground = HardwareTriggerBus.isCaptureForeground(),
-            tryEmitToggle = { HardwareTriggerBus.tryEmitToggle(nowMs) },
-            tryClaimExternalLaunch = { HardwareTriggerBus.tryClaimExternalLaunch(nowMs) },
-            deactivateMediaSession = { deactivateScreenOffMediaSession() },
-            acquireWakeLock = { acquireScreenWakeLock() },
-            releaseWakeLock = { releaseScreenWakeLock() },
-            launchLockScreenCapture = { launchLockScreenCapture() },
-            resyncMediaSession = { syncScreenOffSession() },
-            onLaunchError = { error ->
-                Log.w(TAG, "Failed to launch LockScreenCaptureActivity from hardware chord", error)
-            }
+            actions = ScreenOffChordActions(
+                tryEmitToggle = { HardwareTriggerBus.tryEmitToggle(nowMs) },
+                tryClaimExternalLaunch = { HardwareTriggerBus.tryClaimExternalLaunch(nowMs) },
+                deactivateMediaSession = { deactivateScreenOffMediaSession() },
+                acquireWakeLock = { acquireScreenWakeLock() },
+                releaseWakeLock = { releaseScreenWakeLock() },
+                launchLockScreenCapture = { launchLockScreenCapture() },
+                resyncMediaSession = { syncScreenOffSession() },
+                onLaunchError = { error ->
+                    Log.w(TAG, "Failed to launch LockScreenCaptureActivity from hardware chord", error)
+                }
+            )
         )
     }
 
@@ -159,36 +161,41 @@ class VolumeShortcutAccessibilityService : AccessibilityService() {
                     .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE)
                     .build()
                 session.setPlaybackState(playbackState)
-
-                val volumeProvider = object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
-                    override fun onAdjustVolume(direction: Int) {
-                        try {
-                            val pm = getSystemService(PowerManager::class.java)
-                            val audioManager = getSystemService(AudioManager::class.java)
-                            val isInteractive = pm?.isInteractive == true
-                            val isMusicActive = audioManager?.isMusicActive == true
-                            val isInCall = isAudioCallActive(audioManager)
-                            if (!ScreenOffTriggerPolicy.shouldActivateMediaSession(isInteractive, isMusicActive, isInCall)) {
-                                deactivateScreenOffMediaSession()
-                                return
-                            }
-                            val now = SystemClock.elapsedRealtime()
-                            if (chordDetector.onVolumeDirection(direction, now)) {
-                                handleDetectedChord(nowMs = now, isScreenInteractive = false)
-                            }
-                        } catch (error: Exception) {
-                            Log.w(TAG, "Screen-off volume callback failed safely", error)
-                            releaseScreenWakeLock()
-                            syncScreenOffSession()
-                        }
-                    }
-                }
-                session.setPlaybackToRemote(volumeProvider)
+                session.setPlaybackToRemote(createScreenOffVolumeProvider())
                 session.isActive = true
                 screenOffMediaSession = session
             }.onFailure { error ->
                 Log.w(TAG, "Could not activate screen-off MediaSession", error)
             }
+        }
+    }
+
+    private fun createScreenOffVolumeProvider(): VolumeProvider =
+        object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
+            override fun onAdjustVolume(direction: Int) {
+                handleScreenOffVolumeAdjustment(direction)
+            }
+        }
+
+    private fun handleScreenOffVolumeAdjustment(direction: Int) {
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            val audioManager = getSystemService(AudioManager::class.java)
+            val isInteractive = pm?.isInteractive == true
+            val isMusicActive = audioManager?.isMusicActive == true
+            val isInCall = isAudioCallActive(audioManager)
+            if (!ScreenOffTriggerPolicy.shouldActivateMediaSession(isInteractive, isMusicActive, isInCall)) {
+                deactivateScreenOffMediaSession()
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (chordDetector.onVolumeDirection(direction, now)) {
+                handleDetectedChord(nowMs = now, isScreenInteractive = false)
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Screen-off volume callback failed safely", error)
+            releaseScreenWakeLock()
+            syncScreenOffSession()
         }
     }
 

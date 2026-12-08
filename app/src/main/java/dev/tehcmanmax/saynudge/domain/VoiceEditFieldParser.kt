@@ -1,5 +1,6 @@
 package dev.tehcmanmax.saynudge.domain
 
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -111,6 +112,34 @@ object VoiceEditFieldParser {
         )
     }
 
+    private fun resolveDateCandidate(
+        normalizedCommand: String,
+        transcription: TranscriptionResult,
+        localParsed: ParsedDateResult
+    ): LocalDate? {
+        if (transcription.scheduledDate != null) return transcription.scheduledDate
+        if (localParsed.scheduledDate != null) return localParsed.scheduledDate
+        return ReminderLifecyclePolicy.parseLocalDateOrNull(normalizedCommand)
+    }
+
+    private fun resolveTimeCandidate(
+        raw: String,
+        transcription: TranscriptionResult,
+        localParsed: ParsedDateResult,
+        now: ZonedDateTime,
+        resetTime: LocalTime
+    ): LocalTime? {
+        NaturalDateParser.extractSingleUnambiguousClockTime(raw)?.let { return it }
+        transcription.scheduledTime?.let { return it }
+        localParsed.scheduledTime?.let { return it }
+        NaturalDateParser.parseExplicitClockTimeOrNull(raw)?.let { return it }
+        return if (raw.isNotBlank()) {
+            NaturalDateParser.parse("at $raw", now, resetTime).scheduledTime
+        } else {
+            null
+        }
+    }
+
     private fun applyDate(
         current: VoiceEditDraft,
         raw: String,
@@ -125,21 +154,18 @@ object VoiceEditFieldParser {
             )
         }
 
-        val resolvedDate = transcription.scheduledDate
-            ?: localParsed.scheduledDate
-            ?: ReminderLifecyclePolicy.parseLocalDateOrNull(normalizedCommand)
-
-        if (resolvedDate == null) {
-            val snippet = (raw.ifBlank { transcription.reminderTitle }).take(48)
+        val resolvedDate = resolveDateCandidate(normalizedCommand, transcription, localParsed)
+        if (resolvedDate != null) {
             return VoiceEditApplyResult(
-                draft = current,
-                errorMessage = "Couldn't parse a date from '$snippet'"
+                draft = current.copy(dateInput = resolvedDate.toString()),
+                errorMessage = null
             )
         }
 
+        val snippet = (raw.ifBlank { transcription.reminderTitle }).take(48)
         return VoiceEditApplyResult(
-            draft = current.copy(dateInput = resolvedDate.toString()),
-            errorMessage = null
+            draft = current,
+            errorMessage = "Couldn't parse a date from '$snippet'"
         )
     }
 
@@ -159,27 +185,18 @@ object VoiceEditFieldParser {
             )
         }
 
-        val resolvedTime = NaturalDateParser.extractSingleUnambiguousClockTime(raw)
-            ?: transcription.scheduledTime
-            ?: localParsed.scheduledTime
-            ?: NaturalDateParser.parseExplicitClockTimeOrNull(raw)
-            ?: if (raw.isNotBlank()) {
-                NaturalDateParser.parse("at $raw", now, resetTime).scheduledTime
-            } else {
-                null
-            }
-
-        if (resolvedTime == null) {
-            val snippet = (raw.ifBlank { transcription.reminderTitle }).take(48)
+        val resolvedTime = resolveTimeCandidate(raw, transcription, localParsed, now, resetTime)
+        if (resolvedTime != null) {
             return VoiceEditApplyResult(
-                draft = current,
-                errorMessage = "Couldn't parse a time from '$snippet'"
+                draft = current.copy(timeInput = TIME_24H_FMT.format(resolvedTime)),
+                errorMessage = null
             )
         }
 
+        val snippet = (raw.ifBlank { transcription.reminderTitle }).take(48)
         return VoiceEditApplyResult(
-            draft = current.copy(timeInput = TIME_24H_FMT.format(resolvedTime)),
-            errorMessage = null
+            draft = current,
+            errorMessage = "Couldn't parse a time from '$snippet'"
         )
     }
 
@@ -190,9 +207,12 @@ object VoiceEditFieldParser {
         transcription: TranscriptionResult,
         localParsed: ParsedDateResult
     ): VoiceEditApplyResult {
-        val candidateTitle = (usableTitle ?: localParsed.cleanedText.takeIf { it.isNotBlank() } ?: raw)
-            .let(NaturalDateParser::cleanReminderTitle)
-            .trim()
+        val rawTitleSource = when {
+            usableTitle != null -> usableTitle
+            localParsed.cleanedText.isNotBlank() -> localParsed.cleanedText
+            else -> raw
+        }
+        val candidateTitle = NaturalDateParser.cleanReminderTitle(rawTitleSource).trim()
         val nextTitle = candidateTitle.ifBlank { current.title }
 
         val resolvedDate = transcription.scheduledDate ?: localParsed.scheduledDate
@@ -201,7 +221,7 @@ object VoiceEditFieldParser {
         val resolvedTime = NaturalDateParser.extractSingleUnambiguousClockTime(raw)
             ?: transcription.scheduledTime
             ?: localParsed.scheduledTime
-        val nextTime = resolvedTime?.let { TIME_24H_FMT.format(it) } ?: current.timeInput
+        val nextTime = if (resolvedTime != null) TIME_24H_FMT.format(resolvedTime) else current.timeInput
 
         return VoiceEditApplyResult(
             draft = VoiceEditDraft(
