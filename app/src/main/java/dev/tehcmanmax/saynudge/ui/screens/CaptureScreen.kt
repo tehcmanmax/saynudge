@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
-import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.CaptureBannerState
 import dev.tehcmanmax.saynudge.ui.components.FinishRecordingCrossButton
 import dev.tehcmanmax.saynudge.ui.components.LiveWaveformCanvas
@@ -90,8 +89,7 @@ fun CaptureScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val resetTime = settings.resetTime
-    val resetCountdownLabel = "Resets ${ReminderLifecyclePolicy.formatResetTime(resetTime)}"
+    val headerSubtitle = captureHeaderSubtitle(isLockScreenMode)
 
     Column(
         modifier = modifier
@@ -113,11 +111,13 @@ fun CaptureScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = palette.textPrimary
                 )
-                Text(
-                    text = if (isLockScreenMode) "Lock screen" else resetCountdownLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary
-                )
+                if (headerSubtitle != null) {
+                    Text(
+                        text = headerSubtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary
+                    )
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,21 +288,24 @@ private fun CapturedConfirmationCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            val timingText = formatCompactReminderTiming(reminder)
+            if (timingText != null) {
+                Spacer(modifier = Modifier.height(6.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = palette.secondary,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = formatCompactReminderTiming(reminder),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = palette.secondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = timingText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary
+                    )
+                }
             }
 
             if (reminder.calendarEventId != null) {
@@ -333,7 +336,7 @@ private fun CapturedConfirmationCard(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            // Compact Play/Stop · Share · Edit · Bin row: tight padding + weight(fill = false) keeps all
+            // Compact Play/Stop · Share · Edit · Archive row: tight padding + weight(fill = false) keeps all
             // four actions on one line (ellipsizing labels if needed) on narrow 360dp screens.
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -349,7 +352,7 @@ private fun CapturedConfirmationCard(
                 CompactCardAction(icon = Icons.Rounded.Edit, label = "Edit", onClick = onEdit)
                 CompactCardAction(
                     icon = Icons.Rounded.DeleteOutline,
-                    label = "Bin",
+                    label = CAPTURE_ARCHIVE_ACTION_LABEL,
                     onClick = onMoveToBin,
                     tint = palette.danger
                 )
@@ -359,6 +362,10 @@ private fun CapturedConfirmationCard(
 }
 
 internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
+internal const val CAPTURE_ARCHIVE_ACTION_LABEL = "Archive"
+
+internal fun captureHeaderSubtitle(isLockScreenMode: Boolean): String? =
+    if (isLockScreenMode) "Lock screen" else null
 private val COMPACT_ACTION_PADDING = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
 
 @Composable
@@ -400,19 +407,16 @@ fun formatDuration(ms: Long): String {
     return String.format(Locale.US, "%02d:%02d", mins, secs)
 }
 
-fun formatCompactReminderTiming(reminder: ReminderEntity): String {
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
-    val notifyMillis = reminder.notifyAtMillis
-    return if (notifyMillis != null) {
-        val notifyZoned = Instant.ofEpochMilli(notifyMillis).atZone(zone)
-        if (notifyZoned.toLocalDate() == today) {
-            SHORT_TIME_FMT.format(notifyZoned)
-        } else {
-            SHORT_DAY_TIME_FMT.format(notifyZoned)
-        }
+fun formatCompactReminderTiming(
+    reminder: ReminderEntity,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone)
+): String? {
+    val notifyMillis = reminder.notifyAtMillis ?: return null
+    val notifyZoned = Instant.ofEpochMilli(notifyMillis).atZone(zone)
+    return if (notifyZoned.toLocalDate() == today) {
+        SHORT_TIME_FMT.format(notifyZoned)
     } else {
-        val expiry = Instant.ofEpochMilli(reminder.expiresAtMillis).atZone(zone)
-        "Resets ${SHORT_TIME_FMT.format(expiry)}"
+        SHORT_DAY_TIME_FMT.format(notifyZoned)
     }
 }

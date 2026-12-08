@@ -10,8 +10,8 @@ Saynudge is designed from the ground up to keep your voice reminders private and
 
 ## Data Storage & Lifecycle
 - All voice recordings (`.wav`) and transcripts are stored locally inside Saynudge's private app storage (`filesDir/voice_reminders` and local Room SQLite database).
-- Reminders reset at **04:00 AM** after their scheduled date (or default 1-day logical day) into the local **Bin**.
-- Items in the Bin—both database records and audio files on disk—are permanently deleted after **30 days** (or immediately when you tap **Delete Forever** / **Empty Bin**).
+- Reminders reset at **04:00 AM** (or your custom Daily Reset Time) after their scheduled date (or default 1-day logical day) into the local **Archive**.
+- Items in the Archive—both database records and audio files on disk—are permanently deleted after **30 days** (or immediately when you tap **Delete Forever** / **Empty Archive**).
 
 ## Network Access & In-App Offline Mode
 - **When Offline Mode is ON:** `OfflineGuardInterceptor` blocks **100%** of outbound HTTP requests inside the app before any socket is opened. Transcription and date extraction run strictly on-device.

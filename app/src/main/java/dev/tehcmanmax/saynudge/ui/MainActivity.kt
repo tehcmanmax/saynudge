@@ -25,8 +25,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoDelete
 import androidx.compose.material.icons.rounded.Mic
@@ -53,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
@@ -66,10 +70,12 @@ import dev.tehcmanmax.saynudge.ui.screens.SettingsScreen
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 
+internal const val ARCHIVE_TAB_LABEL = "Archive"
+
 private enum class MainTab(val label: String) {
     CAPTURE("Capture"),
     REMINDERS("Reminders"),
-    BIN("Bin"),
+    BIN(ARCHIVE_TAB_LABEL),
     SETTINGS("Settings")
 }
 
@@ -127,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val binnedReminders by viewModel.binnedReminders.collectAsStateWithLifecycle()
             val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
             val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+            val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
             val isTestingApi by viewModel.isTestingApi.collectAsStateWithLifecycle()
             val apiTestStatus by viewModel.apiTestStatus.collectAsStateWithLifecycle()
             val offlineDownloadState by viewModel.offlineDownloadState.collectAsStateWithLifecycle()
@@ -150,8 +157,17 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(isRecording, isProcessing, playingId) {
                 setKeepScreenOn(
                     CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
-                        isRecording = isRecording,
-                        isProcessing = isProcessing,
+                        isRecording = isRecording || voiceEditState.isRecording,
+                        isProcessing = isProcessing || voiceEditState.isTranscribing,
+                        isPlayingAudio = playingId != null
+                    )
+                )
+            }
+            LaunchedEffect(voiceEditState.phase) {
+                setKeepScreenOn(
+                    CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                        isRecording = isRecording || voiceEditState.isRecording,
+                        isProcessing = isProcessing || voiceEditState.isTranscribing,
                         isPlayingAudio = playingId != null
                     )
                 )
@@ -178,6 +194,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CollectForegroundHardwareTrigger(hostToken = hostToken) {
+                if (viewModel.voiceEditState.value.isBusy) return@CollectForegroundHardwareTrigger
                 selectedTab = MainTab.CAPTURE
                 if (hasMicPermissionState) {
                     buzzHardwareConfirmation()
@@ -228,7 +245,25 @@ class MainActivity : ComponentActivity() {
                                         }
                                         val iconModifier = Modifier.scale(iconScale)
                                         if (badgeCount > 0) {
-                                            BadgedBox(badge = { Badge { Text(badgeCount.toString()) } }) {
+                                            val badgeStyle = navBadgeStyle(palette = palette, isSelected = isSelected)
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(
+                                                        containerColor = badgeStyle.containerColor,
+                                                        contentColor = badgeStyle.contentColor,
+                                                        modifier = Modifier.border(
+                                                            width = 1.5.dp,
+                                                            color = badgeStyle.borderColor,
+                                                            shape = CircleShape
+                                                        )
+                                                    ) {
+                                                        Text(
+                                                            text = badgeCount.toString(),
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            ) {
                                                 Icon(iconVector, contentDescription = tab.label, modifier = iconModifier)
                                             }
                                         } else {
@@ -375,7 +410,15 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { editingReminder = null },
                         onSave = { title, date, time ->
                             viewModel.updateReminder(item.id, title, date, time)
-                        }
+                        },
+                        voiceEditState = voiceEditState,
+                        hasMicPermission = hasMicPermissionState,
+                        onRequestMicPermission = {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        onToggleVoiceEdit = viewModel::toggleVoiceEdit,
+                        onCancelVoiceEdit = viewModel::cancelVoiceEdit,
+                        onClearVoiceEditError = viewModel::clearVoiceEditError
                     )
                 }
             }
@@ -394,10 +437,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         HardwareTriggerBus.onHostResumed(hostToken)
         refreshPermissionStates()
+        val voiceEdit = viewModel.voiceEditState.value
         setKeepScreenOn(
             CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
-                isRecording = viewModel.recorder.isRecording.value,
-                isProcessing = viewModel.isProcessing.value,
+                isRecording = viewModel.recorder.isRecording.value || voiceEdit.isRecording,
+                isProcessing = viewModel.isProcessing.value || voiceEdit.isTranscribing,
                 isPlayingAudio = viewModel.playingReminderId.value != null
             )
         )
@@ -411,6 +455,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // Never leave the microphone recording in the background when leaving the app or locking screen.
+        viewModel.cancelVoiceEdit()
         viewModel.stopRecordingIfActiveOnBackground()
         setKeepScreenOn(false)
         super.onStop()

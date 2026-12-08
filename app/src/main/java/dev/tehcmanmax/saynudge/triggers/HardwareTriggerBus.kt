@@ -4,65 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
-
-/**
- * Pure, unit-testable detector for simultaneous Volume Up + Volume Down press chords.
- */
-class VolumeChordDetector(
-    private val chordWindowMs: Long = 400L,
-    private val cooldownMs: Long = 750L
-) {
-    private var volumeUpDownAt: Long = 0L
-    private var volumeDownDownAt: Long = 0L
-    private var lastTriggerAt: Long = 0L
-
-    fun onKeyEvent(keyCode: Int, action: Int, repeatCount: Int, nowMs: Long): Boolean {
-        if (repeatCount > 0) return false
-        when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> {
-                if (action == KeyEvent.ACTION_DOWN) {
-                    volumeUpDownAt = nowMs
-                    return checkChord(nowMs)
-                } else if (action == KeyEvent.ACTION_UP) {
-                    volumeUpDownAt = 0L
-                }
-            }
-            KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                if (action == KeyEvent.ACTION_DOWN) {
-                    volumeDownDownAt = nowMs
-                    return checkChord(nowMs)
-                } else if (action == KeyEvent.ACTION_UP) {
-                    volumeDownDownAt = 0L
-                }
-            }
-        }
-        return false
-    }
-
-    fun reset() {
-        volumeUpDownAt = 0L
-        volumeDownDownAt = 0L
-    }
-
-    private fun checkChord(nowMs: Long): Boolean {
-        if (volumeUpDownAt == 0L || volumeDownDownAt == 0L) return false
-        val delta = abs(volumeUpDownAt - volumeDownDownAt)
-        if (delta <= chordWindowMs && (nowMs - lastTriggerAt) >= cooldownMs) {
-            lastTriggerAt = nowMs
-            volumeUpDownAt = 0L
-            volumeDownDownAt = 0L
-            return true
-        }
-        return false
-    }
-}
 
 /**
  * Targeted hardware trigger event delivered exclusively to the single currently resumed
@@ -78,16 +24,23 @@ data class HardwareToggleEvent(
  * foreground capture activity with strict foreground-host targeting and global debounce.
  */
 object HardwareTriggerBus {
-    private const val GLOBAL_DEBOUNCE_MS = 750L
+    internal const val GLOBAL_DEBOUNCE_MS = 750L
+    private const val UNSET_DISPATCH_MS = Long.MIN_VALUE / 4
 
-    private val lastDispatchedAt = AtomicLong(0L)
+    private val lastDispatchedAt = AtomicLong(UNSET_DISPATCH_MS)
     private val activeHostToken = AtomicReference<String?>(null)
+    private val hostResumedListener = AtomicReference<((String) -> Unit)?>(null)
 
     private val _toggleEvents = MutableSharedFlow<HardwareToggleEvent>(extraBufferCapacity = 2)
     val toggleEvents: SharedFlow<HardwareToggleEvent> = _toggleEvents.asSharedFlow()
 
+    fun setHostResumedListener(listener: ((String) -> Unit)?) {
+        hostResumedListener.set(listener)
+    }
+
     fun onHostResumed(hostToken: String) {
         activeHostToken.set(hostToken)
+        hostResumedListener.get()?.invoke(hostToken)
     }
 
     fun onHostPaused(hostToken: String) {
@@ -107,13 +60,25 @@ object HardwareTriggerBus {
         return true
     }
 
+    /**
+     * Atomically claims an external LockScreenCaptureActivity launch within the shared
+     * [GLOBAL_DEBOUNCE_MS] window so a single physical squeeze cannot trigger twice even
+     * if both screen-off MediaSession and AccessibilityService.onKeyEvent fire together.
+     */
+    fun tryClaimExternalLaunch(nowMs: Long = SystemClock.elapsedRealtime()): Boolean {
+        val prev = lastDispatchedAt.get()
+        if (nowMs - prev < GLOBAL_DEBOUNCE_MS) return false
+        return lastDispatchedAt.compareAndSet(prev, nowMs)
+    }
+
     fun markLaunchedExternally(nowMs: Long = SystemClock.elapsedRealtime()) {
         lastDispatchedAt.set(nowMs)
     }
 
     internal fun resetForTest() {
-        lastDispatchedAt.set(0L)
+        lastDispatchedAt.set(UNSET_DISPATCH_MS)
         activeHostToken.set(null)
+        hostResumedListener.set(null)
     }
 
     fun isVolumeAccessibilityServiceEnabled(context: Context): Boolean {

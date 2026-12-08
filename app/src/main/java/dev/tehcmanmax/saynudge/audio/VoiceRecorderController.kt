@@ -95,7 +95,7 @@ class VoiceRecorderController(
     }
 
     @SuppressLint("MissingPermission")
-    fun startRecording(): Boolean {
+    fun startRecording(customOutputFile: File? = null): Boolean {
         val outputFile: File
         val audioRecord: AudioRecord
 
@@ -104,11 +104,13 @@ class VoiceRecorderController(
                 return _isRecording.value
             }
 
-            val dir = File(context.filesDir, "voice_reminders").apply { mkdirs() }
-            outputFile = File(
-                dir,
-                "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.wav"
-            )
+            outputFile = customOutputFile?.also { it.parentFile?.mkdirs() } ?: run {
+                val dir = File(context.filesDir, "voice_reminders").apply { mkdirs() }
+                File(
+                    dir,
+                    "rec_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.wav"
+                )
+            }
 
             val minBuf = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,

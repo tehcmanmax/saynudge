@@ -24,15 +24,15 @@
   const samples = [
     {
       title: "Call dentist Friday at 15:00",
-      meta: "Nudge Fri 15:00 • Voice & text reset Sat 04:00 → 30-day Bin"
+      meta: "Nudge Fri 15:00 • 30-day playable Archive"
     },
     {
       title: "Pick up fresh sourdough bread",
-      meta: "No date spoken • 1-day note resets at 04:00 → 30-day Bin"
+      meta: "No date spoken • Voice note kept for today → 30-day Archive"
     },
     {
       title: "Send invoice tomorrow at 09:00",
-      meta: "Nudge Tomorrow 09:00 • Synced via DAVx5 • Resets next 04:00"
+      meta: "Nudge Tomorrow 09:00 • Synced via DAVx5"
     }
   ];
 
@@ -54,7 +54,7 @@
       toggleOffline.setAttribute("aria-pressed", String(offline));
     }
     const activeSample = samples[(sampleIdx + samples.length - 1) % samples.length];
-    const engineTag = offline ? "Offline Vosk (0 bytes)" : "Groq Whisper v3 Turbo";
+    const engineTag = offline ? "Offline Sherpa-ONNX (0 bytes)" : "Groq Whisper v3 Turbo";
     if (!recording && resultMeta && activeSample) {
       resultMeta.textContent = `${engineTag} • ${activeSample.meta}`;
     }
@@ -102,7 +102,7 @@
 
     const picked = samples[sampleIdx % samples.length];
     sampleIdx++;
-    const engineTag = offline ? "Offline Vosk (0 bytes)" : "Groq Whisper v3 Turbo";
+    const engineTag = offline ? "Offline Sherpa-ONNX (0 bytes)" : "Groq Whisper v3 Turbo";
     resultTitle.textContent = picked.title;
     resultMeta.textContent = `${engineTag} • ${picked.meta}`;
   }

@@ -320,4 +320,31 @@ class OfflineModeGateAndAiClientsTest {
         val prompt = ExtractionJsonHelper.buildExtractionPrompt(now)
         assertTrue(prompt.contains("NEVER convert to UTC or add/subtract any timezone offset"))
     }
+
+    @Test
+    fun extractionHelperOverridesDriftedLlmTimeForUnambiguous24hAndEuExpressions() {
+        val cases = listOf(
+            "Today at 17 remind me to call John" to LocalTime.of(17, 0),
+            "Today at seventeen remind me to call John" to LocalTime.of(17, 0),
+            "Call John today 17.00" to LocalTime.of(17, 0),
+            "Call John today 17h30" to LocalTime.of(17, 30),
+            "Call John at 17 hours" to LocalTime.of(17, 0),
+            "Call John 1700" to LocalTime.of(17, 0),
+            "Erinnere mich um 17 Uhr" to LocalTime.of(17, 0),
+            "Call John seventeen o'clock" to LocalTime.of(17, 0)
+        )
+
+        cases.forEach { (transcript, expectedTime) ->
+            val driftedJson =
+                """{"rawTranscript":"$transcript","reminderText":"Call John","scheduledDate":"2026-12-07","scheduledTime":"16:00","hasExplicitDate":true}"""
+            val result = ExtractionJsonHelper.parsePayloadToResult(
+                jsonBody = driftedJson,
+                fallbackTranscript = null,
+                now = now,
+                engineLabel = "Groq",
+                usedNetwork = true
+            )
+            assertEquals("Expected exact spoken time override for: $transcript", expectedTime, result.scheduledTime)
+        }
+    }
 }

@@ -53,8 +53,14 @@ object NaturalDateParser {
         RegexOption.IGNORE_CASE
     )
 
-    private const val HOUR_WORD_PATTERN =
+    private const val HOUR_12_WORD_PATTERN =
         "(?:twelve|eleven|ten|nine|eight|seven|six|five|four|three|two|one)"
+
+    private const val HOUR_24_ONLY_WORD_PATTERN =
+        "(?:twenty[- ]three|twenty[- ]two|twenty[- ]one|twenty|nineteen|eighteen|seventeen|sixteen|fifteen|fourteen|thirteen|zero)"
+
+    private const val HOUR_24_WORD_PATTERN =
+        "(?:$HOUR_24_ONLY_WORD_PATTERN|$HOUR_12_WORD_PATTERN)"
 
     private const val TENS_COMPOUND_PATTERN =
         "(?:(?:twenty|thirty|forty|fifty)[- ](?:nine|eight|seven|six|five|four|three|two|one))"
@@ -65,13 +71,19 @@ object NaturalDateParser {
     private const val MERIDIEM_PATTERN =
         "(a\\.?\\s*m\\.?|p\\.?\\s*m\\.?)"
 
+    private const val CURRENCY_AND_UNIT_FOLLOWERS =
+        "dollars?|bucks?|euros?|pounds?|cents?|francs?|chf|usd|eur|gbp|percent|kg|grams?|lbs?|km|kilometers?|meters?|metres?|cm|mm|mb|gb|tb|ml|oz|ft|feet|inches?|miles?|degrees?|calories|mhz|ghz|hz|px"
+
+    private const val NON_TIME_FOLLOWERS =
+        "thing|things|point|points|place|places|spot|spots|location|locations|time|times|glance|minutes?|mins?|seconds?|secs?|days?|weeks?|months?|years?|items?|pieces?|people|persons?|steps?|levels?|ways?|sides?|ends?|parts?|stops?|blocks?|floors?|pages?|chapters?|shots?|tries?|attempts?|guesses?|clicks?|taps?|hundred|thousand|million|billion|$CURRENCY_AND_UNIT_FOLLOWERS"
+
     private val explicitTimeRegex = Regex(
         """\b(?:at\s+)?(\d{1,2})(?:(?::|\.)([0-5]\d)|\s+o['’]?\s*clock)?\s*$MERIDIEM_PATTERN(?![A-Za-z])""",
         RegexOption.IGNORE_CASE
     )
 
     private val wordExplicitTimeRegex = Regex(
-        """\b(?:at\s+)?($HOUR_WORD_PATTERN)(?:\s+(?:o['’]?\s*clock|($MINUTE_WORD_PATTERN)))?\s+$MERIDIEM_PATTERN(?![A-Za-z])""",
+        """\b(?:at\s+)?($HOUR_12_WORD_PATTERN)(?:\s+(?:o['’]?\s*clock|($MINUTE_WORD_PATTERN)))?\s+$MERIDIEM_PATTERN(?![A-Za-z])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -80,18 +92,83 @@ object NaturalDateParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val uhrTimeRegex = Regex(
+        """\b(?:um\s+|at\s+)?([01]?\d|2[0-3])(?:(?::|\.)([0-5]\d))?\s*uhr\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val hNotationTimeRegex = Regex(
+        """(?<!\bin\s)(?<!\bfor\s)\b(?:at\s+)?([01]?\d|2[0-3])h([0-5]\d)?\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val hoursNotationWithAtRegex = Regex(
+        """\bat\s+([01]?\d|2[0-3]|$HOUR_24_WORD_PATTERN)\s+(?:hours?|hrs?)\b(?!\s+(?:ago|later|earlier|before|after|long|straight|sleep|drive|flight|work|delay)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val bare24hHoursNotationRegex = Regex(
+        """(?<!\bin\s)(?<!\bfor\s)(?<!\babout\s)(?<!\baround\s)(?<!\bover\s)(?<!\bunder\s)(?<!\bafter\s)(?<!\bnext\s)(?<!\blast\s)(?<!\bpast\s)(?<!\bevery\s)\b(0\d|1[3-9]|2[0-3]|$HOUR_24_ONLY_WORD_PATTERN)\s+(?:hours?|hrs?)\b(?!\s+(?:ago|later|earlier|before|after|long|straight|sleep|drive|flight|work|delay)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val hundredTimeRegex = Regex(
+        """\b(?:at\s+)?([01]?\d|2[0-3]|$HOUR_24_WORD_PATTERN)\s+hundred(?:\s+(?:hours?|hrs?))?\b(?!\s*(?:$CURRENCY_AND_UNIT_FOLLOWERS|people|items?|steps?|words?|pages?)\b)(?!\s*%)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val militaryFourDigitWithContextRegex = Regex(
+        """\b(?:at\s+([01]\d|2[0-3])([0-5]\d)\b|([01]\d|2[0-3])([0-5]\d)\s*(?:hours?|hrs?)\b)(?!\s*(?:-|/|\.|(?:$CURRENCY_AND_UNIT_FOLLOWERS)\b))(?!\s*%)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val bareMilitaryFourDigitRegex = Regex(
+        """(?<![\$€£\-/.])\b(0\d|1[0-8]|2[1-3])(00|15|30|45)\b(?!\s*(?:-|/|\.|(?:$CURRENCY_AND_UNIT_FOLLOWERS|steps?|words?|pages?|items?)\b))(?!\s*%)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val dotTimeWithAtRegex = Regex(
+        """(?<![\$€£\d.])\bat\s+([01]?\d|2[0-3])\.([0-5]\d)\b(?!\.\d|\s*(?:$CURRENCY_AND_UNIT_FOLLOWERS)\b)(?!\s*%)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val bare24hDotTimeRegex = Regex(
+        """(?<![\$€£\d.vV])\b(0\d|1[3-9]|2[0-3])\.([0-5]\d)\b(?!\.\d|\s*(?:$CURRENCY_AND_UNIT_FOLLOWERS)\b)(?!\s*%)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val halfPastRegex = Regex(
+        """\b(?:at\s+)?half\s+past\s+([01]?\d|2[0-3]|$HOUR_24_WORD_PATTERN)\b(?:\s*$MERIDIEM_PATTERN(?![A-Za-z]))?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val quarterPastRegex = Regex(
+        """\b(?:at\s+)?(?:a\s+)?quarter\s+past\s+([01]?\d|2[0-3]|$HOUR_24_WORD_PATTERN)\b(?:\s*$MERIDIEM_PATTERN(?![A-Za-z]))?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val quarterToRegex = Regex(
+        """\b(?:at\s+)?(?:a\s+)?quarter\s+to\s+([01]?\d|2[0-3]|$HOUR_24_WORD_PATTERN)\b(?:\s*$MERIDIEM_PATTERN(?![A-Za-z]))?""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val oClockTimeRegex = Regex(
-        """\b(?:at\s+)?(\d{1,2}|$HOUR_WORD_PATTERN)\s+o['’]?\s*clock\b""",
+        """\b(?:at\s+)?([01]?\d|2[0-3]|$HOUR_24_WORD_PATTERN)\s+o['’]?\s*clock\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val timeHourOnlyWithAtRegex = Regex(
-        """\bat\s+(\d{1,2})\b(?!\s*(?:/|-|st|nd|rd|th|minutes?|mins?|hours?|hrs?|days?|weeks?|%|percent))""",
+        """(?<!\blook\s)(?<!\blooking\s)(?<!\blooked\s)\bat\s+([01]?\d|2[0-3])\b(?!\s*(?::|/|-|\.\d|h\b|h[0-5]\d\b|st\b|nd\b|rd\b|th\b|hours?\b|hrs?\b|uhr\b|(?:$NON_TIME_FOLLOWERS)\b))(?!\s*%)""",
         RegexOption.IGNORE_CASE
     )
 
     private val wordHourWithAtRegex = Regex(
-        """\bat\s+($HOUR_WORD_PATTERN)(?:\s+($MINUTE_WORD_PATTERN)\b|\b(?=$|[,.;:!?]|\s+(?:to|for|and|or|on|in|about|with|then|sharp|today|tomorrow|tonight|this|next|monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)\b))""",
+        """(?<!\blook\s)(?<!\blooking\s)(?<!\blooked\s)\bat\s+($HOUR_24_WORD_PATTERN)(?:\s+($MINUTE_WORD_PATTERN))?\b(?!\s*(?:hours?\b|hrs?\b|uhr\b|(?:$NON_TIME_FOLLOWERS)\b))(?!\s*%)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val bareDateFollowedBy24HourRegex = Regex(
+        """\b(?:today|tomorrow|tonight|monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)[,]?\s+(1[3-9]|2[0-3]|$HOUR_24_ONLY_WORD_PATTERN)\b(?!\s*(?::|/|-|\.\d|h\b|h[0-5]\d\b|st\b|nd\b|rd\b|th\b|hours?\b|hrs?\b|uhr\b|(?:$NON_TIME_FOLLOWERS)\b))(?!\s*%)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -224,7 +301,6 @@ object NaturalDateParser {
                     else -> rawYear
                 }
                 if (first != null && second != null) {
-                    // Prefer MM/DD when first <= 12, fallback to DD/MM if first > 12
                     val pair = if (first in 1..12 && second in 1..31) {
                         Month.of(first) to second
                     } else if (second in 1..12 && first in 1..31) {
@@ -271,8 +347,6 @@ object NaturalDateParser {
                     if (candidate == logicalToday && modifier != "this") {
                         candidate = candidate.plusWeeks(1)
                     } else if (modifier == "next" && candidate.isBefore(logicalToday.plusDays(7))) {
-                        // "next Friday" on a Monday usually means upcoming or following week;
-                        // if same day, already +7; if within same week, advance if it's <=2 days away
                         if (candidate.isEqual(logicalToday)) {
                             candidate = candidate.plusWeeks(1)
                         }
@@ -283,7 +357,7 @@ object NaturalDateParser {
             }
         }
 
-        // 5. Explicit times: "3:30 pm", "five p.m.", "5 p m", "at 15:45", "5 o'clock", "at 9", part-of-day hints
+        // 5. Explicit & spoken clock times (AM/PM, 24h colon, EU Uhr/h/dot/hours/1700/hundred, half/quarter, o'clock, at <hour>, bare date+24h)
         if (detectedTime == null) {
             explicitTimeRegex.find(trimmed)?.let { m ->
                 detectedTime = parseDigitMeridiemMatch(m)
@@ -303,6 +377,135 @@ object NaturalDateParser {
                 if (h != null && min != null) {
                     detectedTime = LocalTime.of(h, min)
                 }
+            }
+        }
+
+        if (detectedTime == null) {
+            uhrTimeRegex.find(trimmed)?.let { m ->
+                val h = m.groupValues[1].toIntOrNull()
+                val min = m.groupValues[2].toIntOrNull() ?: 0
+                if (h != null && h in 0..23 && min in 0..59) {
+                    detectedTime = resolveAmbiguousHour(h, min, trimmed, now, detectedDate, logicalToday)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            hNotationTimeRegex.find(trimmed)?.let { m ->
+                val h = m.groupValues[1].toIntOrNull()
+                val min = m.groupValues[2].toIntOrNull() ?: 0
+                if (h != null && h in 0..23 && min in 0..59) {
+                    detectedTime = resolveAmbiguousHour(h, min, trimmed, now, detectedDate, logicalToday)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            hoursNotationWithAtRegex.find(trimmed)?.let { m ->
+                val h = parseNumberWord(m.groupValues[1])
+                if (h != null && h in 0..23) {
+                    detectedTime = resolveAmbiguousHour(h, 0, trimmed, now, detectedDate, logicalToday)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            bare24hHoursNotationRegex.find(trimmed)?.let { m ->
+                val h = parseNumberWord(m.groupValues[1])
+                if (h != null && h in 0..23) {
+                    detectedTime = LocalTime.of(h, 0)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            hundredTimeRegex.find(trimmed)?.let { m ->
+                val h = parseNumberWord(m.groupValues[1])
+                if (h != null && h in 0..23 && (h == 0 || h >= 13 || m.value.lowercase().startsWith("at ") || m.value.lowercase().contains("hour") || m.value.lowercase().contains("hr"))) {
+                    detectedTime = resolveAmbiguousHour(h, 0, trimmed, now, detectedDate, logicalToday)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            militaryFourDigitWithContextRegex.find(trimmed)?.let { m ->
+                val h = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull()
+                val min = (m.groupValues[2].ifEmpty { m.groupValues[4] }).toIntOrNull()
+                if (h != null && min != null && h in 0..23 && min in 0..59) {
+                    detectedTime = LocalTime.of(h, min)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            bareMilitaryFourDigitRegex.find(trimmed)?.let { m ->
+                val h = m.groupValues[1].toIntOrNull()
+                val min = m.groupValues[2].toIntOrNull()
+                if (h != null && min != null && h in 0..23 && min in 0..59) {
+                    detectedTime = LocalTime.of(h, min)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            dotTimeWithAtRegex.find(trimmed)?.let { m ->
+                val h = m.groupValues[1].toIntOrNull()
+                val min = m.groupValues[2].toIntOrNull()
+                if (h != null && min != null && h in 0..23 && min in 0..59) {
+                    detectedTime = resolveAmbiguousHour(h, min, trimmed, now, detectedDate, logicalToday)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            bare24hDotTimeRegex.find(trimmed)?.let { m ->
+                val h = m.groupValues[1].toIntOrNull()
+                val min = m.groupValues[2].toIntOrNull()
+                if (h != null && min != null && h in 0..23 && min in 0..59) {
+                    detectedTime = LocalTime.of(h, min)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            halfPastRegex.find(trimmed)?.let { m ->
+                detectedTime = parseRelativePastOrToMatch(
+                    hourToken = m.groupValues[1],
+                    meridiemToken = m.groupValues[2],
+                    minuteOffset = 30,
+                    transcript = trimmed,
+                    now = now,
+                    detectedDate = detectedDate,
+                    logicalToday = logicalToday
+                )
+            }
+        }
+
+        if (detectedTime == null) {
+            quarterPastRegex.find(trimmed)?.let { m ->
+                detectedTime = parseRelativePastOrToMatch(
+                    hourToken = m.groupValues[1],
+                    meridiemToken = m.groupValues[2],
+                    minuteOffset = 15,
+                    transcript = trimmed,
+                    now = now,
+                    detectedDate = detectedDate,
+                    logicalToday = logicalToday
+                )
+            }
+        }
+
+        if (detectedTime == null) {
+            quarterToRegex.find(trimmed)?.let { m ->
+                detectedTime = parseRelativePastOrToMatch(
+                    hourToken = m.groupValues[1],
+                    meridiemToken = m.groupValues[2],
+                    minuteOffset = -15,
+                    transcript = trimmed,
+                    now = now,
+                    detectedDate = detectedDate,
+                    logicalToday = logicalToday
+                )
             }
         }
 
@@ -328,8 +531,17 @@ object NaturalDateParser {
             wordHourWithAtRegex.find(trimmed)?.let { m ->
                 val h = parseNumberWord(m.groupValues[1])
                 val min = m.groupValues[2].takeIf { it.isNotBlank() }?.let(::parseMinuteWord) ?: 0
-                if (h != null && h in 1..12 && min in 0..59) {
+                if (h != null && h in 0..23 && min in 0..59) {
                     detectedTime = resolveAmbiguousHour(h, min, trimmed, now, detectedDate, logicalToday)
+                }
+            }
+        }
+
+        if (detectedTime == null) {
+            bareDateFollowedBy24HourRegex.find(trimmed)?.let { m ->
+                val h = parseNumberWord(m.groupValues[1])
+                if (h != null && h in 13..23) {
+                    detectedTime = LocalTime.of(h, 0)
                 }
             }
         }
@@ -362,71 +574,219 @@ object NaturalDateParser {
     }
 
     /**
-     * Parses a standalone explicit clock-time string (e.g. "5:00 PM", "5 p.m.", "17:00")
-     * returned by an LLM or spoken transcript.
+     * Parses a standalone explicit clock-time string (e.g. "5:00 PM", "5 p.m.", "17:00",
+     * "17.00", "17h30", "17 Uhr", "1700") returned by an LLM or spoken transcript.
      */
     internal fun parseExplicitClockTimeOrNull(raw: String?): LocalTime? {
         val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         explicitTimeRegex.matchEntire(trimmed)?.let { return parseDigitMeridiemMatch(it) }
         wordExplicitTimeRegex.matchEntire(trimmed)?.let { return parseWordMeridiemMatch(it) }
-        time24hRegex.matchEntire(trimmed)?.let { m ->
-            val h = m.groupValues[1].toIntOrNull()
-            val min = m.groupValues[2].toIntOrNull()
-            if (h != null && min != null) return LocalTime.of(h, min)
+        return matchExplicitNumericClockTime(trimmed)
+    }
+
+    private fun matchExplicitNumericClockTime(trimmed: String): LocalTime? {
+        val hourMinRegexes = listOf(
+            time24hRegex,
+            dotTimeWithAtRegex,
+            bare24hDotTimeRegex,
+            bareMilitaryFourDigitRegex
+        )
+        for (regex in hourMinRegexes) {
+            regex.matchEntire(trimmed)?.let { m ->
+                localTimeOrNull(m.groupValues[1].toIntOrNull(), m.groupValues[2].toIntOrNull())?.let { return it }
+            }
+        }
+        for (regex in listOf(uhrTimeRegex, hNotationTimeRegex)) {
+            regex.matchEntire(trimmed)?.let { m ->
+                localTimeOrNull(m.groupValues[1].toIntOrNull(), m.groupValues[2].toIntOrNull() ?: 0)?.let { return it }
+            }
+        }
+        militaryFourDigitWithContextRegex.matchEntire(trimmed)?.let { m ->
+            val h = m.groupValues[1].ifEmpty { m.groupValues[3] }.toIntOrNull()
+            val min = m.groupValues[2].ifEmpty { m.groupValues[4] }.toIntOrNull()
+            return localTimeOrNull(h, min)
         }
         return null
     }
 
+    private fun localTimeOrNull(hour: Int?, minute: Int?): LocalTime? =
+        if (hour != null && minute != null && hour in 0..23 && minute in 0..59) {
+            LocalTime.of(hour, minute)
+        } else {
+            null
+        }
+
+    private fun isUnambiguous24h(hour: Int, hourToken: String): Boolean =
+        hour == 0 || hour >= 13 || (hourToken.length == 2 && hourToken.startsWith("0"))
+
     /**
      * Returns the exact local wall-clock [LocalTime] when [rawTranscript] contains a single
-     * unambiguous spoken clock time (explicit AM/PM or unambiguous 24h HH:mm) with no relative
-     * offset words (such as "before"/"after"). Guards against LLM timezone-offset drift.
+     * unambiguous spoken clock time (explicit AM/PM or unambiguous 24h expression such as
+     * "17:00", "at 17", "at seventeen", "17.00", "17h", "17h30", "at 17 hours", "1700",
+     * "17 Uhr", "seventeen o'clock") with no relative offset words (such as "before"/"after").
+     * Guards against LLM timezone-offset drift.
      */
     internal fun extractSingleUnambiguousClockTime(rawTranscript: String): LocalTime? {
         val trimmed = rawTranscript.trim()
-        if (trimmed.isEmpty()) return null
-        if (relativeAnchorRegex.containsMatchIn(trimmed)) return null
+        if (trimmed.isEmpty() || relativeAnchorRegex.containsMatchIn(trimmed)) return null
         if (halfHourDurationRegex.containsMatchIn(trimmed) || relativeDurationRegex.containsMatchIn(trimmed)) {
             return null
         }
 
         val unambiguousSpans = mutableListOf<Pair<IntRange, LocalTime>>()
-
         fun addMatch(range: IntRange, time: LocalTime) {
             if (unambiguousSpans.none { (existing, _) -> existing.first <= range.last && range.first <= existing.last }) {
                 unambiguousSpans.add(range to time)
             }
         }
 
+        collectMeridiemUnambiguousSpans(trimmed, ::addMatch)
+        collectNumeric24hUnambiguousSpans(trimmed, ::addMatch)
+        collectWordAndHourUnambiguousSpans(trimmed, ::addMatch)
+
+        if (unambiguousSpans.size != 1) return null
+        val (onlyRange, onlyTime) = unambiguousSpans.single()
+        return if (hasNonOverlappingTimeMention(trimmed, onlyRange)) null else onlyTime
+    }
+
+    private fun collectMeridiemUnambiguousSpans(
+        trimmed: String,
+        addMatch: (IntRange, LocalTime) -> Unit
+    ) {
         explicitTimeRegex.findAll(trimmed).forEach { m ->
             parseDigitMeridiemMatch(m)?.let { addMatch(m.range, it) }
         }
         wordExplicitTimeRegex.findAll(trimmed).forEach { m ->
             parseWordMeridiemMatch(m)?.let { addMatch(m.range, it) }
         }
-        time24hRegex.findAll(trimmed).forEach { m ->
-            val hourText = m.groupValues[1]
-            val h = hourText.toIntOrNull()
-            val min = m.groupValues[2].toIntOrNull()
-            if (h != null && min != null && (h == 0 || h >= 13 || hourText.startsWith("0"))) {
-                addMatch(m.range, LocalTime.of(h, min))
+    }
+
+    private fun collectNumeric24hUnambiguousSpans(
+        trimmed: String,
+        addMatch: (IntRange, LocalTime) -> Unit
+    ) {
+        val strictHourMinRegexes = listOf(
+            time24hRegex,
+            bareMilitaryFourDigitRegex,
+            dotTimeWithAtRegex,
+            bare24hDotTimeRegex
+        )
+        strictHourMinRegexes.forEach { regex ->
+            regex.findAll(trimmed).forEach { m ->
+                addUnambiguous24hMatch(m.range, m.groupValues[1], m.groupValues[2].toIntOrNull(), addMatch)
             }
         }
+        listOf(uhrTimeRegex, hNotationTimeRegex).forEach { regex ->
+            regex.findAll(trimmed).forEach { m ->
+                addUnambiguous24hMatch(m.range, m.groupValues[1], m.groupValues[2].toIntOrNull() ?: 0, addMatch)
+            }
+        }
+        militaryFourDigitWithContextRegex.findAll(trimmed).forEach { m ->
+            val hourText = m.groupValues[1].ifEmpty { m.groupValues[3] }
+            val min = m.groupValues[2].ifEmpty { m.groupValues[4] }.toIntOrNull()
+            addUnambiguous24hMatch(m.range, hourText, min, addMatch)
+        }
+    }
 
-        if (unambiguousSpans.size != 1) return null
-        val (onlyRange, onlyTime) = unambiguousSpans.single()
+    private fun collectWordAndHourUnambiguousSpans(
+        trimmed: String,
+        addMatch: (IntRange, LocalTime) -> Unit
+    ) {
+        val zeroMinWordRegexes = listOf(
+            hoursNotationWithAtRegex,
+            bare24hHoursNotationRegex,
+            hundredTimeRegex,
+            oClockTimeRegex,
+            timeHourOnlyWithAtRegex
+        )
+        zeroMinWordRegexes.forEach { regex ->
+            regex.findAll(trimmed).forEach { m ->
+                val token = m.groupValues[1]
+                val h = parseNumberWord(token)
+                if (h != null && isUnambiguous24h(h, token)) {
+                    localTimeOrNull(h, 0)?.let { addMatch(m.range, it) }
+                }
+            }
+        }
+        wordHourWithAtRegex.findAll(trimmed).forEach { m ->
+            val token = m.groupValues[1]
+            val h = parseNumberWord(token)
+            val min = m.groupValues[2].takeIf { it.isNotBlank() }?.let(::parseMinuteWord) ?: 0
+            if (h != null && isUnambiguous24h(h, token)) {
+                localTimeOrNull(h, min)?.let { addMatch(m.range, it) }
+            }
+        }
+        bareDateFollowedBy24HourRegex.findAll(trimmed).forEach { m ->
+            val h = parseNumberWord(m.groupValues[1])
+            if (h != null && h in 13..23) addMatch(m.range, LocalTime.of(h, 0))
+        }
+    }
 
-        fun overlapsOnly(range: IntRange): Boolean =
-            onlyRange.first <= range.last && range.first <= onlyRange.last
+    private fun addUnambiguous24hMatch(
+        range: IntRange,
+        hourText: String,
+        minute: Int?,
+        addMatch: (IntRange, LocalTime) -> Unit
+    ) {
+        val h = hourText.toIntOrNull() ?: return
+        if (isUnambiguous24h(h, hourText)) {
+            localTimeOrNull(h, minute)?.let { addMatch(range, it) }
+        }
+    }
 
-        val hasOtherTimeMention =
-            time24hRegex.findAll(trimmed).any { !overlapsOnly(it.range) } ||
-                oClockTimeRegex.findAll(trimmed).any { !overlapsOnly(it.range) } ||
-                timeHourOnlyWithAtRegex.findAll(trimmed).any { !overlapsOnly(it.range) } ||
-                wordHourWithAtRegex.findAll(trimmed).any { !overlapsOnly(it.range) } ||
-                Regex("""\b(?:noon|midnight)\b""", RegexOption.IGNORE_CASE).findAll(trimmed).any { !overlapsOnly(it.range) }
+    private fun hasNonOverlappingTimeMention(trimmed: String, onlyRange: IntRange): Boolean {
+        val allTimeRegexes = listOf(
+            time24hRegex,
+            uhrTimeRegex,
+            hNotationTimeRegex,
+            hoursNotationWithAtRegex,
+            bare24hHoursNotationRegex,
+            hundredTimeRegex,
+            militaryFourDigitWithContextRegex,
+            bareMilitaryFourDigitRegex,
+            dotTimeWithAtRegex,
+            bare24hDotTimeRegex,
+            halfPastRegex,
+            quarterPastRegex,
+            quarterToRegex,
+            oClockTimeRegex,
+            timeHourOnlyWithAtRegex,
+            wordHourWithAtRegex,
+            bareDateFollowedBy24HourRegex,
+            Regex("""\b(?:noon|midnight)\b""", RegexOption.IGNORE_CASE)
+        )
+        return allTimeRegexes.any { regex ->
+            regex.findAll(trimmed).any { m ->
+                onlyRange.first > m.range.last || m.range.first > onlyRange.last
+            }
+        }
+    }
 
-        return if (hasOtherTimeMention) null else onlyTime
+    private fun parseRelativePastOrToMatch(
+        hourToken: String,
+        meridiemToken: String,
+        minuteOffset: Long,
+        transcript: String,
+        now: ZonedDateTime,
+        detectedDate: LocalDate?,
+        logicalToday: LocalDate
+    ): LocalTime? {
+        val rawHour = parseNumberWord(hourToken) ?: return null
+        if (rawHour !in 0..23) return null
+        if (meridiemToken.isNotBlank()) {
+            val anchor = to24HourTime(rawHour, 0, normalizeMeridiem(meridiemToken)) ?: return null
+            return anchor.plusMinutes(minuteOffset)
+        }
+        if (rawHour == 0 || rawHour >= 13) {
+            return LocalTime.of(rawHour, 0).plusMinutes(minuteOffset)
+        }
+        return if (minuteOffset >= 0L) {
+            resolveAmbiguousHour(rawHour, minuteOffset.toInt(), transcript, now, detectedDate, logicalToday)
+        } else {
+            val adjustedHour = if (rawHour == 1) 12 else rawHour - 1
+            val adjustedMinute = (60L + minuteOffset).toInt()
+            resolveAmbiguousHour(adjustedHour, adjustedMinute, transcript, now, detectedDate, logicalToday)
+        }
     }
 
     private fun parseDigitMeridiemMatch(match: MatchResult): LocalTime? {
@@ -566,33 +926,59 @@ object NaturalDateParser {
         else -> null
     }
 
-    private fun parseNumberWord(token: String): Int? = token.toIntOrNull() ?: when (token.lowercase()) {
-        "a", "an", "one" -> 1
-        "two" -> 2
-        "three" -> 3
-        "four" -> 4
-        "five" -> 5
-        "six" -> 6
-        "seven" -> 7
-        "eight" -> 8
-        "nine" -> 9
-        "ten" -> 10
-        "eleven" -> 11
-        "twelve" -> 12
-        "thirteen" -> 13
-        "fourteen" -> 14
-        "fifteen" -> 15
-        "sixteen" -> 16
-        "seventeen" -> 17
-        "eighteen" -> 18
-        "nineteen" -> 19
-        "twenty" -> 20
-        "twenty-five", "twenty five" -> 25
-        "thirty" -> 30
-        "forty" -> 40
-        "forty-five", "forty five" -> 45
-        "fifty" -> 50
-        "sixty" -> 60
-        else -> null
+    private fun parseNumberWord(token: String): Int? {
+        val cleaned = token.trim().lowercase()
+        cleaned.toIntOrNull()?.let { return it }
+        when (cleaned) {
+            "zero" -> return 0
+            "a", "an", "one" -> return 1
+            "two" -> return 2
+            "three" -> return 3
+            "four" -> return 4
+            "five" -> return 5
+            "six" -> return 6
+            "seven" -> return 7
+            "eight" -> return 8
+            "nine" -> return 9
+            "ten" -> return 10
+            "eleven" -> return 11
+            "twelve" -> return 12
+            "thirteen" -> return 13
+            "fourteen" -> return 14
+            "fifteen" -> return 15
+            "sixteen" -> return 16
+            "seventeen" -> return 17
+            "eighteen" -> return 18
+            "nineteen" -> return 19
+            "twenty" -> return 20
+            "thirty" -> return 30
+            "forty" -> return 40
+            "fifty" -> return 50
+            "sixty" -> return 60
+        }
+        val parts = cleaned.split('-', ' ').filter { it.isNotBlank() }
+        if (parts.size == 2) {
+            val tens = when (parts[0]) {
+                "twenty" -> 20
+                "thirty" -> 30
+                "forty" -> 40
+                "fifty" -> 50
+                else -> null
+            }
+            val units = when (parts[1]) {
+                "one" -> 1
+                "two" -> 2
+                "three" -> 3
+                "four" -> 4
+                "five" -> 5
+                "six" -> 6
+                "seven" -> 7
+                "eight" -> 8
+                "nine" -> 9
+                else -> null
+            }
+            if (tens != null && units != null) return tens + units
+        }
+        return null
     }
 }

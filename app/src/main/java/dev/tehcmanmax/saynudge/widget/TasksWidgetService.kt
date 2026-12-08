@@ -3,6 +3,7 @@ package dev.tehcmanmax.saynudge.widget
 import android.content.Context
 import android.content.Intent
 import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import androidx.compose.ui.graphics.toArgb
@@ -10,7 +11,6 @@ import dev.tehcmanmax.saynudge.R
 import dev.tehcmanmax.saynudge.SaynudgeApplication
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
-import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
@@ -18,6 +18,27 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val WIDGET_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+private val WIDGET_DAY_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
+
+/**
+ * Pure, JVM-testable helper formatting the widget's scheduled time badge.
+ * Returns null for untimed reminders (never displays reset-time wording).
+ */
+internal fun formatWidgetTimeBadge(
+    reminder: ReminderEntity,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone)
+): String? {
+    val notifyMillis = reminder.notifyAtMillis ?: return null
+    val notifyZoned = Instant.ofEpochMilli(notifyMillis).atZone(zone)
+    return if (notifyZoned.toLocalDate() == today) {
+        WIDGET_TIME_FMT.format(notifyZoned)
+    } else {
+        WIDGET_DAY_TIME_FMT.format(notifyZoned)
+    }
+}
 
 class TasksWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
@@ -27,11 +48,6 @@ class TasksWidgetService : RemoteViewsService() {
 private class TasksWidgetViewsFactory(
     private val context: Context
 ) : RemoteViewsService.RemoteViewsFactory {
-
-    companion object {
-        private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-        private val DAY_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
-    }
 
     private var items: List<ReminderEntity> = emptyList()
     private var settings: AppSettings = AppSettings()
@@ -81,13 +97,16 @@ private class TasksWidgetViewsFactory(
         views.setTextColor(R.id.widget_item_title, palette.textPrimary.toArgb())
         views.setTextViewTextSize(R.id.widget_item_title, TypedValue.COMPLEX_UNIT_SP, sizePreset.titleSp)
 
-        val timeBadge = formatMinimalTimeBadge(reminder, settings)
-        views.setTextViewText(R.id.widget_item_time, timeBadge)
-        views.setTextColor(
-            R.id.widget_item_time,
-            if (reminder.notifyAtMillis != null) palette.accent.toArgb() else palette.textSecondary.toArgb()
-        )
-        views.setTextViewTextSize(R.id.widget_item_time, TypedValue.COMPLEX_UNIT_SP, sizePreset.metaSp)
+        val timeBadge = formatWidgetTimeBadge(reminder)
+        if (timeBadge != null) {
+            views.setViewVisibility(R.id.widget_item_time, View.VISIBLE)
+            views.setTextViewText(R.id.widget_item_time, timeBadge)
+            views.setTextColor(R.id.widget_item_time, palette.accent.toArgb())
+            views.setTextViewTextSize(R.id.widget_item_time, TypedValue.COMPLEX_UNIT_SP, sizePreset.metaSp)
+        } else {
+            views.setTextViewText(R.id.widget_item_time, "")
+            views.setViewVisibility(R.id.widget_item_time, View.GONE)
+        }
         views.setInt(R.id.widget_item_dot, "setColorFilter", palette.accent.toArgb())
 
         val fillIn = Intent().apply {
@@ -105,20 +124,4 @@ private class TasksWidgetViewsFactory(
     override fun getItemId(position: Int): Long = items.getOrNull(position)?.id ?: position.toLong()
 
     override fun hasStableIds(): Boolean = true
-
-    private fun formatMinimalTimeBadge(reminder: ReminderEntity, currentSettings: AppSettings): String {
-        val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
-        val notifyMillis = reminder.notifyAtMillis
-        return if (notifyMillis != null) {
-            val notifyZoned = Instant.ofEpochMilli(notifyMillis).atZone(zone)
-            if (notifyZoned.toLocalDate() == today) {
-                TIME_FMT.format(notifyZoned)
-            } else {
-                DAY_TIME_FMT.format(notifyZoned)
-            }
-        } else {
-            "↻ ${ReminderLifecyclePolicy.formatResetTime(currentSettings.resetTime)}"
-        }
-    }
 }
