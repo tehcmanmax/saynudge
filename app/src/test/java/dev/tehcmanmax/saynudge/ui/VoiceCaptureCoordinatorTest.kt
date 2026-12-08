@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -176,6 +177,232 @@ class VoiceCaptureCoordinatorTest {
             )
         } finally {
             audioFile.delete()
+        }
+    }
+
+    @Test
+    fun consecutiveHardwareToggleCaptureCyclesUpdateBannerWithoutStrayMicRelease() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val appScope = TestScope(dispatcher)
+        val audioFile1 = File.createTempFile("saynudge_cycle1", ".wav")
+        val audioFile2 = File.createTempFile("saynudge_cycle2", ".wav")
+        try {
+            var recording = false
+            var activeFile: File? = null
+            var cycleIndex = 0
+            var stopPlaybackCalls = 0
+            var releaseImmediateCalls = 0
+            var wakeLockAcquired = 0
+            var wakeLockReleased = 0
+            val savedItems = mutableListOf<ReminderEntity>()
+            val clipGates = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+
+            val coordinator = VoiceCaptureCoordinator(
+                appScope = appScope,
+                isRecordingNow = { recording },
+                hasActiveCapture = { recording || activeFile != null },
+                startHardwareRecording = {
+                    val file = if (cycleIndex == 0) audioFile1 else audioFile2
+                    activeFile = file
+                    recording = true
+                    true
+                },
+                beginStopForSave = {
+                    val file = activeFile ?: return@VoiceCaptureCoordinator null
+                    activeFile = null
+                    recording = false
+                    PendingStopSession(job = null, file = file, durationMs = 1_800L)
+                },
+                awaitClip = { session ->
+                    val gate = clipGates[cycleIndex]
+                    gate.await()
+                    RecordedAudioClip(file = session.file, durationMs = session.durationMs)
+                },
+                releaseHardwareImmediate = { releaseImmediateCalls++ },
+                stopAudioPlayback = { stopPlaybackCalls++ },
+                currentSettings = { AppSettings(offlineMode = true) },
+                processAudio = { _, _, _ ->
+                    val title = if (cycleIndex == 0) "Buy milk" else "Email dentist"
+                    TranscriptionResult(
+                        rawTranscript = title,
+                        reminderTitle = title,
+                        scheduledDate = null,
+                        scheduledTime = null,
+                        hasExplicitDate = false,
+                        engineLabel = "Offline Test",
+                        usedNetwork = false
+                    )
+                },
+                saveReminder = { file, durationMs, transcription, createdAt ->
+                    val id = 101L + cycleIndex
+                    ReminderEntity(
+                        id = id,
+                        title = transcription.reminderTitle,
+                        rawTranscript = transcription.rawTranscript,
+                        audioFilePath = file.absolutePath,
+                        audioDurationMs = durationMs,
+                        createdAtMillis = createdAt.toInstant().toEpochMilli(),
+                        expiresAtMillis = createdAt.plusHours(3).toInstant().toEpochMilli()
+                    ).also { savedItems.add(it) }
+                },
+                acquireSaveWakeLock = {
+                    wakeLockAcquired++
+                    { wakeLockReleased++ }
+                },
+                nowProvider = { fixedNow }
+            )
+
+            // Cycle 1: start via Vol+ & Vol-, stop via Vol+ & Vol-
+            coordinator.toggleRecordingFromHardwareTrigger()
+            assertTrue(recording)
+            assertEquals(1, stopPlaybackCalls)
+            assertNull(coordinator.lastCaptured.value)
+
+            coordinator.toggleRecordingFromHardwareTrigger()
+            assertFalse(recording)
+            assertTrue(coordinator.isProcessing.value)
+            assertEquals(1, wakeLockAcquired)
+            assertEquals(0, wakeLockReleased)
+
+            // Duplicate toggle while processing must not start a competing recording
+            coordinator.toggleRecordingFromHardwareTrigger()
+            assertFalse(recording)
+            assertEquals(1, stopPlaybackCalls)
+
+            clipGates[0].complete(Unit)
+            testScheduler.advanceUntilIdle()
+
+            assertFalse(coordinator.isProcessing.value)
+            assertEquals(1, wakeLockReleased)
+            assertEquals(101L, coordinator.lastCaptured.value?.reminder?.id)
+            assertEquals("Buy milk", coordinator.lastCaptured.value?.reminder?.title)
+
+            // Editing while staying open updates the visible banner cleanly
+            val editedFirst = savedItems.first().copy(title = "Buy oat milk")
+            coordinator.onReminderUpdated(editedFirst)
+            assertEquals("Buy oat milk", coordinator.lastCaptured.value?.reminder?.title)
+
+            // Cycle 2 on the same open capture screen: start & finish second reminder
+            cycleIndex = 1
+            coordinator.toggleRecordingFromHardwareTrigger()
+            assertTrue(recording)
+            assertEquals(2, stopPlaybackCalls)
+            assertNull(coordinator.lastCaptured.value)
+
+            coordinator.toggleRecordingFromHardwareTrigger()
+            assertFalse(recording)
+            assertTrue(coordinator.isProcessing.value)
+            assertEquals(2, wakeLockAcquired)
+            assertEquals(1, wakeLockReleased)
+
+            clipGates[1].complete(Unit)
+            testScheduler.advanceUntilIdle()
+
+            assertFalse(coordinator.isProcessing.value)
+            assertEquals(2, wakeLockReleased)
+            assertEquals(2, savedItems.size)
+            assertEquals(102L, coordinator.lastCaptured.value?.reminder?.id)
+            assertEquals("Email dentist", coordinator.lastCaptured.value?.reminder?.title)
+            assertEquals(0, releaseImmediateCalls)
+        } finally {
+            audioFile1.delete()
+            audioFile2.delete()
+        }
+    }
+
+    @Test
+    fun shortSilentClipShowsWarningAndAllowsImmediateNextCapture() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val appScope = TestScope(dispatcher)
+        val audioFile1 = File.createTempFile("saynudge_short", ".wav")
+        val audioFile2 = File.createTempFile("saynudge_valid", ".wav")
+        try {
+            var recording = false
+            var activeFile: File? = null
+            var attempt = 0
+            var releaseImmediateCalls = 0
+            var wakeLockAcquired = 0
+            var wakeLockReleased = 0
+
+            val coordinator = VoiceCaptureCoordinator(
+                appScope = appScope,
+                isRecordingNow = { recording },
+                hasActiveCapture = { recording || activeFile != null },
+                startHardwareRecording = {
+                    activeFile = if (attempt == 0) audioFile1 else audioFile2
+                    recording = true
+                    true
+                },
+                beginStopForSave = {
+                    val file = activeFile ?: return@VoiceCaptureCoordinator null
+                    activeFile = null
+                    recording = false
+                    PendingStopSession(job = null, file = file, durationMs = if (attempt == 0) 120L else 1_600L)
+                },
+                awaitClip = { session ->
+                    if (attempt == 0) null else RecordedAudioClip(file = session.file, durationMs = session.durationMs)
+                },
+                releaseHardwareImmediate = { releaseImmediateCalls++ },
+                stopAudioPlayback = {},
+                currentSettings = { AppSettings(offlineMode = true) },
+                processAudio = { _, _, _ ->
+                    TranscriptionResult(
+                        rawTranscript = "Call Sam",
+                        reminderTitle = "Call Sam",
+                        scheduledDate = null,
+                        scheduledTime = null,
+                        hasExplicitDate = false,
+                        engineLabel = "Offline Test",
+                        usedNetwork = false
+                    )
+                },
+                saveReminder = { file, durationMs, transcription, createdAt ->
+                    ReminderEntity(
+                        id = 202L,
+                        title = transcription.reminderTitle,
+                        rawTranscript = transcription.rawTranscript,
+                        audioFilePath = file.absolutePath,
+                        audioDurationMs = durationMs,
+                        createdAtMillis = createdAt.toInstant().toEpochMilli(),
+                        expiresAtMillis = createdAt.plusHours(3).toInstant().toEpochMilli()
+                    )
+                },
+                acquireSaveWakeLock = {
+                    wakeLockAcquired++
+                    { wakeLockReleased++ }
+                },
+                nowProvider = { fixedNow }
+            )
+
+            // Attempt 1: too-short clip warns and leaves coordinator idle/ready
+            assertTrue(coordinator.startRecording())
+            assertNotNull(coordinator.stopAndProcessRecording())
+            testScheduler.advanceUntilIdle()
+
+            assertFalse(coordinator.isProcessing.value)
+            assertNull(coordinator.lastCaptured.value)
+            assertEquals("Speak briefly before finishing the recording.", coordinator.statusMessage.value)
+            assertEquals(1, wakeLockAcquired)
+            assertEquals(1, wakeLockReleased)
+
+            coordinator.consumeStatusMessage()
+            assertNull(coordinator.statusMessage.value)
+
+            // Attempt 2: immediate follow-up recording succeeds cleanly
+            attempt = 1
+            coordinator.toggleRecordingFromHardwareTrigger()
+            coordinator.toggleRecordingFromHardwareTrigger()
+            testScheduler.advanceUntilIdle()
+
+            assertFalse(coordinator.isProcessing.value)
+            assertEquals(202L, coordinator.lastCaptured.value?.reminder?.id)
+            assertEquals("Call Sam", coordinator.lastCaptured.value?.reminder?.title)
+            assertEquals(2, wakeLockAcquired)
+            assertEquals(2, wakeLockReleased)
+            assertEquals(0, releaseImmediateCalls)
+        } finally {
+            audioFile1.delete()
+            audioFile2.delete()
         }
     }
 }

@@ -147,8 +147,14 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(settings.themePreset) {
                 applySaynudgeSystemBars(isLight = settings.themePreset.isLight)
             }
-            LaunchedEffect(isRecording, isProcessing) {
-                setKeepScreenOn(isRecording || isProcessing)
+            LaunchedEffect(isRecording, isProcessing, playingId) {
+                setKeepScreenOn(
+                    CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                        isRecording = isRecording,
+                        isProcessing = isProcessing,
+                        isPlayingAudio = playingId != null
+                    )
+                )
             }
             LaunchedEffect(statusMsg) {
                 statusMsg?.let {
@@ -388,6 +394,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         HardwareTriggerBus.onHostResumed(hostToken)
         refreshPermissionStates()
+        setKeepScreenOn(
+            CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
+                isRecording = viewModel.recorder.isRecording.value,
+                isProcessing = viewModel.isProcessing.value,
+                isPlayingAudio = viewModel.playingReminderId.value != null
+            )
+        )
     }
 
     override fun onPause() {
