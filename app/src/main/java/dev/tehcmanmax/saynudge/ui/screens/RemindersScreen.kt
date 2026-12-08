@@ -27,9 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +82,8 @@ private val CARD_SHAPE = RoundedCornerShape(18.dp)
 private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.35f
 private const val SWIPE_FADE_START_FRACTION = 0.65f
 internal const val CLEAR_ALL_BUTTON_LABEL = "Clear All"
+internal const val SHARE_AUDIO_AND_TEXT_CONTENT_DESCRIPTION = "Share audio and text"
+internal const val EXPORT_ICS_CONTENT_DESCRIPTION = "Export .ics"
 
 internal fun shouldShowClearAllAction(reminders: List<ReminderEntity>): Boolean =
     reminders.isNotEmpty()
@@ -107,6 +110,7 @@ fun RemindersScreen(
     playingReminderId: Long?,
     onPlayToggle: (ReminderEntity) -> Unit,
     onEdit: (ReminderEntity) -> Unit,
+    onShareReminder: (ReminderEntity) -> Unit,
     onShareIcs: (ReminderEntity) -> Unit,
     onMoveToBin: (Long) -> Unit,
     onClearAll: () -> Unit,
@@ -207,6 +211,7 @@ fun RemindersScreen(
                             isPlaying = playingReminderId == reminder.id,
                             onPlayToggle = { onPlayToggle(reminder) },
                             onEdit = { onEdit(reminder) },
+                            onShareReminder = { onShareReminder(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
                             onComplete = { onMoveToBin(reminder.id) },
                             modifier = Modifier.animateItem()
@@ -225,6 +230,7 @@ fun RemindersScreen(
                             isPlaying = playingReminderId == reminder.id,
                             onPlayToggle = { onPlayToggle(reminder) },
                             onEdit = { onEdit(reminder) },
+                            onShareReminder = { onShareReminder(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
                             onComplete = { onMoveToBin(reminder.id) },
                             modifier = Modifier.animateItem()
@@ -254,6 +260,7 @@ private fun ActiveReminderCard(
     isPlaying: Boolean,
     onPlayToggle: () -> Unit,
     onEdit: () -> Unit,
+    onShareReminder: () -> Unit,
     onShareIcs: () -> Unit,
     onComplete: () -> Unit,
     modifier: Modifier = Modifier
@@ -388,10 +395,18 @@ private fun ActiveReminderCard(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onShareReminder, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = SHARE_AUDIO_AND_TEXT_CONTENT_DESCRIPTION,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                         IconButton(onClick = onShareIcs, modifier = Modifier.size(32.dp)) {
                             Icon(
-                                imageVector = Icons.Rounded.IosShare,
-                                contentDescription = "Export .ics",
+                                imageVector = Icons.Rounded.Event,
+                                contentDescription = EXPORT_ICS_CONTENT_DESCRIPTION,
                                 tint = palette.textSecondary,
                                 modifier = Modifier.size(17.dp)
                             )

@@ -12,7 +12,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,11 +30,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +44,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +83,7 @@ fun CaptureScreen(
     onFinishRecording: () -> Unit,
     onPlayReminder: (ReminderEntity) -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
+    onShareReminder: (ReminderEntity) -> Unit,
     onUndoToBin: (Long) -> Unit,
     onDismissBanner: () -> Unit,
     onCloseLockScreen: (() -> Unit)? = null,
@@ -199,6 +206,7 @@ fun CaptureScreen(
                     isPlaying = playingReminderId == banner.reminder.id,
                     onPlay = { onPlayReminder(banner.reminder) },
                     onEdit = { onEditReminder(banner.reminder) },
+                    onShare = { onShareReminder(banner.reminder) },
                     onMoveToBin = { onUndoToBin(banner.reminder.id) },
                     onDismiss = onDismissBanner
                 )
@@ -237,6 +245,7 @@ private fun CapturedConfirmationCard(
     isPlaying: Boolean,
     onPlay: () -> Unit,
     onEdit: () -> Unit,
+    onShare: () -> Unit,
     onMoveToBin: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -324,37 +333,60 @@ private fun CapturedConfirmationCard(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+            // Compact Play/Stop · Share · Edit · Bin row: tight padding + weight(fill = false) keeps all
+            // four actions on one line (ellipsizing labels if needed) on narrow 360dp screens.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onPlay) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isPlaying) "Stop" else "Play")
-                }
-                TextButton(onClick = onEdit) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Edit")
-                }
-                TextButton(onClick = onMoveToBin) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = palette.danger,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Bin", color = palette.danger)
-                }
+                CompactCardAction(
+                    icon = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    label = if (isPlaying) "Stop" else "Play",
+                    onClick = onPlay
+                )
+                CompactCardAction(icon = Icons.Rounded.Share, label = CAPTURE_SHARE_ACTION_LABEL, onClick = onShare)
+                CompactCardAction(icon = Icons.Rounded.Edit, label = "Edit", onClick = onEdit)
+                CompactCardAction(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = "Bin",
+                    onClick = onMoveToBin,
+                    tint = palette.danger
+                )
             }
         }
+    }
+}
+
+internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
+private val COMPACT_ACTION_PADDING = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+
+@Composable
+private fun RowScope.CompactCardAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    tint: Color = Color.Unspecified
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = COMPACT_ACTION_PADDING,
+        modifier = Modifier.weight(1f, fill = false)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = tint,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

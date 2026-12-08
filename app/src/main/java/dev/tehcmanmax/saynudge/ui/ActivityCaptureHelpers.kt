@@ -150,6 +150,7 @@ fun SaynudgeCaptureHost(
     onRequestMicPermission: () -> Unit,
     onOpenVolumeShortcutSettings: () -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
+    onShareReminder: (ReminderEntity) -> Unit,
     onCloseLockScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -182,6 +183,7 @@ fun SaynudgeCaptureHost(
         },
         onPlayReminder = viewModel::togglePlayback,
         onEditReminder = onEditReminder,
+        onShareReminder = onShareReminder,
         onUndoToBin = viewModel::moveToBin,
         onDismissBanner = viewModel::clearLastCaptured,
         onCloseLockScreen = onCloseLockScreen,

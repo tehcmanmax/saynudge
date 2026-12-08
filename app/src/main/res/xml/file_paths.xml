@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Least-privilege FileProvider scope: ONLY recorded voice reminder audio (files/voice_reminders/).
+     Never add the Room database, DataStore preferences, offline models, or any other app-private path. -->
+<paths>
+    <files-path
+        name="voice_reminders"
+        path="voice_reminders/" />
+</paths>

@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.scale
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import dev.tehcmanmax.saynudge.share.shareReminderAudioAndText
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.BinScreen
@@ -275,6 +276,9 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
                                     onEditReminder = { editingReminder = it },
+                                    onShareReminder = { reminder ->
+                                        shareReminderAudioAndText(reminder, viewModel::showStatusMessage)
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -284,6 +288,9 @@ class MainActivity : ComponentActivity() {
                                     playingReminderId = playingId,
                                     onPlayToggle = viewModel::togglePlayback,
                                     onEdit = { editingReminder = it },
+                                    onShareReminder = { reminder ->
+                                        shareReminderAudioAndText(reminder, viewModel::showStatusMessage)
+                                    },
                                     onShareIcs = { reminder ->
                                         shareIcs(viewModel.buildIcsForReminder(reminder), reminder.title)
                                     },
