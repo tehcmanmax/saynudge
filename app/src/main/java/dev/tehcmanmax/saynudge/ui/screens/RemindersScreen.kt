@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.buzzHardwareConfirmation
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgePalette
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalDate
@@ -78,6 +80,13 @@ private val EDIT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
 private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.35f
 private const val SWIPE_FADE_START_FRACTION = 0.65f
+internal const val CLEAR_ALL_BUTTON_LABEL = "Clear All"
+
+internal fun shouldShowClearAllAction(reminders: List<ReminderEntity>): Boolean =
+    reminders.isNotEmpty()
+
+internal fun clearAllButtonContentColor(palette: SaynudgePalette): Color =
+    palette.accent
 
 internal fun isSwipeToFinishValue(value: SwipeToDismissBoxValue): Boolean =
     value == SwipeToDismissBoxValue.EndToStart
@@ -100,6 +109,7 @@ fun RemindersScreen(
     onEdit: (ReminderEntity) -> Unit,
     onShareIcs: (ReminderEntity) -> Unit,
     onMoveToBin: (Long) -> Unit,
+    onClearAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
@@ -120,12 +130,37 @@ fun RemindersScreen(
             .background(palette.background)
             .padding(vertical = 14.dp)
     ) {
-        Text(
-            text = "Active Reminders",
-            style = MaterialTheme.typography.headlineMedium,
-            color = palette.textPrimary,
-            modifier = Modifier.padding(horizontal = 18.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Active Reminders",
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+
+            if (shouldShowClearAllAction(reminders)) {
+                val clearAllColor = clearAllButtonContentColor(palette)
+                TextButton(
+                    onClick = onClearAll,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = clearAllColor
+                    )
+                ) {
+                    Text(
+                        text = CLEAR_ALL_BUTTON_LABEL,
+                        color = clearAllColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 

@@ -24,10 +24,14 @@ private val Context.saynudgeDataStore: DataStore<Preferences> by preferencesData
     name = "saynudge_settings"
 )
 
+interface ReminderSettingsProvider {
+    suspend fun currentSettings(): AppSettings
+}
+
 class SettingsRepository(
     context: Context,
     private val offlineModeGate: OfflineModeGate
-) {
+) : ReminderSettingsProvider {
     private val dataStore = context.applicationContext.saynudgeDataStore
 
     private object Keys {
@@ -82,7 +86,7 @@ class SettingsRepository(
         )
     }
 
-    suspend fun currentSettings(): AppSettings = settingsFlow.first()
+    override suspend fun currentSettings(): AppSettings = settingsFlow.first()
 
     suspend fun setOfflineMode(enabled: Boolean) {
         offlineModeGate.setOffline(enabled)

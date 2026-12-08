@@ -1,13 +1,14 @@
 package dev.tehcmanmax.saynudge.data.repository
 
-import dev.tehcmanmax.saynudge.calendar.CalendarSyncManager
+import dev.tehcmanmax.saynudge.calendar.CalendarEventSync
 import dev.tehcmanmax.saynudge.data.db.ReminderDao
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
-import dev.tehcmanmax.saynudge.data.prefs.SettingsRepository
+import dev.tehcmanmax.saynudge.data.prefs.ReminderSettingsProvider
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.domain.ReminderStatus
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
-import dev.tehcmanmax.saynudge.reminders.ReminderScheduler
+import dev.tehcmanmax.saynudge.reminders.ReminderAlarmScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -22,11 +23,16 @@ data class LifecycleSweepReport(
     val permanentlyPurgedCount: Int
 )
 
+data class ClearedReminderSnapshot(
+    val reminderId: Long,
+    val hadSyncedCalendarEvent: Boolean
+)
+
 class ReminderRepository(
     private val dao: ReminderDao,
-    private val settingsRepository: SettingsRepository,
-    private val scheduler: ReminderScheduler,
-    private val calendarSyncManager: CalendarSyncManager,
+    private val settingsRepository: ReminderSettingsProvider,
+    private val scheduler: ReminderAlarmScheduler,
+    private val calendarSyncManager: CalendarEventSync,
     private val onRemindersChanged: () -> Unit = {}
 ) {
     val activeReminders: Flow<List<ReminderEntity>> = dao.observeByStatus(ReminderStatus.ACTIVE)
@@ -227,6 +233,95 @@ class ReminderRepository(
         onRemindersChanged()
     }
 
+    suspend fun moveAllActiveToBin(
+        now: ZonedDateTime = ZonedDateTime.now()
+    ): List<ClearedReminderSnapshot> {
+        val active = dao.getAllActive()
+        if (active.isEmpty()) return emptyList()
+
+        val nowMillis = now.toInstant().toEpochMilli()
+        val purgeAtMillis = ReminderLifecyclePolicy.computePurgeAt(now).toInstant().toEpochMilli()
+        val clearedSnapshots = ArrayList<ClearedReminderSnapshot>(active.size)
+
+        active.forEach { entity ->
+            val hadSyncedCalendarEvent = entity.calendarEventId != null
+            entity.calendarEventId?.let { eventId ->
+                runBestEffort {
+                    calendarSyncManager.deleteCalendarEvent(eventId)
+                }
+            }
+            dao.update(
+                entity.copy(
+                    status = ReminderStatus.BINNED,
+                    binnedAtMillis = nowMillis,
+                    purgeAtMillis = purgeAtMillis,
+                    calendarEventId = null
+                )
+            )
+            scheduler.cancelReminderAlarm(entity.id)
+            clearedSnapshots.add(
+                ClearedReminderSnapshot(
+                    reminderId = entity.id,
+                    hadSyncedCalendarEvent = hadSyncedCalendarEvent
+                )
+            )
+        }
+
+        onRemindersChanged()
+        return clearedSnapshots
+    }
+
+    suspend fun restoreBatchFromBin(
+        batch: List<ClearedReminderSnapshot>,
+        now: ZonedDateTime = ZonedDateTime.now()
+    ): Int {
+        if (batch.isEmpty()) return 0
+
+        val settings = settingsRepository.currentSettings()
+        val resetTime = settings.resetTime
+        val selectedCalendarId = settings.selectedCalendarId
+        var restoredCount = 0
+
+        batch.distinctBy { it.reminderId }.forEach { snapshot ->
+            val existing = dao.getById(snapshot.reminderId) ?: return@forEach
+            if (existing.status != ReminderStatus.BINNED) return@forEach
+
+            val restoredExpiresAt = ReminderLifecyclePolicy.computeRestoredExpiresAt(
+                now = now,
+                originalExpiresAtMillis = existing.expiresAtMillis,
+                resetTime = resetTime
+            )
+            var restored = existing.copy(
+                status = ReminderStatus.ACTIVE,
+                expiresAtMillis = restoredExpiresAt.toInstant().toEpochMilli(),
+                binnedAtMillis = null,
+                purgeAtMillis = null
+            )
+
+            if (snapshot.hadSyncedCalendarEvent && settings.calendarSyncEnabled && selectedCalendarId != null) {
+                val newEventId = runBestEffortOrNull {
+                    calendarSyncManager.insertReminderEvent(
+                        calendarId = selectedCalendarId,
+                        reminder = restored
+                    )
+                }
+                if (newEventId != null) {
+                    restored = restored.copy(calendarEventId = newEventId)
+                }
+            }
+
+            dao.update(restored)
+            scheduler.scheduleReminderAlarm(restored)
+            restoredCount++
+        }
+
+        if (restoredCount > 0) {
+            scheduler.scheduleNextDailyReset(now, resetTime)
+            onRemindersChanged()
+        }
+        return restoredCount
+    }
+
     suspend fun deletePermanently(reminderId: Long) {
         val existing = dao.getById(reminderId) ?: return
         deleteAudioFileQuietly(existing.audioFilePath)
@@ -299,6 +394,26 @@ class ReminderRepository(
     private suspend fun deleteAudioFileQuietly(path: String) = withContext(Dispatchers.IO) {
         if (path.isNotBlank()) {
             runCatching { File(path).delete() }
+        }
+    }
+
+    private suspend inline fun runBestEffort(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Throwable) {
+            // Best-effort side effect (e.g., revoked calendar permission or provider failure).
+        }
+    }
+
+    private suspend inline fun <T> runBestEffortOrNull(block: suspend () -> T?): T? {
+        return try {
+            block()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Throwable) {
+            null
         }
     }
 }
