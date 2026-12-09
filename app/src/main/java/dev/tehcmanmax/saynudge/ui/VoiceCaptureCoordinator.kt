@@ -6,6 +6,9 @@ import androidx.compose.runtime.Immutable
 import dev.tehcmanmax.saynudge.SaynudgeContainer
 import dev.tehcmanmax.saynudge.audio.PendingStopSession
 import dev.tehcmanmax.saynudge.audio.RecordedAudioClip
+import dev.tehcmanmax.saynudge.audio.importer.AudioImportException
+import dev.tehcmanmax.saynudge.audio.importer.AudioImportPolicy
+import dev.tehcmanmax.saynudge.audio.importer.ImportError
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.nio.file.Files
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -250,4 +254,98 @@ class VoiceCaptureCoordinator(
     fun consumeStatusMessage() {
         _statusMessage.value = null
     }
+
+    // region Audio file import (spec 009)
+
+    private val importInFlight = AtomicBoolean(false)
+
+    private val _isImporting = MutableStateFlow(false)
+
+    /** True while an imported file is being decoded, transcribed and saved ([isProcessing] is also true). */
+    val isImporting: StateFlow<Boolean> = _isImporting.asStateFlow()
+
+    /**
+     * Imports one audio file through the same transcription → reminder → scheduling pipeline used
+     * for live recordings. [decodeToWav] converts the user's document into a 16 kHz mono WAV in the
+     * recordings directory (throwing [AudioImportException] on failure) and runs inside [appScope],
+     * so processing continues across tab switches.
+     *
+     * Single-flight (REQ-09): a request while another import, a recording, or a save is in progress is
+     * rejected with a status message and returns null.
+     */
+    fun importAudio(decodeToWav: suspend () -> RecordedAudioClip): Job? {
+        val rejection = when {
+            importInFlight.get() -> ImportError.ALREADY_IMPORTING
+            isRecordingNow() || hasActiveCapture() -> ImportError.RECORDING_ACTIVE
+            isVoiceEditActive() || _isProcessing.value || stopInFlight.get() -> ImportError.CAPTURE_BUSY
+            else -> null
+        }
+        if (rejection != null || !importInFlight.compareAndSet(false, true)) {
+            _statusMessage.value = (rejection ?: ImportError.ALREADY_IMPORTING).message
+            return null
+        }
+
+        _isImporting.value = true
+        _isProcessing.value = true
+        _lastCaptured.value = null
+        val releaseWakeLock = acquireSaveWakeLock()
+
+        return appScope.launch {
+            var unsavedFile: File? = null
+            try {
+                val clip = try {
+                    decodeToWav()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    _statusMessage.value = AudioImportPolicy.mapFailure(error).message
+                    return@launch
+                }
+                unsavedFile = clip.file
+
+                // Relative dates resolve against the moment of import, not the file's timestamp.
+                val now = nowProvider()
+                val settings = currentSettings()
+                val transcription = try {
+                    processAudio(clip.file, settings, now)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    audioSavedFallbackTranscription(error)
+                }
+
+                val saved = saveReminder(clip.file, clip.durationMs, transcription, now)
+                unsavedFile = null
+                _lastCaptured.value = CaptureBannerState(
+                    reminder = saved,
+                    warningMessage = transcription.warningMessage
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                _statusMessage.value = "Could not save imported audio: ${error.message ?: "unknown error"}"
+            } finally {
+                // Never leave an orphan WAV without a reminder.
+                unsavedFile?.let { runCatching { Files.deleteIfExists(it.toPath()) } }
+                _isProcessing.value = false
+                _isImporting.value = false
+                importInFlight.set(false)
+                releaseWakeLock()
+            }
+        }
+    }
+
+    /** Same "audio saved" fallback a failed live-recording transcription produces. */
+    private fun audioSavedFallbackTranscription(error: Throwable) = TranscriptionResult(
+        rawTranscript = "",
+        reminderTitle = "Voice reminder (audio saved)",
+        scheduledDate = null,
+        scheduledTime = null,
+        hasExplicitDate = false,
+        engineLabel = "Audio Fallback",
+        usedNetwork = false,
+        warningMessage = "Transcription error (${error.message?.take(120) ?: "unknown"}); voice audio saved."
+    )
+
+    // endregion
 }

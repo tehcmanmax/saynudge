@@ -1,10 +1,16 @@
 package dev.tehcmanmax.saynudge.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tehcmanmax.saynudge.SaynudgeApplication
 import dev.tehcmanmax.saynudge.ai.OfflineModelDownloadState
+import dev.tehcmanmax.saynudge.audio.importer.AudioFileImporter
+import dev.tehcmanmax.saynudge.audio.importer.AudioImportPolicy
+import dev.tehcmanmax.saynudge.audio.importer.ContentUriAudioImportSource
+import dev.tehcmanmax.saynudge.audio.importer.ImportError
+import dev.tehcmanmax.saynudge.audio.importer.MediaCodecAudioDecoder
 import dev.tehcmanmax.saynudge.audio.VoiceRecorderController
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AiProviderType
@@ -18,6 +24,7 @@ import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
 import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
 import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
+import dev.tehcmanmax.saynudge.share.ReminderShareContract
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -75,6 +83,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     val installedOfflineModelIds: StateFlow<Set<String>> get() = voskManager.installedModelIds
 
     val isProcessing: StateFlow<Boolean> get() = captureCoordinator.isProcessing
+    val isImporting: StateFlow<Boolean> get() = captureCoordinator.isImporting
     val lastCaptured: StateFlow<CaptureBannerState?> get() = captureCoordinator.lastCaptured
     val statusMessage: StateFlow<String?> get() = captureCoordinator.statusMessage
     val voiceEditState: StateFlow<VoiceEditUiState> get() = voiceEditCoordinator.state
@@ -101,6 +110,27 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun stopAndProcessRecording() {
         captureCoordinator.stopAndProcessRecording()
+    }
+
+    /** Same recordings directory as live captures, so imported clips play/share/purge identically. */
+    private val audioFileImporter by lazy {
+        AudioFileImporter(
+            recordingsDir = File(app.filesDir, ReminderShareContract.VOICE_REMINDERS_DIR),
+            platformDecoder = MediaCodecAudioDecoder(app)
+        )
+    }
+
+    /**
+     * Imports one picked/shared audio document. Only `content://` URIs are accepted; anything else
+     * (file://, http(s)://, …) is rejected with the read-error message before any I/O.
+     */
+    fun importAudio(uri: Uri) {
+        if (!AudioImportPolicy.isAcceptedUriScheme(uri.scheme)) {
+            captureCoordinator.emitStatusMessage(ImportError.UNREADABLE.message)
+            return
+        }
+        val source = ContentUriAudioImportSource(app.contentResolver, uri)
+        captureCoordinator.importAudio { audioFileImporter.importToWav(source) }
     }
 
     /**

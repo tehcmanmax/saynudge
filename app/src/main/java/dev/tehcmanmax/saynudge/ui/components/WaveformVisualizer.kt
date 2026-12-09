@@ -231,7 +231,8 @@ fun VolumeTriggerStatusIndicator(
     isRecording: Boolean,
     isProcessing: Boolean,
     modifier: Modifier = Modifier,
-    onStartRecording: (() -> Unit)? = null
+    onStartRecording: (() -> Unit)? = null,
+    isImporting: Boolean = false
 ) {
     val palette = SaynudgeThemeDefaults.palette
 
@@ -350,7 +351,8 @@ fun VolumeTriggerStatusIndicator(
         val copy = volumeTriggerStatusCopy(
             isRecording = isRecording,
             isProcessing = isProcessing,
-            hasStartButton = onStartRecording != null
+            hasStartButton = onStartRecording != null,
+            isImporting = isImporting
         )
         Text(
             text = copy.title,
@@ -379,8 +381,13 @@ internal data class TriggerStatusCopy(val title: String, val subtitle: String)
 internal fun volumeTriggerStatusCopy(
     isRecording: Boolean,
     isProcessing: Boolean,
-    hasStartButton: Boolean
+    hasStartButton: Boolean,
+    isImporting: Boolean = false
 ): TriggerStatusCopy = when {
+    isProcessing && isImporting -> TriggerStatusCopy(
+        "Importing & transcribing…",
+        "Converting the audio file and extracting any spoken date."
+    )
     isProcessing -> TriggerStatusCopy(
         "Transcribing & scheduling…",
         "Saving voice audio and extracting any spoken date."
