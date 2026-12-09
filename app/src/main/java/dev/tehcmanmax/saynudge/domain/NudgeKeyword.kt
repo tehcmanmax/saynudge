@@ -3,12 +3,15 @@ package dev.tehcmanmax.saynudge.domain
 /**
  * Pure helpers for the spoken stop keyword "nudge" (spec 008, REQ-07).
  *
- * Only an exact, case-insensitive final word `nudge` is removed (optionally surrounded by
+ * Only a case-insensitive final word `nudge` — or one of the ways speech-to-text commonly
+ * mishears it ([NUDGE_SOUNDALIKES], e.g. "notch") — is removed (optionally surrounded by
  * whitespace / punctuation). Earlier occurrences and inflections such as `nudges` / `nudged`
- * are always preserved.
+ * are always preserved. Only ever applied to recordings that were finished by saying "nudge".
  */
+internal val NUDGE_SOUNDALIKES = listOf("nudge", "notch", "nadge", "nodge", "nudj", "nuj")
+
 private val trailingNudgeRegex = Regex(
-    """(?i)(?:^|(?<=[^\p{L}\p{N}_'’]))nudge[\p{P}\p{S}\s]*$"""
+    """(?i)(?:^|(?<=[^\p{L}\p{N}_'’]))(?:${NUDGE_SOUNDALIKES.joinToString("|")})[\p{P}\p{S}\s]*$"""
 )
 
 /** Separators that would dangle once the keyword is gone ("call mom, nudge" -> "call mom"). */

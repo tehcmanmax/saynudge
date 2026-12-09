@@ -23,7 +23,6 @@ import java.util.concurrent.Executors
  */
 class NudgeKeywordStopManager(
     private val scope: CoroutineScope,
-    private val isFeatureEnabled: suspend () -> Boolean,
     private val isModelAvailable: () -> Boolean,
     private val engine: NudgeKeywordSpotterEngine,
     private val describeModelStatus: () -> String = { "unknown" },
@@ -50,7 +49,7 @@ class NudgeKeywordStopManager(
     }
     private val executor: ExecutorService by executorLazy
 
-    fun onCaptureRecordingStarted(onVoiceStop: () -> Unit) {
+    fun onCaptureRecordingStarted(onVoiceStop: (keywordStartMs: Long?) -> Unit) {
         val recordingId = activeRecordingId() ?: return
         val myGeneration = synchronized(lock) {
             currentSession?.cancel()
@@ -59,8 +58,6 @@ class NudgeKeywordStopManager(
         }
         unloadJob?.cancel()
         scope.launch(Dispatchers.IO) {
-            val enabled = runCatching { isFeatureEnabled() }.getOrDefault(false)
-            if (!enabled) return@launch
             if (!isModelAvailable()) {
                 Log.w(TAG, "Keyword model unavailable (${describeModelStatus()}); voice stop off for this recording")
                 return@launch
@@ -73,14 +70,7 @@ class NudgeKeywordStopManager(
                         }
                     }
                 },
-                onStop = {
-                    // Re-check at fire time: turning the feature off during a recording must stop
-                    // "nudge" from finishing it.
-                    scope.launch {
-                        val stillEnabled = runCatching { isFeatureEnabled() }.getOrDefault(false)
-                        if (stillEnabled) postToMain(onVoiceStop)
-                    }
-                },
+                onStop = { keywordStartMs -> postToMain { onVoiceStop(keywordStartMs) } },
                 executor = executor,
                 logWarning = { message, error -> Log.w(TAG, message, error) }
             )
@@ -110,20 +100,7 @@ class NudgeKeywordStopManager(
         if (hadSession || executorLazy.isInitialized()) scheduleIdleUnload()
     }
 
-    /**
-     * Feature turned off: cancel any live detection session immediately, then free the native
-     * model, so nothing keyword-related keeps acting on the current recording.
-     */
-    fun disarmAndRelease() {
-        synchronized(lock) {
-            generation++
-            currentSession?.cancel()
-            currentSession = null
-        }
-        releaseModel()
-    }
-
-    /** Frees the native model as soon as no recording uses it (feature off / trim memory). */
+    /** Frees the native model as soon as no recording uses it (trim memory). */
     fun releaseModel() {
         unloadJob?.cancel()
         unloadJob = null

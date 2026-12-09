@@ -422,7 +422,6 @@ class MainActivity : ComponentActivity() {
                                     onOpenUrl = { url ->
                                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                     },
-                                    onToggleNudgeKeywordStop = viewModel::setNudgeKeywordStopEnabled,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

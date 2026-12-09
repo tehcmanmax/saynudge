@@ -377,6 +377,9 @@ fun VolumeTriggerStatusIndicator(
 
 internal const val START_RECORDING_LABEL = "Start recording"
 
+/** Shown while recording whenever the built-in "nudge" keyword model is usable (always on). */
+internal const val VOICE_STOP_RECORDING_TITLE = "Say “nudge” to finish recording"
+
 internal data class TriggerStatusCopy(val title: String, val subtitle: String)
 
 /** Status copy under the capture indicator. Pure so it can be unit-tested. */
@@ -396,8 +399,8 @@ internal fun volumeTriggerStatusCopy(
         "Saving voice audio and extracting any spoken date."
     )
     isRecording && isVoiceStopAvailable -> TriggerStatusCopy(
-        "Listening • Say “nudge” or tap × to finish",
-        "Speak, then say “nudge” — or tap × / press Vol+ & Vol−."
+        VOICE_STOP_RECORDING_TITLE,
+        "Or tap × / press Vol+ & Vol−."
     )
     isRecording -> TriggerStatusCopy(
         "Listening • Tap × or press Vol+ & Vol− to finish",

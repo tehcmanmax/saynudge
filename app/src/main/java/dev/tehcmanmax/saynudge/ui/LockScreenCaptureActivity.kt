@@ -41,9 +41,9 @@ import kotlinx.coroutines.delay
  * Volume Down together while Saynudge is not already foreground (unlocked screen or lock screen).
  * Pressing Volume Up + Volume Down again (or tapping the center finish button) stops recording
  * immediately (releasing the mic), transcribes, schedules and clears keep-screen-on once idle.
- * While the phone is still locked, the confirmation card is shown for 3 seconds after the reminder
- * is saved and the overlay then closes back to the keyguard ([PostCaptureAutoClosePolicy]); with
- * the phone unlocked, or once the user touches the screen, it stays open until explicitly closed.
+ * The confirmation card is shown for 3 seconds after the reminder is saved and the overlay then
+ * closes ([PostCaptureAutoClosePolicy]): back to the keyguard while locked, or back to the app in
+ * use while unlocked. Once the user touches the screen, it stays open until explicitly closed.
  */
 class LockScreenCaptureActivity : ComponentActivity() {
 
@@ -224,7 +224,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
     /**
      * Runs [PostCaptureAutoClosePolicy.AUTO_CLOSE_DELAY_MS] after a ×, chord or "nudge" stop was
      * transcribed and its reminder scheduled: closes the overlay back to the keyguard (a "nudge"
-     * stop also turns the display off) only if the phone is still locked and the user has not
+     * stop also turns the display off) or, when unlocked, back to the app in use — unless the user
      * touched the screen, edited, shared, played audio or started another recording meanwhile.
      */
     private fun autoCloseAfterSave(event: CaptureStopEvent, savedAtMs: Long) {
@@ -254,6 +254,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
                 }
             }
             PostCaptureCloseAction.FINISH_TO_KEYGUARD -> finishBackToKeyguard()
+            PostCaptureCloseAction.CLOSE_TO_PREVIOUS_APP -> dismissLockScreenCleanly()
         }
     }
 

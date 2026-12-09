@@ -109,4 +109,59 @@ class NudgeStopDeciderTest {
         assertEquals(Decision.STOP, decider.onKeywordHit(2_000))
         assertEquals(Decision.NONE, decider.onFrame(2_832, silence))
     }
+
+    @Test
+    fun cutsAtThePauseBeforeTheKeyword() {
+        // "buy milk" 0.3-1.5 s, pause, "nudge" 2.0-2.5 s, detector fires at 2.6 s.
+        val decider = NudgeStopDecider()
+        val rms = { t: Long -> if (t in 320..1_504 || t in 2_016..2_496) speech else silence }
+        decider.feed(32, 2_592, rms)
+        assertEquals(Decision.NONE, decider.onKeywordHit(2_592))
+        val stops = decider.feed(2_624, 3_400) { silence }
+        assertEquals(1, stops.size)
+        assertEquals(1_984L, decider.stopCutMs) // start of the first "nudge" frame
+    }
+
+    @Test
+    fun shortDipsInsideTheKeywordDoNotEndTheWalkBack() {
+        val decider = NudgeStopDecider()
+        // Keyword 2.0-2.5 s with one 32 ms dip at 2.2 s; earlier speech ends at 1.5 s.
+        val rms = { t: Long ->
+            if (t in 320..1_504 || (t in 2_016..2_496 && t != 2_208L)) speech else silence
+        }
+        decider.feed(32, 2_592, rms)
+        decider.onKeywordHit(2_592)
+        decider.feed(2_624, 3_400) { silence }
+        assertEquals(1_984L, decider.stopCutMs)
+    }
+
+    @Test
+    fun noPauseBeforeKeywordFallsBackToFixedKeywordLength() {
+        // "call mom nudge" in one breath: speech never pauses before the hit.
+        val decider = NudgeStopDecider()
+        decider.feed(32, 3_008) { speech }
+        decider.onKeywordHit(3_008)
+        decider.feed(3_040, 4_000) { silence }
+        assertEquals(3_008L - NudgeStopDecider.FALLBACK_KEYWORD_MS, decider.stopCutMs)
+    }
+
+    @Test
+    fun shortWordRunIntoKeywordIsKept() {
+        // "call mom" 0.3-1.5 s, 150 ms pause, "tomorrow nudge" 1.66-2.56 s with no gap.
+        val decider = NudgeStopDecider()
+        val rms = { t: Long -> if (t in 320..1_504 || t in 1_664..2_560) speech else silence }
+        decider.feed(32, 2_656, rms)
+        decider.onKeywordHit(2_656)
+        decider.feed(2_688, 3_500) { silence }
+        // Only the keyword length is cut from the end of speech; "tomorrow" survives.
+        assertEquals(2_560L - NudgeStopDecider.FALLBACK_KEYWORD_MS, decider.stopCutMs)
+    }
+
+    @Test
+    fun noCutBeforeStop() {
+        val decider = NudgeStopDecider()
+        decider.feed(32, 2_016) { speech }
+        decider.onKeywordHit(2_016)
+        assertEquals(null, decider.stopCutMs)
+    }
 }

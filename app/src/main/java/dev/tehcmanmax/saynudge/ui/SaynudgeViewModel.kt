@@ -113,6 +113,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun startRecording(): Boolean = captureCoordinator.startRecording()
 
+    /** Archives the just-saved take and immediately records a new one. */
+    fun redoLastCapture(): Boolean = captureCoordinator.redoLastCapture()
+
     fun stopAndProcessRecording() {
         captureCoordinator.stopAndProcessRecording()
     }
@@ -390,13 +393,6 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             voskManager.deleteModel(option.id)
             captureCoordinator.emitStatusMessage("Removed ${option.displayName} offline model.")
-        }
-    }
-
-    fun setNudgeKeywordStopEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepo.setNudgeKeywordStopEnabled(enabled)
-            if (!enabled) container.nudgeKeywordStopManager.disarmAndRelease()
         }
     }
 

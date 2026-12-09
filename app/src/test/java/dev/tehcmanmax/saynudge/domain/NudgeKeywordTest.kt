@@ -83,4 +83,13 @@ class NudgeKeywordTest {
         engineLabel = "Test",
         usedNetwork = false
     )
+
+    @Test
+    fun stripsCommonMishearingsOfTheKeyword() {
+        assertEquals("call mom", stripTrailingNudge("call mom notch"))
+        assertEquals("Call mom.", stripTrailingNudge("Call mom. Notch."))
+        assertEquals("buy milk", stripTrailingNudge("buy milk, nadge"))
+        assertEquals("top notch work", stripTrailingNudge("top notch work"))
+        assertEquals("he notches", stripTrailingNudge("he notches"))
+    }
 }

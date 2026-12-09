@@ -29,7 +29,8 @@ interface KeywordDetectorStream {
  */
 class NudgeKeywordSession(
     private val openDetector: () -> KeywordDetectorStream?,
-    private val onStop: () -> Unit,
+    /** Receives where the keyword starts in the recording (ms), so it can be cut off. */
+    private val onStop: (keywordStartMs: Long?) -> Unit,
     private val executor: Executor,
     private val logWarning: (String, Throwable?) -> Unit = { _, _ -> },
     private val decider: NudgeStopDecider = NudgeStopDecider(),
@@ -136,8 +137,9 @@ class NudgeKeywordSession(
         if (!stopFired.compareAndSet(false, true)) return
         active.set(false)
         queue.clear()
+        val cutMs = synchronized(deciderLock) { decider.stopCutMs }
         try {
-            onStop()
+            onStop(cutMs)
         } catch (error: Throwable) {
             logWarning("Voice stop callback failed", error)
         }

@@ -32,11 +32,6 @@ class SettingsRepository(
     context: Context,
     private val offlineModeGate: OfflineModeGate
 ) : ReminderSettingsProvider {
-    companion object {
-        const val NUDGE_KEYWORD_STOP_KEY_NAME = "nudge_keyword_stop_enabled"
-        const val DEFAULT_NUDGE_KEYWORD_STOP_ENABLED = true
-    }
-
     private val dataStore = context.applicationContext.saynudgeDataStore
 
     private object Keys {
@@ -59,7 +54,6 @@ class SettingsRepository(
         val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
         val SELECTED_CALENDAR_ACCOUNT = stringPreferencesKey("selected_calendar_account")
         val LAST_SEEN_RELEASE_NOTES = intPreferencesKey("last_seen_release_notes_version_code")
-        val NUDGE_KEYWORD_STOP_ENABLED = booleanPreferencesKey(NUDGE_KEYWORD_STOP_KEY_NAME)
     }
 
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -90,8 +84,6 @@ class SettingsRepository(
             selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
             selectedCalendarAccount = prefs[Keys.SELECTED_CALENDAR_ACCOUNT] ?: "",
-            nudgeKeywordStopEnabled = prefs[Keys.NUDGE_KEYWORD_STOP_ENABLED]
-                ?: DEFAULT_NUDGE_KEYWORD_STOP_ENABLED
         )
     }
 
@@ -149,10 +141,6 @@ class SettingsRepository(
 
     suspend fun setOfflineVoskModelId(modelId: String) {
         dataStore.edit { it[Keys.OFFLINE_VOSK_MODEL] = modelId }
-    }
-
-    suspend fun setNudgeKeywordStopEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.NUDGE_KEYWORD_STOP_ENABLED] = enabled }
     }
 
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {
