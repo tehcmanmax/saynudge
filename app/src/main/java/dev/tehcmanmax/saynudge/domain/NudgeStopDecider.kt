@@ -43,11 +43,14 @@ class NudgeStopDecider(
         /** A pause at least this long separates the keyword from the words before it. */
         const val KEYWORD_GAP_MS = 120L
 
-        /** Longest stretch before a hit that can still be the keyword itself. */
-        const val MAX_KEYWORD_LOOKBACK_MS = 1_100L
+        /**
+         * Longest unbroken speech that can still be the keyword alone ("nudge" ≈ 400–550 ms).
+         * Anything longer means earlier words run straight into it, e.g. "…tomorrow nudge".
+         */
+        const val MAX_KEYWORD_SPEECH_MS = 750L
 
-        /** Cut used when no pause precedes the keyword ("call mom nudge" said in one breath). */
-        const val FALLBACK_KEYWORD_MS = 650L
+        /** Keyword length cut from the end of speech when no pause precedes it. */
+        const val FALLBACK_KEYWORD_MS = 500L
     }
 
     private data class Frame(val endMs: Long, val durationMs: Long, val rms: Float)
@@ -101,14 +104,16 @@ class NudgeStopDecider(
 
     /**
      * Walks back from the hit through the last burst of speech (the keyword) to the pause that
-     * precedes it. Without such a pause inside [MAX_KEYWORD_LOOKBACK_MS], falls back to a fixed
-     * keyword length so words said right before "nudge" are kept.
+     * precedes it. If that burst is longer than [MAX_KEYWORD_SPEECH_MS] (no pause before the
+     * keyword), only a fixed [FALLBACK_KEYWORD_MS] is cut from the end of speech so the words
+     * said right before "nudge" are kept.
      */
     private fun keywordStartMs(hitMs: Long): Long {
-        val fallback = (hitMs - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
         val frames = history.filter { it.endMs <= hitMs }
         val lastSpeech = frames.indexOfLast { it.rms >= speechRmsThreshold }
-        if (lastSpeech < 0) return fallback
+        if (lastSpeech < 0) return (hitMs - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
+        val speechEnd = frames[lastSpeech].endMs
+        val fallback = (speechEnd - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
         var start = frames[lastSpeech].endMs - frames[lastSpeech].durationMs
         var silenceMs = 0L
         for (i in lastSpeech - 1 downTo 0) {
@@ -120,7 +125,7 @@ class NudgeStopDecider(
                 silenceMs += frame.durationMs
                 if (silenceMs >= KEYWORD_GAP_MS) break
             }
-            if (hitMs - start > MAX_KEYWORD_LOOKBACK_MS) return fallback
+            if (speechEnd - start > MAX_KEYWORD_SPEECH_MS) return fallback
         }
         // No pause before the keyword: it was said right at the start of the recording.
         return start.coerceAtLeast(0L)

@@ -350,8 +350,49 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         assertTrue("recording restarts immediately", h.recording)
         assertNull("card hides while re-recording", c.lastCaptured.value)
         assertEquals(2, h.keywordStarts)
+        assertFalse("cannot redo while already recording", c.redoLastCapture())
+        testScheduler.advanceUntilIdle()
+        assertTrue("old take kept until the new one is saved", h.archived.isEmpty())
+
+        c.stopAndProcessRecording()
         testScheduler.advanceUntilIdle()
         assertEquals(listOf(first.id), h.archived)
+        assertEquals(2L, c.lastCaptured.value?.reminder?.id)
+    }
+
+    @Test
+    fun failedRedoRestoresPreviousTakeAndArchivesNothing() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        c.startRecording()
+        c.stopAndProcessRecording()
+        testScheduler.advanceUntilIdle()
+        val first = c.lastCaptured.value!!
+
+        assertTrue(c.redoLastCapture())
+        h.failSave = true
+        c.stopAndProcessRecording()
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(h.archived.isEmpty())
+        assertEquals(first, c.lastCaptured.value)
+    }
+
+    @Test
+    fun abandonedRedoRestoresPreviousTake() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        c.startRecording()
+        c.stopAndProcessRecording()
+        testScheduler.advanceUntilIdle()
+        val first = c.lastCaptured.value!!
+
+        assertTrue(c.redoLastCapture())
+        c.releaseMicrophoneIfAbandoned()
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(h.archived.isEmpty())
+        assertEquals(first, c.lastCaptured.value)
     }
 
     @Test

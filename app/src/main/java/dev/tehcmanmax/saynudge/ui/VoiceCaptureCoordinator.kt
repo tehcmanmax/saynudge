@@ -196,23 +196,39 @@ class VoiceCaptureCoordinator(
     }
 
     /**
-     * "Redo" on the just-saved confirmation card: starts a fresh recording right away and moves
-     * the previous take to the Archive (recoverable). Nothing is archived if recording cannot
-     * start (busy, no microphone permission).
+     * "Redo" on the just-saved confirmation card: starts a fresh recording right away. The previous
+     * take moves to the Archive (recoverable) only once the new take is saved; if recording cannot
+     * start, or the new take is empty / fails to save, the previous take stays as it was.
      */
     fun redoLastCapture(): Boolean {
-        val previous = _lastCaptured.value?.reminder ?: return false
+        val previous = _lastCaptured.value ?: return false
+        if (isRecordingNow()) return false
         if (!startRecording()) return false
-        appScope.launch {
-            try {
-                archiveReminder(previous.id)
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Throwable) {
-                _statusMessage.value = "Could not archive the previous recording: ${error.message ?: "unknown error"}"
-            }
-        }
+        redoOf = previous
         return true
+    }
+
+    /** Take being redone: archived once the new take is saved, restored if it never is. */
+    @Volatile
+    private var redoOf: CaptureBannerState? = null
+
+    private suspend fun archiveRedoneTake() {
+        val previous = redoOf ?: return
+        redoOf = null
+        try {
+            archiveReminder(previous.reminder.id)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            _statusMessage.value = "Could not archive the previous recording: ${error.message ?: "unknown error"}"
+        }
+    }
+
+    /** The redo produced nothing to save: show the previous take again, untouched. */
+    private fun restoreRedoneTake() {
+        val previous = redoOf ?: return
+        redoOf = null
+        if (_lastCaptured.value == null) _lastCaptured.value = previous
     }
 
     fun startRecording(): Boolean {
@@ -241,6 +257,7 @@ class VoiceCaptureCoordinator(
         runCatching { stopKeywordStop() }
         if (pendingSession == null) {
             stopInFlight.set(false)
+            restoreRedoneTake()
             return null
         }
         if (source == CaptureStopSource.VOICE_KEYWORD) {
@@ -256,10 +273,17 @@ class VoiceCaptureCoordinator(
                 val recorded = awaitClip(pendingSession)
                 if (recorded == null) {
                     _statusMessage.value = "Speak briefly before finishing the recording."
+                    restoreRedoneTake()
                     return@launch
                 }
                 val clip = if (source == CaptureStopSource.VOICE_KEYWORD && keywordStartMs != null) {
-                    runCatching { trimKeywordTail(recorded, keywordStartMs) }.getOrDefault(recorded)
+                    try {
+                        trimKeywordTail(recorded, keywordStartMs)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Throwable) {
+                        recorded
+                    }
                 } else {
                     recorded
                 }
@@ -295,10 +319,12 @@ class VoiceCaptureCoordinator(
                     warningMessage = transcription.warningMessage
                 )
                 _lastSavedStopEvent.value = stopEvent
+                archiveRedoneTake()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
                 _statusMessage.value = "Could not save recording: ${error.message ?: "unknown error"}"
+                restoreRedoneTake()
             } finally {
                 _isProcessing.value = false
                 stopInFlight.set(false)
@@ -328,6 +354,7 @@ class VoiceCaptureCoordinator(
         if (!isVoiceEditActive() && !stopInFlight.get()) {
             runCatching { stopKeywordStop() }
             releaseHardwareImmediate()
+            restoreRedoneTake()
         }
     }
 

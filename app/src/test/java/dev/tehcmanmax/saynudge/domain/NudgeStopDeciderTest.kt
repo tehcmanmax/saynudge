@@ -146,6 +146,18 @@ class NudgeStopDeciderTest {
     }
 
     @Test
+    fun shortWordRunIntoKeywordIsKept() {
+        // "call mom" 0.3-1.5 s, 150 ms pause, "tomorrow nudge" 1.66-2.56 s with no gap.
+        val decider = NudgeStopDecider()
+        val rms = { t: Long -> if (t in 320..1_504 || t in 1_664..2_560) speech else silence }
+        decider.feed(32, 2_656, rms)
+        decider.onKeywordHit(2_656)
+        decider.feed(2_688, 3_500) { silence }
+        // Only the keyword length is cut from the end of speech; "tomorrow" survives.
+        assertEquals(2_560L - NudgeStopDecider.FALLBACK_KEYWORD_MS, decider.stopCutMs)
+    }
+
+    @Test
     fun noCutBeforeStop() {
         val decider = NudgeStopDecider()
         decider.feed(32, 2_016) { speech }
