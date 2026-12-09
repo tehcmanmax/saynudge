@@ -85,6 +85,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     /** Spec 010: the "nudge" keyword model is bundled in the APK, so this is true from first launch. */
     val keywordModelReady: StateFlow<Boolean> get() = container.bundledNudgeKeywordModel.ready
     val lastStopEvent: StateFlow<CaptureStopEvent?> get() = captureCoordinator.lastStopEvent
+    val lastSavedStopEvent: StateFlow<CaptureStopEvent?> get() = captureCoordinator.lastSavedStopEvent
 
     val isProcessing: StateFlow<Boolean> get() = captureCoordinator.isProcessing
     val isImporting: StateFlow<Boolean> get() = captureCoordinator.isImporting

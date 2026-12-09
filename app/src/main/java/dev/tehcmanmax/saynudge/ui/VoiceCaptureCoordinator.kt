@@ -151,6 +151,14 @@ class VoiceCaptureCoordinator(
     /** Latest stop whose audio was finalised and handed to background processing. */
     val lastStopEvent: StateFlow<CaptureStopEvent?> = _lastStopEvent.asStateFlow()
 
+    private val _lastSavedStopEvent = MutableStateFlow<CaptureStopEvent?>(null)
+
+    /**
+     * The stop whose recording has been transcribed, persisted and scheduled. Published after
+     * [lastCaptured] so hosts can auto-close once the reminder is actually set.
+     */
+    val lastSavedStopEvent: StateFlow<CaptureStopEvent?> = _lastSavedStopEvent.asStateFlow()
+
     fun toggleRecordingFromHardwareTrigger() {
         if (isVoiceEditActive() || _isProcessing.value || stopInFlight.get()) return
         if (isRecordingNow()) {
@@ -209,7 +217,8 @@ class VoiceCaptureCoordinator(
                     _statusMessage.value = "Speak briefly before finishing the recording."
                     return@launch
                 }
-                _lastStopEvent.value = CaptureStopEvent(stopSequence.incrementAndGet(), source)
+                val stopEvent = CaptureStopEvent(stopSequence.incrementAndGet(), source)
+                _lastStopEvent.value = stopEvent
 
                 val now = nowProvider()
                 val settings = currentSettings()
@@ -239,6 +248,7 @@ class VoiceCaptureCoordinator(
                     reminder = saved,
                     warningMessage = transcription.warningMessage
                 )
+                _lastSavedStopEvent.value = stopEvent
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {

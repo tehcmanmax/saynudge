@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -33,14 +34,16 @@ import dev.tehcmanmax.saynudge.triggers.VolumeShortcutAccessibilityService
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
+import kotlinx.coroutines.delay
 
 /**
  * Single-screen, distraction-free voice capture activity launched when pressing Volume Up +
  * Volume Down together while Saynudge is not already foreground (unlocked screen or lock screen).
  * Pressing Volume Up + Volume Down again (or tapping the center finish button) stops recording
- * immediately (releasing the mic), transcribes, schedules, clears keep-screen-on once idle, and
- * stays open displaying the confirmation card until the user explicitly closes it or leaves /
- * turns off the screen.
+ * immediately (releasing the mic), transcribes, schedules and clears keep-screen-on once idle.
+ * While the phone is still locked, the confirmation card is shown for 3 seconds after the reminder
+ * is saved and the overlay then closes back to the keyguard ([PostCaptureAutoClosePolicy]); with
+ * the phone unlocked, or once the user touches the screen, it stays open until explicitly closed.
  */
 class LockScreenCaptureActivity : ComponentActivity() {
 
@@ -59,9 +62,12 @@ class LockScreenCaptureActivity : ComponentActivity() {
     private var awaitingPermissionResult = false
     private var awaitingKeyguardDismiss = false
 
-    /** Stops that happened before this overlay existed are never acted upon. */
-    private var handledStopSequence = 0L
+    /** Saves that happened before this overlay existed are never acted upon. */
+    private var handledSaveSequence = 0L
     private var screenOffRequested = false
+
+    /** Elapsed-realtime of the user's latest touch / edit / share / playback / new recording. */
+    private var lastUserInteractionAtMs = 0L
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -77,7 +83,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
-        handledStopSequence = viewModel.lastStopEvent.value?.sequence ?: 0L
+        handledSaveSequence = viewModel.lastSavedStopEvent.value?.sequence ?: 0L
         val fromHardwareShortcut = intent?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
         if (
             CaptureOverlayLifecyclePolicy.shouldConsumeInitialHardwareLaunchIntent(
@@ -101,7 +107,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
         val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
         val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
         val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
-        val lastStopEvent by viewModel.lastStopEvent.collectAsStateWithLifecycle()
+        val lastSavedStopEvent by viewModel.lastSavedStopEvent.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
         var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
@@ -115,8 +121,16 @@ class LockScreenCaptureActivity : ComponentActivity() {
         LaunchedEffect(voiceEditState.phase) {
             syncKeepScreenOn(isRecording, isProcessing, voiceEditState, playingId != null)
         }
-        LaunchedEffect(lastStopEvent) {
-            lastStopEvent?.let(::applyScreenPolicyAfterStop)
+        LaunchedEffect(isRecording, playingId) {
+            if (isRecording || playingId != null) markUserInteraction()
+        }
+        LaunchedEffect(lastSavedStopEvent) {
+            val event = lastSavedStopEvent ?: return@LaunchedEffect
+            if (event.sequence <= handledSaveSequence) return@LaunchedEffect
+            handledSaveSequence = event.sequence
+            val savedAtMs = SystemClock.elapsedRealtime()
+            delay(PostCaptureAutoClosePolicy.AUTO_CLOSE_DELAY_MS)
+            autoCloseAfterSave(event, savedAtMs)
         }
         LaunchedEffect(statusMsg) {
             statusMsg?.let {
@@ -164,8 +178,14 @@ class LockScreenCaptureActivity : ComponentActivity() {
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onOpenVolumeShortcutSettings = { openAccessibilitySettingsSafely() },
-                    onEditReminder = { editingReminder = it },
-                    onShareReminder = ::shareReminderFromLockScreen,
+                    onEditReminder = {
+                        markUserInteraction()
+                        editingReminder = it
+                    },
+                    onShareReminder = {
+                        markUserInteraction()
+                        shareReminderFromLockScreen(it)
+                    },
                     onCloseLockScreen = {
                         viewModel.stopRecordingIfActiveOnBackground()
                         dismissLockScreenCleanly()
@@ -197,31 +217,43 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
     }
 
+    private fun markUserInteraction() {
+        lastUserInteractionAtMs = SystemClock.elapsedRealtime()
+    }
+
     /**
-     * Spec 008 REQ-08: a "nudge" voice stop while shown over the locked keyguard turns the
-     * display off (accessibility global lock, else finish back to the keyguard). Processing
-     * continues on the application scope under the coordinator's partial wake lock.
+     * Runs [PostCaptureAutoClosePolicy.AUTO_CLOSE_DELAY_MS] after a ×, chord or "nudge" stop was
+     * transcribed and its reminder scheduled: closes the overlay back to the keyguard (a "nudge"
+     * stop also turns the display off) only if the phone is still locked and the user has not
+     * touched the screen, edited, shared, played audio or started another recording meanwhile.
      */
-    private fun applyScreenPolicyAfterStop(event: CaptureStopEvent) {
-        if (event.sequence <= handledStopSequence) return
-        handledStopSequence = event.sequence
-        val action = VoiceStopScreenPolicy.decide(
+    private fun autoCloseAfterSave(event: CaptureStopEvent, savedAtMs: Long) {
+        if (isFinishing || isDestroyed) return
+        val voiceEdit = viewModel.voiceEditState.value
+        val busy = viewModel.recorder.isRecording.value ||
+            viewModel.isProcessing.value ||
+            viewModel.playingReminderId.value != null ||
+            voiceEdit.isBusy ||
+            awaitingKeyguardDismiss ||
+            awaitingPermissionResult
+        val action = PostCaptureAutoClosePolicy.decide(
             stopSource = event.source,
             isLockScreenCapture = true,
             isKeyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+            userInteractedSinceSave = busy || lastUserInteractionAtMs >= savedAtMs,
             isAccessibilityServiceConnected = VolumeShortcutAccessibilityService.isConnected(),
             sdkInt = Build.VERSION.SDK_INT
         )
         when (action) {
-            VoiceStopScreenAction.STAY_ON -> Unit
-            VoiceStopScreenAction.LOCK_VIA_ACCESSIBILITY -> {
+            PostCaptureCloseAction.STAY_OPEN -> Unit
+            PostCaptureCloseAction.LOCK_VIA_ACCESSIBILITY -> {
                 screenOffRequested = true
                 setKeepScreenOn(false)
                 if (!VolumeShortcutAccessibilityService.lockScreenNow()) {
                     finishBackToKeyguard()
                 }
             }
-            VoiceStopScreenAction.FINISH_TO_KEYGUARD -> finishBackToKeyguard()
+            PostCaptureCloseAction.FINISH_TO_KEYGUARD -> finishBackToKeyguard()
         }
     }
 
@@ -312,6 +344,11 @@ class LockScreenCaptureActivity : ComponentActivity() {
             viewModel.releaseMicrophoneImmediate()
         }
         super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) markUserInteraction()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
