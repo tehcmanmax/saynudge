@@ -49,12 +49,15 @@ class VoskModelManager(
     companion object {
         private const val WAV_HEADER_BYTES = 44
         private const val IDLE_UNLOAD_MS = 20_000L
+
+        /** `filesDir/<dir>` holding downloaded offline speech models (and v0.3.0's keyword model). */
+        const val SHERPA_MODELS_DIR = "sherpa_models"
     }
 
     private val sherpaEngine = SherpaOnnxRecognizerEngine()
 
     private val sherpaRoot: File
-        get() = File(context.filesDir, "sherpa_models").apply { mkdirs() }
+        get() = File(context.filesDir, SHERPA_MODELS_DIR).apply { mkdirs() }
 
     private val _downloadState = MutableStateFlow(OfflineModelDownloadState())
     val downloadState: StateFlow<OfflineModelDownloadState> = _downloadState.asStateFlow()
@@ -62,18 +65,12 @@ class VoskModelManager(
     private val _installedModelIds = MutableStateFlow<Set<String>>(emptySet())
     val installedModelIds: StateFlow<Set<String>> = _installedModelIds.asStateFlow()
 
-    private val _keywordModelInstalled = MutableStateFlow(false)
-
-    /** Spec 008: whether the "nudge" keyword-spotting model is downloaded and usable. */
-    val keywordModelInstalled: StateFlow<Boolean> = _keywordModelInstalled.asStateFlow()
-
     @Volatile
     private var unloadJob: Job? = null
 
     init {
         scope.launch(Dispatchers.IO) {
             refreshInstalledModels()
-            refreshKeywordModel()
         }
     }
 
@@ -93,16 +90,6 @@ class VoskModelManager(
 
     fun modelDirectory(option: OfflineModelOption): File = File(sherpaRoot, option.id)
 
-    fun keywordModelDirectory(): File = File(sherpaRoot, NudgeKeywordModel.MODEL_ID)
-
-    fun isKeywordModelInstalled(): Boolean = NudgeKeywordModel.hasRequiredFiles(keywordModelDirectory())
-
-    fun refreshKeywordModel(): Boolean {
-        val installed = isKeywordModelInstalled()
-        _keywordModelInstalled.value = installed
-        return installed
-    }
-
     fun releaseCachedModel() {
         unloadJob?.cancel()
         unloadJob = null
@@ -117,27 +104,6 @@ class VoskModelManager(
         invalidArchiveMessage = "Downloaded archive did not contain a valid offline speech model.",
         onInstalled = { refreshInstalledModels() }
     )
-
-    /**
-     * Downloads the "nudge" keyword-spotting model through the same download, tar-slip-safe
-     * extraction and storage root as the offline speech models, then keeps only runtime files.
-     */
-    suspend fun downloadKeywordModel(): Result<Unit> = downloadAndExtract(
-        modelId = NudgeKeywordModel.MODEL_ID,
-        downloadUrl = NudgeKeywordModel.DOWNLOAD_URL,
-        targetDir = keywordModelDirectory(),
-        finalizeAndValidate = {
-            NudgeKeywordModel.pruneToRuntimeFiles(keywordModelDirectory())
-            isKeywordModelInstalled()
-        },
-        invalidArchiveMessage = "Downloaded archive did not contain the keyword model.",
-        onInstalled = { refreshKeywordModel() }
-    )
-
-    suspend fun deleteKeywordModel() = withContext(Dispatchers.IO) {
-        runCatching { keywordModelDirectory().deleteRecursively() }
-        refreshKeywordModel()
-    }
 
     private suspend fun downloadAndExtract(
         modelId: String,

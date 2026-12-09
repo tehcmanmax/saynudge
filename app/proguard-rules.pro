@@ -42,7 +42,9 @@
 -keep class com.k2fsa.sherpa.onnx.FeatureConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.HomophoneReplacerConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.QnnConfig { *; }
-# Spec 008: streaming KeywordSpotter ("say nudge to finish"); JNI reads these fields by name
+# Spec 008: streaming KeywordSpotter ("say nudge to finish"); JNI reads these fields by name.
+# Spec 010: { *; } also keeps the KeywordSpotter(AssetManager, KeywordSpotterConfig) constructor and
+# the native newFromAsset() used to load the bundled assets/kws model.
 -keep class com.k2fsa.sherpa.onnx.KeywordSpotter { *; }
 -keep class com.k2fsa.sherpa.onnx.KeywordSpotterConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.KeywordSpotterResult { *; }

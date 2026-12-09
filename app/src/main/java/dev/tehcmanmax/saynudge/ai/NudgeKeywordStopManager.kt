@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -18,14 +17,16 @@ import java.util.concurrent.Executors
  * [onCaptureRecordingStarted] / [onCaptureRecordingEnded]); it never runs while idle or during
  * Edit-Reminder dictation. It taps the active recorder's PCM frames (no second AudioRecord) and
  * loads the model asynchronously on a dedicated single thread, so recording start latency is
- * unchanged. The loaded model is cached across recordings and unloaded after the same 20 s idle
- * policy used for offline speech-to-text.
+ * unchanged. The model ships inside the APK (spec 010), so it is available without any download;
+ * the loaded model is cached across recordings and unloaded after the same 20 s idle policy used
+ * for offline speech-to-text.
  */
 class NudgeKeywordStopManager(
     private val scope: CoroutineScope,
     private val isFeatureEnabled: suspend () -> Boolean,
-    private val isModelInstalled: () -> Boolean,
-    private val modelDirectory: () -> File,
+    private val isModelAvailable: () -> Boolean,
+    private val engine: NudgeKeywordSpotterEngine,
+    private val describeModelStatus: () -> String = { "unknown" },
     private val activeRecordingId: () -> Long?,
     private val attachFrameListener: (Long, PcmFrameListener) -> Boolean,
     private val postToMain: (() -> Unit) -> Unit
@@ -35,7 +36,6 @@ class NudgeKeywordStopManager(
         private const val IDLE_UNLOAD_MS = 20_000L
     }
 
-    private val engine = NudgeKeywordSpotterEngine()
     private val lock = Any()
     private var generation = 0L
     private var currentSession: NudgeKeywordSession? = null
@@ -60,16 +60,25 @@ class NudgeKeywordStopManager(
         unloadJob?.cancel()
         scope.launch(Dispatchers.IO) {
             val enabled = runCatching { isFeatureEnabled() }.getOrDefault(false)
-            if (!enabled || !isModelInstalled()) return@launch
-            val modelDir = modelDirectory()
+            if (!enabled) return@launch
+            if (!isModelAvailable()) {
+                Log.w(TAG, "Keyword model unavailable (${describeModelStatus()}); voice stop off for this recording")
+                return@launch
+            }
             val session = NudgeKeywordSession(
-                openDetector = { engine.openStream(modelDir) },
+                openDetector = {
+                    engine.openStream().also { stream ->
+                        if (stream == null) {
+                            Log.w(TAG, "Keyword model check failed (${describeModelStatus()}); voice stop off for this recording")
+                        }
+                    }
+                },
                 onStop = {
-                    // Re-check at fire time: turning the feature off or removing the model during
-                    // a recording must stop "nudge" from finishing it.
+                    // Re-check at fire time: turning the feature off during a recording must stop
+                    // "nudge" from finishing it.
                     scope.launch {
                         val stillEnabled = runCatching { isFeatureEnabled() }.getOrDefault(false)
-                        if (stillEnabled && isModelInstalled()) postToMain(onVoiceStop)
+                        if (stillEnabled) postToMain(onVoiceStop)
                     }
                 },
                 executor = executor,
@@ -102,8 +111,8 @@ class NudgeKeywordStopManager(
     }
 
     /**
-     * Feature turned off or model removed: cancel any live detection session immediately, then
-     * free the native model, so nothing keyword-related keeps acting on the current recording.
+     * Feature turned off: cancel any live detection session immediately, then free the native
+     * model, so nothing keyword-related keeps acting on the current recording.
      */
     fun disarmAndRelease() {
         synchronized(lock) {
@@ -114,7 +123,7 @@ class NudgeKeywordStopManager(
         releaseModel()
     }
 
-    /** Frees the native model as soon as no recording uses it (feature off / model removed / trim). */
+    /** Frees the native model as soon as no recording uses it (feature off / trim memory). */
     fun releaseModel() {
         unloadJob?.cancel()
         unloadJob = null

@@ -11,14 +11,17 @@ class NudgeKeywordModelTest {
 
     @Test
     fun modelSourceIsOfficialK2fsaKwsRelease() {
-        assertEquals("kws-gigaspeech-3.3m", NudgeKeywordModel.MODEL_ID)
+        // Spec 010: the model is bundled instead of downloaded; its official source is recorded
+        // in the NOTICE next to the assets (was: DOWNLOAD_URL constant in spec 008).
+        val notice = BundledAssetsOnDisk.file(BundledAssetsOnDisk.NOTICE_FILE).readText()
         assertTrue(
-            NudgeKeywordModel.DOWNLOAD_URL.startsWith(
+            notice.contains(
                 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/" +
-                    "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+                    "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
             )
         )
-        assertTrue(NudgeKeywordModel.DOWNLOAD_URL.endsWith(".tar.bz2"))
+        assertFalse(notice.contains("-mobile.tar.bz2"))
+        assertEquals("kws", NudgeKeywordModel.ASSET_DIR)
     }
 
     @Test
@@ -37,41 +40,50 @@ class NudgeKeywordModelTest {
     }
 
     @Test
-    fun pruneKeepsOnlyRuntimeFilesAndValidates() {
-        val dir = Files.createTempDirectory("kws_model_test").toFile()
+    fun preflightRejectsMissingAndTruncatedRuntimeFiles() {
+        // Replaces spec 008's prune/hasRequiredFiles test: the runtime files now come from the APK
+        // assets, and a missing or truncated file must never reach sherpa-onnx (native abort).
+        val dir = Files.createTempDirectory("kws_assets_test").toFile()
         try {
-            NudgeKeywordModel.REQUIRED_FILES.forEach { File(dir, it).writeText("x") }
-            listOf(
-                "bpe.model",
-                "README.md",
-                "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-                "keywords.txt"
-            ).forEach { File(dir, it).writeText("x") }
-            File(dir, "test_wavs").mkdirs()
-            File(dir, "test_wavs/0.wav").writeText("x")
+            val kws = File(dir, NudgeKeywordModel.ASSET_DIR).apply { mkdirs() }
+            BundledAssetsOnDisk.dir().listFiles().orEmpty().forEach { it.copyTo(File(kws, it.name)) }
+            val assets = DirectoryKeywordModelAssets(dir)
+            assertEquals(BundledKeywordModelStatus.READY, NudgeKeywordModel.checkBundledModel(assets))
 
-            NudgeKeywordModel.pruneToRuntimeFiles(dir)
+            val joiner = File(kws, NudgeKeywordModel.JOINER_FILE)
+            val joinerBytes = joiner.readBytes()
+            joiner.writeBytes(joinerBytes.copyOf(joinerBytes.size - 1))
+            assertEquals(BundledKeywordModelStatus.SIZE_MISMATCH, NudgeKeywordModel.checkBundledModel(assets))
 
-            assertEquals(
-                NudgeKeywordModel.REQUIRED_FILES.toSet(),
-                dir.listFiles().orEmpty().map { it.name }.toSet()
-            )
-            assertTrue(NudgeKeywordModel.hasRequiredFiles(dir))
+            joiner.writeBytes(ByteArray(0))
+            assertEquals(BundledKeywordModelStatus.SIZE_MISMATCH, NudgeKeywordModel.checkBundledModel(assets))
 
-            File(dir, NudgeKeywordModel.JOINER_FILE).delete()
-            assertFalse(NudgeKeywordModel.hasRequiredFiles(dir))
+            assertTrue(joiner.delete())
+            assertEquals(BundledKeywordModelStatus.MISSING_FILE, NudgeKeywordModel.checkBundledModel(assets))
+
+            joiner.writeBytes(joinerBytes)
+            assertEquals(BundledKeywordModelStatus.READY, NudgeKeywordModel.checkBundledModel(assets))
+            assertTrue(File(kws, NudgeKeywordModel.KEYWORDS_FILE).delete())
+            assertEquals(BundledKeywordModelStatus.MISSING_FILE, NudgeKeywordModel.checkBundledModel(assets))
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun emptyOrMissingFilesAreNotInstalled() {
-        val dir = Files.createTempDirectory("kws_model_empty").toFile()
+    fun emptyOrMissingAssetDirectoryIsNotReady() {
+        val dir = Files.createTempDirectory("kws_assets_empty").toFile()
         try {
-            NudgeKeywordModel.REQUIRED_FILES.forEach { File(dir, it).createNewFile() }
-            assertFalse(NudgeKeywordModel.hasRequiredFiles(dir))
-            assertFalse(NudgeKeywordModel.hasRequiredFiles(File(dir, "missing")))
+            assertEquals(
+                BundledKeywordModelStatus.MISSING_FILE,
+                NudgeKeywordModel.checkBundledModel(DirectoryKeywordModelAssets(dir))
+            )
+            val kws = File(dir, NudgeKeywordModel.ASSET_DIR).apply { mkdirs() }
+            NudgeKeywordModel.REQUIRED_FILES.forEach { File(kws, it).createNewFile() }
+            assertEquals(
+                BundledKeywordModelStatus.SIZE_MISMATCH,
+                NudgeKeywordModel.checkBundledModel(DirectoryKeywordModelAssets(dir))
+            )
         } finally {
             dir.deleteRecursively()
         }

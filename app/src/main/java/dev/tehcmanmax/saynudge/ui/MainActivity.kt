@@ -157,7 +157,6 @@ class MainActivity : ComponentActivity() {
             val apiTestStatus by viewModel.apiTestStatus.collectAsStateWithLifecycle()
             val offlineDownloadState by viewModel.offlineDownloadState.collectAsStateWithLifecycle()
             val installedOfflineModels by viewModel.installedOfflineModelIds.collectAsStateWithLifecycle()
-            val keywordModelInstalled by viewModel.keywordModelInstalled.collectAsStateWithLifecycle()
             val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
             val calendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
             val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -423,10 +422,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenUrl = { url ->
                                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                                     },
-                                    isKeywordModelInstalled = keywordModelInstalled,
                                     onToggleNudgeKeywordStop = viewModel::setNudgeKeywordStopEnabled,
-                                    onDownloadKeywordModel = viewModel::downloadKeywordModel,
-                                    onDeleteKeywordModel = viewModel::deleteKeywordModel,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
