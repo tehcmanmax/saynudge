@@ -181,6 +181,13 @@ fun SaynudgeCaptureHost(
             context.buzzHardwareConfirmation()
             viewModel.stopAndProcessRecording()
         },
+        onStartRecording = {
+            if (hasMicPermission) {
+                if (viewModel.startRecording()) context.buzzHardwareConfirmation()
+            } else {
+                onRequestMicPermission()
+            }
+        },
         onPlayReminder = viewModel::togglePlayback,
         onEditReminder = onEditReminder,
         onShareReminder = onShareReminder,

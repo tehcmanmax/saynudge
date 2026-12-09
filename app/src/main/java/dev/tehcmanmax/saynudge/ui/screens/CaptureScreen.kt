@@ -80,6 +80,7 @@ fun CaptureScreen(
     onRequestMicPermission: () -> Unit,
     onOpenVolumeShortcutSettings: () -> Unit,
     onFinishRecording: () -> Unit,
+    onStartRecording: () -> Unit,
     onPlayReminder: (ReminderEntity) -> Unit,
     onEditReminder: (ReminderEntity) -> Unit,
     onShareReminder: (ReminderEntity) -> Unit,
@@ -213,7 +214,7 @@ fun CaptureScreen(
             }
         }
 
-        // Hardware-only Volume Up + Volume Down indicator (no on-screen record button)
+        // On-screen mic start button + Volume Up + Volume Down indicator
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,7 +223,8 @@ fun CaptureScreen(
         ) {
             VolumeTriggerStatusIndicator(
                 isRecording = isRecording,
-                isProcessing = isProcessing
+                isProcessing = isProcessing,
+                onStartRecording = onStartRecording
             )
 
             if (!isVolumeShortcutEnabled && !isLockScreenMode) {

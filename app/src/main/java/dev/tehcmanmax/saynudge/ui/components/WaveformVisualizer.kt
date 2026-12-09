@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -229,7 +230,8 @@ fun LiveWaveformCanvas(
 fun VolumeTriggerStatusIndicator(
     isRecording: Boolean,
     isProcessing: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStartRecording: (() -> Unit)? = null
 ) {
     val palette = SaynudgeThemeDefaults.palette
 
@@ -274,12 +276,27 @@ fun VolumeTriggerStatusIndicator(
                         .background(palette.accent.copy(alpha = 0.22f))
                 )
             }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
+            val showStartButton = onStartRecording != null && !isRecording && !isProcessing
+            val circleModifier = if (showStartButton) {
+                Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+                    .border(1.5.dp, palette.accentGlow, CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = START_RECORDING_LABEL,
+                        onClick = { onStartRecording?.invoke() }
+                    )
+            } else {
+                Modifier
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(if (isRecording) palette.accent else palette.surfaceVariant)
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = circleModifier
             ) {
                 when {
                     isProcessing -> {
@@ -295,6 +312,14 @@ fun VolumeTriggerStatusIndicator(
                             contentDescription = "Recording active",
                             tint = palette.onAccent,
                             modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    showStartButton -> {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = START_RECORDING_LABEL,
+                            tint = palette.onAccent,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                     else -> {
@@ -322,12 +347,13 @@ fun VolumeTriggerStatusIndicator(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val copy = volumeTriggerStatusCopy(
+            isRecording = isRecording,
+            isProcessing = isProcessing,
+            hasStartButton = onStartRecording != null
+        )
         Text(
-            text = when {
-                isProcessing -> "Transcribing & scheduling…"
-                isRecording -> "Listening • Tap × or press Vol+ & Vol− to finish"
-                else -> "Press Vol+ & Vol− together to record"
-            },
+            text = copy.title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = if (isRecording) palette.accent else palette.textPrimary,
@@ -337,11 +363,7 @@ fun VolumeTriggerStatusIndicator(
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = when {
-                isProcessing -> "Saving voice audio and extracting any spoken date."
-                isRecording -> "Speak clearly, then tap the center × or press Vol+ & Vol−."
-                else -> "Works from your lock screen"
-            },
+            text = copy.subtitle,
             style = MaterialTheme.typography.labelMedium,
             color = palette.textSecondary,
             textAlign = TextAlign.Center
@@ -349,10 +371,38 @@ fun VolumeTriggerStatusIndicator(
     }
 }
 
+internal const val START_RECORDING_LABEL = "Start recording"
+
+internal data class TriggerStatusCopy(val title: String, val subtitle: String)
+
+/** Status copy under the capture indicator. Pure so it can be unit-tested. */
+internal fun volumeTriggerStatusCopy(
+    isRecording: Boolean,
+    isProcessing: Boolean,
+    hasStartButton: Boolean
+): TriggerStatusCopy = when {
+    isProcessing -> TriggerStatusCopy(
+        "Transcribing & scheduling…",
+        "Saving voice audio and extracting any spoken date."
+    )
+    isRecording -> TriggerStatusCopy(
+        "Listening • Tap × or press Vol+ & Vol− to finish",
+        "Speak clearly, then tap the center × or press Vol+ & Vol−."
+    )
+    hasStartButton -> TriggerStatusCopy(
+        "Tap the mic or press Vol+ & Vol− together",
+        "Works from your lock screen"
+    )
+    else -> TriggerStatusCopy(
+        "Press Vol+ & Vol− together to record",
+        "Works from your lock screen"
+    )
+}
+
 /**
  * Centered cross (×) button shown strictly while recording is active so the user can finish
  * and save the current voice reminder with a single tap (in addition to Volume Up + Down).
- * Never displayed while idle—starting recording remains hardware-only.
+ * Never displayed while idle—idle starts via the mic button or Vol+ & Vol−.
  */
 @Composable
 fun FinishRecordingCrossButton(
