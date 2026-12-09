@@ -4,6 +4,11 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import dev.tehcmanmax.saynudge.ai.AndroidKeywordModelAssets
+import dev.tehcmanmax.saynudge.ai.BundledNudgeKeywordModel
+import dev.tehcmanmax.saynudge.ai.LegacyKeywordModelCleanup
+import dev.tehcmanmax.saynudge.ai.NudgeKeywordSpotterEngine
 import dev.tehcmanmax.saynudge.ai.NudgeKeywordStopManager
 import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
@@ -30,7 +35,11 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class SaynudgeContainer(app: Application) {
+class SaynudgeContainer(private val app: Application) {
+    private companion object {
+        const val TAG = "SaynudgeContainer"
+    }
+
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val offlineModeGate = OfflineModeGate(initialOffline = false)
 
@@ -98,13 +107,22 @@ class SaynudgeContainer(app: Application) {
         VoiceRecorderController(app, appScope)
     }
 
+    /**
+     * Spec 010: the "nudge" keyword model ships inside the APK (`assets/kws/`), so it is ready on
+     * first launch with no download. Its readiness drives the Capture hint copy.
+     */
+    val bundledNudgeKeywordModel: BundledNudgeKeywordModel by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        BundledNudgeKeywordModel(AndroidKeywordModelAssets(app.assets))
+    }
+
     private val nudgeKeywordStopManagerLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val mainHandler = Handler(Looper.getMainLooper())
         NudgeKeywordStopManager(
             scope = appScope,
             isFeatureEnabled = { settingsRepository.currentSettings().nudgeKeywordStopEnabled },
-            isModelInstalled = { voskModelManager.isKeywordModelInstalled() },
-            modelDirectory = { voskModelManager.keywordModelDirectory() },
+            isModelAvailable = { bundledNudgeKeywordModel.isAvailable() },
+            engine = NudgeKeywordSpotterEngine(app.assets, bundledNudgeKeywordModel),
+            describeModelStatus = { bundledNudgeKeywordModel.lastStatus?.name ?: "unchecked" },
             activeRecordingId = { voiceRecorder.activeRecordingId() },
             attachFrameListener = { recordingId, listener ->
                 voiceRecorder.attachFrameListener(recordingId, listener)
@@ -161,6 +179,24 @@ class SaynudgeContainer(app: Application) {
         )
     }
 
+    /**
+     * Spec 010 REQ-06: delete the keyword model v0.3.0 downloaded to
+     * `filesDir/sherpa_models/kws-gigaspeech-3.3m` (and its partial download). Call off the main
+     * thread; failures are logged locally and ignored.
+     */
+    fun cleanUpLegacyKeywordModel() {
+        val outcome = LegacyKeywordModelCleanup.run(
+            sherpaRoot = File(app.filesDir, VoskModelManager.SHERPA_MODELS_DIR),
+            cacheDir = app.cacheDir
+        )
+        outcome.failures.forEach { (entry, error) ->
+            Log.w(TAG, "Could not delete legacy keyword model file ${entry.name}", error)
+        }
+        if (outcome.deleted.isNotEmpty()) {
+            Log.i(TAG, "Removed ${outcome.deleted.size} legacy keyword model item(s); the model is now built in")
+        }
+    }
+
     fun releaseIdleNativeMemory() {
         if (voskModelManagerLazy.isInitialized()) {
             voskModelManager.releaseCachedModel()
@@ -187,6 +223,11 @@ class SaynudgeApplication : Application() {
             container.offlineModeGate.setOffline(settings.offlineMode)
             // Reschedule all active reminder alarms with AlarmClock delivery and sweep expired items
             container.reminderRepository.rescheduleAllActiveAlarms()
+        }
+        // Independent job so a cleanup failure can never affect the warm-up above (and vice versa).
+        container.appScope.launch(Dispatchers.IO) {
+            runCatching { container.cleanUpLegacyKeywordModel() }
+                .onFailure { Log.w("SaynudgeApplication", "Legacy keyword model cleanup failed", it) }
         }
     }
 

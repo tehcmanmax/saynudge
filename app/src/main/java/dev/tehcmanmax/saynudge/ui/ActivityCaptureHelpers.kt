@@ -30,6 +30,7 @@ import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.ui.screens.CaptureScreen
+import dev.tehcmanmax.saynudge.ui.screens.isVoiceStopAvailable
 
 fun ComponentActivity.applySaynudgeSystemBars(isLight: Boolean) {
     val style = if (isLight) {
@@ -164,7 +165,7 @@ fun SaynudgeCaptureHost(
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val lastCaptured by viewModel.lastCaptured.collectAsStateWithLifecycle()
     val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
-    val keywordModelInstalled by viewModel.keywordModelInstalled.collectAsStateWithLifecycle()
+    val keywordModelReady by viewModel.keywordModelReady.collectAsStateWithLifecycle()
 
     CaptureScreen(
         settings = settings,
@@ -200,6 +201,6 @@ fun SaynudgeCaptureHost(
         modifier = modifier,
         isImporting = isImporting,
         onImportAudio = if (isLockScreenMode) null else onImportAudio,
-        isVoiceStopAvailable = settings.nudgeKeywordStopEnabled && keywordModelInstalled
+        isVoiceStopAvailable = isVoiceStopAvailable(settings.nudgeKeywordStopEnabled, keywordModelReady)
     )
 }

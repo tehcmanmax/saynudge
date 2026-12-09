@@ -1,21 +1,28 @@
 package dev.tehcmanmax.saynudge.ai
 
+import android.content.res.AssetManager
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import java.io.File
 
 /**
  * Thin wrapper over sherpa-onnx's streaming [KeywordSpotter] for the "nudge" keyword.
+ *
+ * The model is bundled in the APK (spec 010) and loaded with sherpa-onnx's [AssetManager]
+ * constructor: every path in the config (encoder, decoder, joiner, tokens, keywords file) is
+ * asset-relative (`kws/<file>`), nothing is copied to storage and nothing is downloaded.
  *
  * Every method must be called on the single keyword-detector thread owned by
  * [NudgeKeywordStopManager]; that serialises native load, decode, stream release and model
  * release so the model can never be freed while a stream is decoding.
  */
-class NudgeKeywordSpotterEngine {
+class NudgeKeywordSpotterEngine(
+    private val assetManager: AssetManager,
+    private val bundledModel: BundledNudgeKeywordModel
+) {
 
     companion object {
         private const val SAMPLE_RATE_HZ = 16_000
@@ -23,58 +30,50 @@ class NudgeKeywordSpotterEngine {
     }
 
     private var cachedSpotter: KeywordSpotter? = null
-    private var cachedDir: String? = null
     private var openStreams = 0
 
     /** Returns a fresh stream, loading (or reusing) the cached model. Null if unusable. */
-    fun openStream(modelDir: File): KeywordDetectorStream? {
-        val spotter = getOrLoad(modelDir) ?: return null
+    fun openStream(): KeywordDetectorStream? {
+        val spotter = getOrLoad() ?: return null
         val stream = spotter.createStream("")
         openStreams++
         return SherpaKeywordStream(spotter, stream)
     }
 
-    /** Frees native memory when no stream is open (idle unload, feature off, model removed). */
+    /** Frees native memory when no stream is open (idle unload, feature off, trim memory). */
     fun releaseIfIdle(): Boolean {
         if (openStreams > 0) return false
         runCatching { cachedSpotter?.release() }
         cachedSpotter = null
-        cachedDir = null
         return true
     }
 
-    private fun getOrLoad(modelDir: File): KeywordSpotter? {
-        val dirKey = modelDir.absolutePath
-        cachedSpotter?.let { if (cachedDir == dirKey) return it }
-        if (openStreams == 0) releaseIfIdle()
+    private fun getOrLoad(): KeywordSpotter? {
+        cachedSpotter?.let { return it }
 
-        if (!NudgeKeywordModel.hasRequiredFiles(modelDir)) return null
-        val tokensFile = File(modelDir, NudgeKeywordModel.TOKENS_FILE)
-        // sherpa-onnx exits the process on keywords it cannot encode: validate first.
-        if (!NudgeKeywordModel.keywordTokensSupported(tokensFile.readLines())) return null
-        val keywordsFile = File(modelDir, NudgeKeywordModel.KEYWORDS_FILE)
-        keywordsFile.writeText(NudgeKeywordModel.KEYWORDS_FILE_LINE + "\n")
+        // sherpa-onnx aborts the process on a missing/broken asset or on keywords it cannot
+        // encode, so the bundled files, keyword tokens and keyword line are checked first.
+        if (!bundledModel.verify()) return null
 
         val config = KeywordSpotterConfig(
             featConfig = FeatureConfig(sampleRate = SAMPLE_RATE_HZ, featureDim = FEATURE_DIM),
             modelConfig = OnlineModelConfig(
                 transducer = OnlineTransducerModelConfig(
-                    encoder = File(modelDir, NudgeKeywordModel.ENCODER_FILE).absolutePath,
-                    decoder = File(modelDir, NudgeKeywordModel.DECODER_FILE).absolutePath,
-                    joiner = File(modelDir, NudgeKeywordModel.JOINER_FILE).absolutePath
+                    encoder = NudgeKeywordModel.assetPath(NudgeKeywordModel.ENCODER_FILE),
+                    decoder = NudgeKeywordModel.assetPath(NudgeKeywordModel.DECODER_FILE),
+                    joiner = NudgeKeywordModel.assetPath(NudgeKeywordModel.JOINER_FILE)
                 ),
-                tokens = tokensFile.absolutePath,
+                tokens = NudgeKeywordModel.assetPath(NudgeKeywordModel.TOKENS_FILE),
                 numThreads = 1,
                 provider = "cpu"
             ),
-            keywordsFile = keywordsFile.absolutePath,
+            keywordsFile = NudgeKeywordModel.assetPath(NudgeKeywordModel.KEYWORDS_FILE),
             keywordsScore = 1.0f,
             keywordsThreshold = 0.25f,
             numTrailingBlanks = 1
         )
-        val spotter = KeywordSpotter(assetManager = null, config = config)
+        val spotter = KeywordSpotter(assetManager = assetManager, config = config)
         cachedSpotter = spotter
-        cachedDir = dirKey
         return spotter
     }
 
