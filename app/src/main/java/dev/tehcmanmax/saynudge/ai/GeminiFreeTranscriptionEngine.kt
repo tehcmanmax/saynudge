@@ -151,11 +151,30 @@ class GeminiFreeTranscriptionEngine(
         audioFile: File,
         now: ZonedDateTime,
         resetTime: LocalTime
+    ): TranscriptionResult = transcribeAudio(audioFile, now, resetTime, transcriptCleaner = null)
+
+    override suspend fun transcribeAndParse(
+        audioFile: File,
+        now: ZonedDateTime,
+        resetTime: LocalTime,
+        transcriptCleaner: (String) -> String
+    ): TranscriptionResult = transcribeAudio(audioFile, now, resetTime, transcriptCleaner)
+
+    private suspend fun transcribeAudio(
+        audioFile: File,
+        now: ZonedDateTime,
+        resetTime: LocalTime,
+        transcriptCleaner: ((String) -> String)?
     ): TranscriptionResult = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         val audioBytes = audioFile.readBytes()
         val encodedAudio = Base64.getEncoder().encodeToString(audioBytes)
-        val prompt = ExtractionJsonHelper.buildExtractionPrompt(now, transcript = null, resetTime = resetTime)
+        val prompt = ExtractionJsonHelper.buildExtractionPrompt(
+            now,
+            transcript = null,
+            resetTime = resetTime,
+            endsWithStopKeyword = transcriptCleaner != null
+        )
 
         val requestBodyObj = GeminiRequest(
             contents = listOf(
@@ -191,7 +210,8 @@ class GeminiFreeTranscriptionEngine(
                         now = now,
                         engineLabel = "Gemini ($modelId)",
                         usedNetwork = true,
-                        resetTime = resetTime
+                        resetTime = resetTime,
+                        transcriptCleaner = transcriptCleaner
                     )
                 }
                 attempt.shouldTryNextModel -> {

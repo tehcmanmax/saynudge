@@ -81,6 +81,8 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     val playingReminderId: StateFlow<Long?> get() = audioPlayer.playingReminderId
     val offlineDownloadState: StateFlow<OfflineModelDownloadState> get() = voskManager.downloadState
     val installedOfflineModelIds: StateFlow<Set<String>> get() = voskManager.installedModelIds
+    val keywordModelInstalled: StateFlow<Boolean> get() = voskManager.keywordModelInstalled
+    val lastStopEvent: StateFlow<CaptureStopEvent?> get() = captureCoordinator.lastStopEvent
 
     val isProcessing: StateFlow<Boolean> get() = captureCoordinator.isProcessing
     val isImporting: StateFlow<Boolean> get() = captureCoordinator.isImporting
@@ -385,6 +387,41 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             voskManager.deleteModel(option.id)
             captureCoordinator.emitStatusMessage("Removed ${option.displayName} offline model.")
+        }
+    }
+
+    fun setNudgeKeywordStopEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setNudgeKeywordStopEnabled(enabled)
+            if (!enabled) container.nudgeKeywordStopManager.disarmAndRelease()
+        }
+    }
+
+    fun downloadKeywordModel() {
+        viewModelScope.launch {
+            if (settingsRepo.currentSettings().offlineMode) {
+                captureCoordinator.emitStatusMessage(
+                    "Temporarily switch Connection to Online to download the “nudge” keyword model, then switch back to Offline."
+                )
+                return@launch
+            }
+            voskManager.downloadKeywordModel()
+                .onSuccess {
+                    captureCoordinator.emitStatusMessage("Keyword model ready — say “nudge” to finish recording.")
+                }
+                .onFailure { err ->
+                    captureCoordinator.emitStatusMessage(
+                        "Keyword model download failed: ${err.message ?: "network error"}"
+                    )
+                }
+        }
+    }
+
+    fun deleteKeywordModel() {
+        viewModelScope.launch {
+            container.nudgeKeywordStopManager.disarmAndRelease()
+            voskManager.deleteKeywordModel()
+            captureCoordinator.emitStatusMessage("Removed the “nudge” keyword model.")
         }
     }
 

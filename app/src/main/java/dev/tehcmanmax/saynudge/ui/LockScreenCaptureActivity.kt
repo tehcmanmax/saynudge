@@ -29,6 +29,7 @@ import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.share.shareReminderAudioAndText
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
+import dev.tehcmanmax.saynudge.triggers.VolumeShortcutAccessibilityService
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
@@ -58,6 +59,10 @@ class LockScreenCaptureActivity : ComponentActivity() {
     private var awaitingPermissionResult = false
     private var awaitingKeyguardDismiss = false
 
+    /** Stops that happened before this overlay existed are never acted upon. */
+    private var handledStopSequence = 0L
+    private var screenOffRequested = false
+
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -72,6 +77,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
 
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
+        handledStopSequence = viewModel.lastStopEvent.value?.sequence ?: 0L
         val fromHardwareShortcut = intent?.getBooleanExtra(EXTRA_FROM_HARDWARE_SHORTCUT, false) == true
         if (
             CaptureOverlayLifecyclePolicy.shouldConsumeInitialHardwareLaunchIntent(
@@ -95,6 +101,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
         val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
         val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
         val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
+        val lastStopEvent by viewModel.lastStopEvent.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
         var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
 
@@ -107,6 +114,9 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
         LaunchedEffect(voiceEditState.phase) {
             syncKeepScreenOn(isRecording, isProcessing, voiceEditState, playingId != null)
+        }
+        LaunchedEffect(lastStopEvent) {
+            lastStopEvent?.let(::applyScreenPolicyAfterStop)
         }
         LaunchedEffect(statusMsg) {
             statusMsg?.let {
@@ -187,12 +197,56 @@ class LockScreenCaptureActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Spec 008 REQ-08: a "nudge" voice stop while shown over the locked keyguard turns the
+     * display off (accessibility global lock, else finish back to the keyguard). Processing
+     * continues on the application scope under the coordinator's partial wake lock.
+     */
+    private fun applyScreenPolicyAfterStop(event: CaptureStopEvent) {
+        if (event.sequence <= handledStopSequence) return
+        handledStopSequence = event.sequence
+        val action = VoiceStopScreenPolicy.decide(
+            stopSource = event.source,
+            isLockScreenCapture = true,
+            isKeyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+            isAccessibilityServiceConnected = VolumeShortcutAccessibilityService.isConnected(),
+            sdkInt = Build.VERSION.SDK_INT
+        )
+        when (action) {
+            VoiceStopScreenAction.STAY_ON -> Unit
+            VoiceStopScreenAction.LOCK_VIA_ACCESSIBILITY -> {
+                screenOffRequested = true
+                setKeepScreenOn(false)
+                if (!VolumeShortcutAccessibilityService.lockScreenNow()) {
+                    finishBackToKeyguard()
+                }
+            }
+            VoiceStopScreenAction.FINISH_TO_KEYGUARD -> finishBackToKeyguard()
+        }
+    }
+
+    private fun finishBackToKeyguard() {
+        screenOffRequested = true
+        setKeepScreenOn(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setTurnScreenOn(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        dismissLockScreenCleanly()
+    }
+
     private fun syncKeepScreenOn(
         isRecording: Boolean,
         isProcessing: Boolean,
         voiceEditState: VoiceEditUiState,
         isPlayingAudio: Boolean
     ) {
+        if (screenOffRequested) {
+            setKeepScreenOn(false)
+            return
+        }
         setKeepScreenOn(
             CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
                 isRecording = isRecording || voiceEditState.isRecording,
@@ -217,6 +271,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
         hasMicPermissionState = hasRecordAudioPermission()
         isVolumeShortcutEnabledState = HardwareTriggerBus.isVolumeAccessibilityServiceEnabled(this)
         val voiceEdit = viewModel.voiceEditState.value
+        if (screenOffRequested) return
         setKeepScreenOn(
             CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(
                 isRecording = viewModel.recorder.isRecording.value || voiceEdit.isRecording,

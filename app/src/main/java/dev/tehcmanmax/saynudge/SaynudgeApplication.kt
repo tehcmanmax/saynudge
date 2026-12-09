@@ -2,6 +2,9 @@ package dev.tehcmanmax.saynudge
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.os.Handler
+import android.os.Looper
+import dev.tehcmanmax.saynudge.ai.NudgeKeywordStopManager
 import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
 import dev.tehcmanmax.saynudge.ai.VoskModelManager
@@ -95,6 +98,27 @@ class SaynudgeContainer(app: Application) {
         VoiceRecorderController(app, appScope)
     }
 
+    private val nudgeKeywordStopManagerLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        NudgeKeywordStopManager(
+            scope = appScope,
+            isFeatureEnabled = { settingsRepository.currentSettings().nudgeKeywordStopEnabled },
+            isModelInstalled = { voskModelManager.isKeywordModelInstalled() },
+            modelDirectory = { voskModelManager.keywordModelDirectory() },
+            activeRecordingId = { voiceRecorder.activeRecordingId() },
+            attachFrameListener = { recordingId, listener ->
+                voiceRecorder.attachFrameListener(recordingId, listener)
+            },
+            postToMain = { action -> mainHandler.post(action) }
+        )
+    }
+
+    /**
+     * Spec 008 "say nudge to finish": keyword detection armed only during main capture
+     * recordings, tapping [voiceRecorder]'s frames (never a second AudioRecord).
+     */
+    val nudgeKeywordStopManager: NudgeKeywordStopManager by nudgeKeywordStopManagerLazy
+
     private val voiceEditCoordinatorLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val tempDir = File(app.cacheDir, "voice_edit_tmp")
         VoiceEditCoordinator(
@@ -140,6 +164,9 @@ class SaynudgeContainer(app: Application) {
     fun releaseIdleNativeMemory() {
         if (voskModelManagerLazy.isInitialized()) {
             voskModelManager.releaseCachedModel()
+        }
+        if (nudgeKeywordStopManagerLazy.isInitialized()) {
+            nudgeKeywordStopManager.releaseModel()
         }
     }
 }

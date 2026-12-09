@@ -64,8 +64,15 @@ class OpenAiCompatibleTranscriptionEngine(
         audioFile: File,
         now: ZonedDateTime,
         resetTime: LocalTime
+    ): TranscriptionResult = transcribeAndParse(audioFile, now, resetTime) { it }
+
+    override suspend fun transcribeAndParse(
+        audioFile: File,
+        now: ZonedDateTime,
+        resetTime: LocalTime,
+        transcriptCleaner: (String) -> String
     ): TranscriptionResult = withContext(Dispatchers.IO) {
-        val transcript = requestAudioTranscription(audioFile).trim()
+        val transcript = transcriptCleaner(requestAudioTranscription(audioFile).trim()).trim()
         if (transcript.isEmpty()) {
             return@withContext TranscriptionResult(
                 rawTranscript = "",

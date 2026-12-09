@@ -164,6 +164,7 @@ fun SaynudgeCaptureHost(
     val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val lastCaptured by viewModel.lastCaptured.collectAsStateWithLifecycle()
     val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
+    val keywordModelInstalled by viewModel.keywordModelInstalled.collectAsStateWithLifecycle()
 
     CaptureScreen(
         settings = settings,
@@ -198,6 +199,7 @@ fun SaynudgeCaptureHost(
         onCloseLockScreen = onCloseLockScreen,
         modifier = modifier,
         isImporting = isImporting,
-        onImportAudio = if (isLockScreenMode) null else onImportAudio
+        onImportAudio = if (isLockScreenMode) null else onImportAudio,
+        isVoiceStopAvailable = settings.nudgeKeywordStopEnabled && keywordModelInstalled
     )
 }

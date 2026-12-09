@@ -12,6 +12,7 @@ import dev.tehcmanmax.saynudge.audio.importer.ImportError
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import dev.tehcmanmax.saynudge.domain.withTrailingNudgeRemoved
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,6 +24,14 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/** A finished capture stop whose audio was saved, published so hosts can react (spec 008). */
+@Immutable
+data class CaptureStopEvent(
+    val sequence: Long,
+    val source: CaptureStopSource
+)
 
 @Immutable
 data class CaptureBannerState(
@@ -57,7 +66,15 @@ class VoiceCaptureCoordinator(
     private val saveReminder: suspend (File, Long, TranscriptionResult, ZonedDateTime) -> ReminderEntity,
     private val acquireSaveWakeLock: () -> (() -> Unit) = { {} },
     private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() },
-    private val isVoiceEditActive: () -> Boolean = { false }
+    private val isVoiceEditActive: () -> Boolean = { false },
+    /** Transcription for voice ("nudge") stops: strips the keyword before title/date extraction. */
+    private val processKeywordStoppedAudio: (suspend (File, AppSettings, ZonedDateTime) -> TranscriptionResult)? = null,
+    /** Arms "say nudge to finish" for the recording that just started (no-op when unavailable). */
+    private val startKeywordStop: (onKeywordStop: () -> Unit) -> Unit = {},
+    /** Disarms keyword detection; called on every stop/release path. */
+    private val stopKeywordStop: () -> Unit = {},
+    /** Haptic confirmation for a voice stop (× / chord buzz from their UI handlers). */
+    private val confirmVoiceStopHaptic: () -> Unit = {}
 ) {
     companion object {
         private const val SAVE_WAKE_LOCK_TIMEOUT_MS = 45_000L
@@ -67,6 +84,7 @@ class VoiceCaptureCoordinator(
             container: SaynudgeContainer,
             isVoiceEditActive: () -> Boolean = { false }
         ): VoiceCaptureCoordinator {
+            val keywordStop = container.nudgeKeywordStopManager
             val appContext = context.applicationContext
             return VoiceCaptureCoordinator(
                 appScope = container.appScope,
@@ -90,7 +108,13 @@ class VoiceCaptureCoordinator(
                     )
                 },
                 acquireSaveWakeLock = { acquirePartialWakeLock(appContext) },
-                isVoiceEditActive = isVoiceEditActive
+                isVoiceEditActive = isVoiceEditActive,
+                processKeywordStoppedAudio = { file, settings, now ->
+                    container.transcriptionRouter.processAudio(file, settings, now, stripTrailingKeyword = true)
+                },
+                startKeywordStop = { onKeywordStop -> keywordStop.onCaptureRecordingStarted(onKeywordStop) },
+                stopKeywordStop = { keywordStop.onCaptureRecordingEnded() },
+                confirmVoiceStopHaptic = { appContext.buzzHardwareConfirmation() }
             )
         }
 
@@ -121,13 +145,28 @@ class VoiceCaptureCoordinator(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val stopSequence = AtomicLong(0L)
+    private val _lastStopEvent = MutableStateFlow<CaptureStopEvent?>(null)
+
+    /** Latest stop whose audio was finalised and handed to background processing. */
+    val lastStopEvent: StateFlow<CaptureStopEvent?> = _lastStopEvent.asStateFlow()
+
     fun toggleRecordingFromHardwareTrigger() {
         if (isVoiceEditActive() || _isProcessing.value || stopInFlight.get()) return
         if (isRecordingNow()) {
-            stopAndProcessRecording()
+            stopAndProcessRecording(CaptureStopSource.HARDWARE_CHORD)
         } else {
             startRecording()
         }
+    }
+
+    /**
+     * Spoken "nudge" stop (spec 008, REQ-06): exactly the × finish path, guarded so a late
+     * keyword decision can never stop anything after × / the chord already finished.
+     */
+    fun stopFromVoiceKeyword(): Job? {
+        if (!isRecordingNow()) return null
+        return stopAndProcessRecording(CaptureStopSource.VOICE_KEYWORD)
     }
 
     fun startRecording(): Boolean {
@@ -137,20 +176,26 @@ class VoiceCaptureCoordinator(
         val started = startHardwareRecording()
         if (!started) {
             _statusMessage.value = "Microphone permission is required to record voice reminders."
+        } else {
+            runCatching { startKeywordStop { stopFromVoiceKeyword() } }
         }
         return started
     }
 
-    fun stopAndProcessRecording(): Job? {
+    fun stopAndProcessRecording(source: CaptureStopSource = CaptureStopSource.BUTTON): Job? {
         if (isVoiceEditActive()) return null
         if (!stopInFlight.compareAndSet(false, true)) return null
 
         // Atomically stop hardware capture and claim the WAV session on the calling thread
         // before Activity onStop/onDestroy/onCleared can run.
         val pendingSession = beginStopForSave()
+        runCatching { stopKeywordStop() }
         if (pendingSession == null) {
             stopInFlight.set(false)
             return null
+        }
+        if (source == CaptureStopSource.VOICE_KEYWORD) {
+            runCatching { confirmVoiceStopHaptic() }
         }
 
         // Flip to processing synchronously so the UI and keep-screen-on never flash idle.
@@ -164,11 +209,16 @@ class VoiceCaptureCoordinator(
                     _statusMessage.value = "Speak briefly before finishing the recording."
                     return@launch
                 }
+                _lastStopEvent.value = CaptureStopEvent(stopSequence.incrementAndGet(), source)
 
                 val now = nowProvider()
                 val settings = currentSettings()
+                val isVoiceStop = source == CaptureStopSource.VOICE_KEYWORD
                 val transcription = try {
-                    processAudio(clip.file, settings, now)
+                    val process = if (isVoiceStop) processKeywordStoppedAudio ?: processAudio else processAudio
+                    process(clip.file, settings, now).let { result ->
+                        if (isVoiceStop) result.withTrailingNudgeRemoved() else result
+                    }
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Throwable) {
@@ -208,7 +258,7 @@ class VoiceCaptureCoordinator(
     fun stopRecordingIfActiveOnBackground(): Job? {
         if (isVoiceEditActive()) return null
         return if (hasActiveCapture()) {
-            stopAndProcessRecording()
+            stopAndProcessRecording(CaptureStopSource.LIFECYCLE)
         } else {
             null
         }
@@ -220,6 +270,7 @@ class VoiceCaptureCoordinator(
      */
     fun releaseMicrophoneIfAbandoned() {
         if (!isVoiceEditActive() && !stopInFlight.get()) {
+            runCatching { stopKeywordStop() }
             releaseHardwareImmediate()
         }
     }

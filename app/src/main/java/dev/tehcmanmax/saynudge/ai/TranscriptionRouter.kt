@@ -3,6 +3,7 @@ package dev.tehcmanmax.saynudge.ai
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import dev.tehcmanmax.saynudge.domain.stripTrailingNudge
 import dev.tehcmanmax.saynudge.network.OfflineModeBlockedException
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import okhttp3.OkHttpClient
@@ -19,32 +20,43 @@ class TranscriptionRouter(
     private val offlineModeGate: OfflineModeGate,
     private val offlineEngine: SpeechTranscriptionEngine
 ) {
+    /**
+     * @param stripTrailingKeyword true when the recording was finished by saying "nudge":
+     * the trailing keyword is removed from the transcript before title/date extraction.
+     */
     suspend fun processAudio(
         audioFile: File,
         settings: AppSettings,
-        now: ZonedDateTime
+        now: ZonedDateTime,
+        stripTrailingKeyword: Boolean = false
     ): TranscriptionResult {
         offlineModeGate.setOffline(settings.offlineMode)
         if (offlineEngine is OnDeviceOfflineEngine) {
             offlineEngine.preferredVoskModelId = settings.offlineVoskModelId
         }
         val resetTime = settings.resetTime
+        suspend fun transcribeWith(engine: SpeechTranscriptionEngine): TranscriptionResult =
+            if (stripTrailingKeyword) {
+                engine.transcribeAndParse(audioFile, now, resetTime, ::stripTrailingNudge)
+            } else {
+                engine.transcribeAndParse(audioFile, now, resetTime)
+            }
 
         if (settings.offlineMode || settings.aiProvider == AiProviderType.OFFLINE_ONLY) {
-            return offlineEngine.transcribeAndParse(audioFile, now, resetTime)
+            return transcribeWith(offlineEngine)
         }
 
         val onlineEngine = buildOnlineEngine(settings)
-            ?: return offlineEngine.transcribeAndParse(audioFile, now, resetTime).copy(
+            ?: return transcribeWith(offlineEngine).copy(
                 warningMessage = "Add a free ${settings.aiProvider.displayName} API key in Settings for cloud AI, or download an offline Vosk model."
             )
 
         return try {
-            onlineEngine.transcribeAndParse(audioFile, now, resetTime)
+            transcribeWith(onlineEngine)
         } catch (blocked: OfflineModeBlockedException) {
-            offlineEngine.transcribeAndParse(audioFile, now, resetTime)
+            transcribeWith(offlineEngine)
         } catch (error: Exception) {
-            val fallback = offlineEngine.transcribeAndParse(audioFile, now, resetTime)
+            val fallback = transcribeWith(offlineEngine)
             fallback.copy(
                 warningMessage = "Cloud AI failed (${error.message?.take(120) ?: "network error"}); saved via offline fallback."
             )

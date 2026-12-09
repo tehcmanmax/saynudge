@@ -42,6 +42,17 @@
 -keep class com.k2fsa.sherpa.onnx.FeatureConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.HomophoneReplacerConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.QnnConfig { *; }
+# Spec 008: streaming KeywordSpotter ("say nudge to finish"); JNI reads these fields by name
+-keep class com.k2fsa.sherpa.onnx.KeywordSpotter { *; }
+-keep class com.k2fsa.sherpa.onnx.KeywordSpotterConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.KeywordSpotterResult { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineStream { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineParaformerModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineNeMoCtcModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.OnlineToneCtcModelConfig { *; }
 -dontwarn com.k2fsa.sherpa.onnx.**
 
 # Keep Apache Commons Compress quiet on optional Java modules
