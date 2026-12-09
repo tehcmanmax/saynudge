@@ -10,6 +10,7 @@ import android.media.AudioPlaybackConfiguration
 import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -19,6 +20,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.ui.LockScreenCaptureActivity
+import java.lang.ref.WeakReference
 
 /**
  * Hardware Volume Up + Volume Down capture trigger.
@@ -37,6 +39,24 @@ class VolumeShortcutAccessibilityService : AccessibilityService() {
         private const val TAG = "SaynudgeVolShortcut"
         internal const val SCREEN_WAKE_LOCK_TIMEOUT_MS = 4_000L
         private const val MEDIA_SESSION_TAG = "SaynudgeScreenOffTrigger"
+
+        @Volatile
+        private var connectedService: WeakReference<VolumeShortcutAccessibilityService>? = null
+
+        /** True while the Saynudge accessibility service is bound and connected. */
+        fun isConnected(): Boolean = connectedService?.get() != null
+
+        /**
+         * Spec 008 (REQ-08): turns the display off after a lock-screen voice stop via
+         * GLOBAL_ACTION_LOCK_SCREEN (API 28+). Returns false when unavailable so callers fall back.
+         */
+        fun lockScreenNow(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            val service = connectedService?.get() ?: return false
+            return runCatching { service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }
+                .onFailure { Log.w(TAG, "Global lock-screen action failed", it) }
+                .getOrDefault(false)
+        }
     }
 
     private val chordDetector = VolumeChordDetector()
@@ -72,6 +92,7 @@ class VolumeShortcutAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        connectedService = WeakReference(this)
         HardwareTriggerBus.setHostResumedListener { releaseScreenWakeLock() }
         registerScreenStateReceiver()
         registerAudioPlaybackCallback()
@@ -276,6 +297,7 @@ class VolumeShortcutAccessibilityService : AccessibilityService() {
     }
 
     private fun teardownScreenOffResources() {
+        if (connectedService?.get() === this) connectedService = null
         HardwareTriggerBus.setHostResumedListener(null)
         chordDetector.reset()
         deactivateScreenOffMediaSession()

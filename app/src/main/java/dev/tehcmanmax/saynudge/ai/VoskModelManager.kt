@@ -62,12 +62,18 @@ class VoskModelManager(
     private val _installedModelIds = MutableStateFlow<Set<String>>(emptySet())
     val installedModelIds: StateFlow<Set<String>> = _installedModelIds.asStateFlow()
 
+    private val _keywordModelInstalled = MutableStateFlow(false)
+
+    /** Spec 008: whether the "nudge" keyword-spotting model is downloaded and usable. */
+    val keywordModelInstalled: StateFlow<Boolean> = _keywordModelInstalled.asStateFlow()
+
     @Volatile
     private var unloadJob: Job? = null
 
     init {
         scope.launch(Dispatchers.IO) {
             refreshInstalledModels()
+            refreshKeywordModel()
         }
     }
 
@@ -87,26 +93,72 @@ class VoskModelManager(
 
     fun modelDirectory(option: OfflineModelOption): File = File(sherpaRoot, option.id)
 
+    fun keywordModelDirectory(): File = File(sherpaRoot, NudgeKeywordModel.MODEL_ID)
+
+    fun isKeywordModelInstalled(): Boolean = NudgeKeywordModel.hasRequiredFiles(keywordModelDirectory())
+
+    fun refreshKeywordModel(): Boolean {
+        val installed = isKeywordModelInstalled()
+        _keywordModelInstalled.value = installed
+        return installed
+    }
+
     fun releaseCachedModel() {
         unloadJob?.cancel()
         unloadJob = null
         sherpaEngine.releaseCachedRecognizer()
     }
 
-    suspend fun downloadModel(option: OfflineModelOption): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun downloadModel(option: OfflineModelOption): Result<Unit> = downloadAndExtract(
+        modelId = option.id,
+        downloadUrl = option.downloadUrl,
+        targetDir = modelDirectory(option),
+        finalizeAndValidate = { isModelInstalled(option) },
+        invalidArchiveMessage = "Downloaded archive did not contain a valid offline speech model.",
+        onInstalled = { refreshInstalledModels() }
+    )
+
+    /**
+     * Downloads the "nudge" keyword-spotting model through the same download, tar-slip-safe
+     * extraction and storage root as the offline speech models, then keeps only runtime files.
+     */
+    suspend fun downloadKeywordModel(): Result<Unit> = downloadAndExtract(
+        modelId = NudgeKeywordModel.MODEL_ID,
+        downloadUrl = NudgeKeywordModel.DOWNLOAD_URL,
+        targetDir = keywordModelDirectory(),
+        finalizeAndValidate = {
+            NudgeKeywordModel.pruneToRuntimeFiles(keywordModelDirectory())
+            isKeywordModelInstalled()
+        },
+        invalidArchiveMessage = "Downloaded archive did not contain the keyword model.",
+        onInstalled = { refreshKeywordModel() }
+    )
+
+    suspend fun deleteKeywordModel() = withContext(Dispatchers.IO) {
+        runCatching { keywordModelDirectory().deleteRecursively() }
+        refreshKeywordModel()
+    }
+
+    private suspend fun downloadAndExtract(
+        modelId: String,
+        downloadUrl: String,
+        targetDir: File,
+        finalizeAndValidate: () -> Boolean,
+        invalidArchiveMessage: String,
+        onInstalled: () -> Unit
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         if (_downloadState.value.downloadingModelId != null) {
             return@withContext Result.failure(IOException("Another offline model download is in progress."))
         }
         _downloadState.value = OfflineModelDownloadState(
-            downloadingModelId = option.id,
+            downloadingModelId = modelId,
             progressPercent = 1
         )
 
-        val tempArchive = File(context.cacheDir, "${option.id}.tar.bz2.part")
-        val targetDir = modelDirectory(option)
+        val tempArchive = File(context.cacheDir, "$modelId.tar.bz2.part")
 
         try {
-            val request = Request.Builder().url(option.downloadUrl).get().build()
+            val request = Request.Builder().url(downloadUrl).get().build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IOException("Download failed (HTTP ${response.code})")
@@ -127,7 +179,7 @@ class VoskModelManager(
                                 val pct = ((downloaded * 85L) / totalBytes).toInt().coerceIn(1, 85)
                                 if (pct != _downloadState.value.progressPercent) {
                                     _downloadState.value = OfflineModelDownloadState(
-                                        downloadingModelId = option.id,
+                                        downloadingModelId = modelId,
                                         progressPercent = pct
                                     )
                                 }
@@ -138,7 +190,7 @@ class VoskModelManager(
             }
 
             _downloadState.value = OfflineModelDownloadState(
-                downloadingModelId = option.id,
+                downloadingModelId = modelId,
                 progressPercent = 90
             )
 
@@ -146,12 +198,12 @@ class VoskModelManager(
             targetDir.mkdirs()
             extractTarBz2(tempArchive, targetDir)
 
-            if (!isModelInstalled(option)) {
+            if (!finalizeAndValidate()) {
                 targetDir.deleteRecursively()
-                throw IOException("Downloaded archive did not contain a valid offline speech model.")
+                throw IOException(invalidArchiveMessage)
             }
 
-            refreshInstalledModels()
+            onInstalled()
             _downloadState.value = OfflineModelDownloadState()
             Result.success(Unit)
         } catch (error: Exception) {

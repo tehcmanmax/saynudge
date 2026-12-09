@@ -43,6 +43,16 @@ data class PendingStopSession(
 )
 
 /**
+ * Read-only tap on the PCM frames of one recording (e.g. the "say nudge" keyword detector).
+ * Called on the recorder's read thread: implementations must copy [samples] if they keep them,
+ * must return quickly, and can never alter the saved WAV. [frameEndMs] is recorded-audio time
+ * (sample based) and [rms] the normalised frame RMS (0..1 of full scale).
+ */
+fun interface PcmFrameListener {
+    fun onPcmFrame(samples: ShortArray, count: Int, frameEndMs: Long, rms: Float)
+}
+
+/**
  * Process-wide 16 kHz mono 16-bit PCM WAV recorder with deterministic, immediate hardware
  * microphone release. Stopping immediately calls [AudioRecord.stop] to unblock any pending
  * [AudioRecord.read] call and clears Android's microphone indicator without delay.
@@ -90,8 +100,42 @@ class VoiceRecorderController(
     @Volatile
     private var stoppingSessionJob: Job? = null
 
+    private class AttachedFrameListener(val recordingId: Long, val listener: PcmFrameListener)
+
+    @Volatile
+    private var attachedFrameListener: AttachedFrameListener? = null
+
+    @Volatile
+    private var activeRecordingId: Long? = null
+
+    private var recordingCounter = 0L
+
     fun hasActiveCapture(): Boolean = synchronized(recorderLock) {
         _isRecording.value || activeFile != null || recordJob != null
+    }
+
+    /** Id of the recording currently capturing audio, or null when idle / stopping. */
+    fun activeRecordingId(): Long? = synchronized(recorderLock) {
+        if (_isRecording.value) activeRecordingId else null
+    }
+
+    /**
+     * Attaches a frame tap to the recording [recordingId] only if it is still capturing. The tap
+     * is detached automatically when that recording stops, so it can never leak into a later
+     * recording (such as Edit-Reminder dictation).
+     */
+    fun attachFrameListener(recordingId: Long, listener: PcmFrameListener): Boolean =
+        synchronized(recorderLock) {
+            if (!_isRecording.value || activeRecordingId != recordingId) return false
+            attachedFrameListener = AttachedFrameListener(recordingId, listener)
+            true
+        }
+
+    private fun detachFrameListenerLocked(recordingId: Long?) {
+        val attached = attachedFrameListener ?: return
+        if (recordingId == null || attached.recordingId == recordingId) {
+            attachedFrameListener = null
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -119,6 +163,9 @@ class VoiceRecorderController(
             ).coerceAtLeast(2048)
 
             audioRecord = createAudioRecord(minBuf * 2) ?: return false
+            val recordingId = ++recordingCounter
+            activeRecordingId = recordingId
+            attachedFrameListener = null
             activeAudioRecord = audioRecord
             activeFile = outputFile
             startedAtMs = System.currentTimeMillis()
@@ -135,6 +182,7 @@ class VoiceRecorderController(
                 }
                 var smoothed = 0.04f
                 var totalDataBytes = 0L
+                var totalSamples = 0L
 
                 try {
                     if (!_isRecording.value) return@launch
@@ -158,9 +206,11 @@ class VoiceRecorderController(
                                 }
                                 fos.write(byteBuffer.array(), 0, readShorts * 2)
                                 totalDataBytes += readShorts * 2L
+                                totalSamples += readShorts
 
                                 // Perceptual dBFS loudness blending RMS + peak so speech pops vividly
                                 val rms = sqrt(sumSquares / readShorts)
+                                dispatchFrame(recordingId, pcmBuffer, readShorts, totalSamples, rms)
                                 val blended = rms * 0.72 + peakAbs * 0.28
                                 val db = if (blended > 1.0) 20.0 * log10(blended / 32768.0) else -96.0
                                 // Map -54 dBFS (quiet room) .. -12 dBFS (clear speech) -> 0.04..1.0
@@ -193,6 +243,7 @@ class VoiceRecorderController(
                     }
                 } finally {
                     withContext(NonCancellable) {
+                        synchronized(recorderLock) { detachFrameListenerLocked(recordingId) }
                         releaseAudioRecord(audioRecord)
                         _isRecording.value = false
                     }
@@ -200,6 +251,28 @@ class VoiceRecorderController(
             }
         }
         return true
+    }
+
+    private fun dispatchFrame(
+        recordingId: Long,
+        pcm: ShortArray,
+        count: Int,
+        totalSamples: Long,
+        rms: Double
+    ) {
+        val attached = attachedFrameListener ?: return
+        if (attached.recordingId != recordingId) return
+        try {
+            attached.listener.onPcmFrame(
+                pcm,
+                count,
+                totalSamples * 1_000L / SAMPLE_RATE,
+                (rms / 32768.0).toFloat()
+            )
+        } catch (_: Throwable) {
+            // A frame tap can never disturb the recording itself.
+            synchronized(recorderLock) { detachFrameListenerLocked(recordingId) }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -241,6 +314,8 @@ class VoiceRecorderController(
         synchronized(recorderLock) {
             val file = activeFile ?: return null
             _isRecording.value = false
+            detachFrameListenerLocked(null)
+            activeRecordingId = null
             // Immediately stop hardware AudioRecord so read() unblocks and OS mic indicator turns off
             stopActiveHardwareLocked()
             val job = recordJob
@@ -297,6 +372,8 @@ class VoiceRecorderController(
         val hasSavingSession: Boolean
         synchronized(recorderLock) {
             _isRecording.value = false
+            detachFrameListenerLocked(null)
+            activeRecordingId = null
             stopActiveHardwareLocked()
             jobToCancel = recordJob
             recordJob = null

@@ -19,6 +19,24 @@ interface SpeechTranscriptionEngine {
         now: ZonedDateTime,
         resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
     ): TranscriptionResult
+
+    /**
+     * Same as [transcribeAndParse], but [transcriptCleaner] (e.g. removing the spoken "nudge"
+     * stop keyword) is applied to the transcript BEFORE title/date extraction. Engines that
+     * cannot intercept their transcript fall back to cleaning the finished result.
+     */
+    suspend fun transcribeAndParse(
+        audioFile: File,
+        now: ZonedDateTime,
+        resetTime: LocalTime,
+        transcriptCleaner: (String) -> String
+    ): TranscriptionResult {
+        val result = transcribeAndParse(audioFile, now, resetTime)
+        return result.copy(
+            rawTranscript = transcriptCleaner(result.rawTranscript),
+            reminderTitle = transcriptCleaner(result.reminderTitle).ifBlank { result.reminderTitle }
+        )
+    }
 }
 
 @Serializable
@@ -40,7 +58,8 @@ object ExtractionJsonHelper {
     fun buildExtractionPrompt(
         now: ZonedDateTime,
         transcript: String? = null,
-        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
+        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME,
+        endsWithStopKeyword: Boolean = false
     ): String {
         val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now, resetTime)
         val resetLabel = ReminderLifecyclePolicy.formatResetTime(resetTime)
@@ -56,6 +75,9 @@ object ExtractionJsonHelper {
             appendLine("- scheduledTime must always be the speaker's exact local wall-clock time in 24-hour HH:mm format (e.g., '5 p.m.' -> '17:00', '9:30 a.m.' -> '09:30'); NEVER convert to UTC or add/subtract any timezone offset.")
             appendLine("- If no date is mentioned, set scheduledDate=null and hasExplicitDate=false.")
             appendLine("- Preserve the speaker's original language in rawTranscript and reminderText.")
+            if (endsWithStopKeyword) {
+                appendLine("- The speaker ended the recording by saying the stop word \"nudge\" as the very last word; it is a command, not part of the reminder, so leave it out of rawTranscript and reminderText.")
+            }
         }
         return if (transcript != null) {
             "$header\nTranscript:\n$transcript"
@@ -70,12 +92,21 @@ object ExtractionJsonHelper {
         now: ZonedDateTime,
         engineLabel: String,
         usedNetwork: Boolean,
-        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME
+        resetTime: LocalTime = ReminderLifecyclePolicy.DEFAULT_RESET_TIME,
+        transcriptCleaner: ((String) -> String)? = null
     ): TranscriptionResult {
         val cleanedJson = stripCodeFences(jsonBody)
-        val payload = runCatching {
+        val decoded = runCatching {
             json.decodeFromString(ExtractedReminderPayload.serializer(), cleanedJson)
         }.getOrNull()
+        val payload = if (decoded != null && transcriptCleaner != null) {
+            decoded.copy(
+                rawTranscript = decoded.rawTranscript?.let(transcriptCleaner),
+                reminderText = decoded.reminderText?.let(transcriptCleaner)
+            )
+        } else {
+            decoded
+        }
 
         val raw = payload?.rawTranscript?.takeIf { it.isNotBlank() }
             ?: fallbackTranscript?.takeIf { it.isNotBlank() }

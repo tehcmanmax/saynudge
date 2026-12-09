@@ -138,12 +138,22 @@ class CaptureOverlayLifecyclePolicyTest {
         assertFalse("Unused kotlinx.coroutines.delay import must be removed", code.contains("kotlinx.coroutines.delay"))
         assertFalse("Dead isSharingState auto-close plumbing must be removed", raw.contains("isSharingState"))
 
-        // REQ-01 + REQ-02: dismissLockScreenCleanly() exists only as declaration + explicit close + guarded onStop
+        // REQ-01 + REQ-02: dismissLockScreenCleanly() exists only as declaration + explicit close + guarded onStop,
+        // plus (spec 008 REQ-08) the policy-gated "nudge" voice-stop fallback back to the keyguard.
         val dismissRefs = Regex("""\bdismissLockScreenCleanly\s*\(""").findAll(code).count()
         assertEquals(
-            "Expected exactly 3 occurrences of dismissLockScreenCleanly(: declaration, explicit close, guarded onStop)",
-            3,
+            "Expected exactly 4 occurrences of dismissLockScreenCleanly(: declaration, explicit close, guarded onStop, voice-stop fallback)",
+            4,
             dismissRefs
+        )
+        val fallbackBody = code.substringAfter("private fun finishBackToKeyguard()").substringBefore("private fun ")
+        assertTrue(
+            "Voice-stop fallback must be the only extra dismiss caller",
+            fallbackBody.contains("dismissLockScreenCleanly(")
+        )
+        assertTrue(
+            "Voice-stop screen-off must be gated by VoiceStopScreenPolicy",
+            code.contains("VoiceStopScreenPolicy.decide(")
         )
         assertTrue(code.contains("onCloseLockScreen = {"))
         assertTrue(code.contains("viewModel.stopRecordingIfActiveOnBackground()"))

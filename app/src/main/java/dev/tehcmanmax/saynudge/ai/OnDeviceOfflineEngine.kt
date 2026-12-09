@@ -62,11 +62,18 @@ class OnDeviceOfflineEngine(
         audioFile: File,
         now: ZonedDateTime,
         resetTime: LocalTime
+    ): TranscriptionResult = transcribeAndParse(audioFile, now, resetTime) { it }
+
+    override suspend fun transcribeAndParse(
+        audioFile: File,
+        now: ZonedDateTime,
+        resetTime: LocalTime,
+        transcriptCleaner: (String) -> String
     ): TranscriptionResult {
         // 1. Local self-contained offline model (Sherpa-ONNX Parakeet/Whisper/Moonshine/SenseVoice or Vosk)
         val localResult = runCatching {
             voskModelManager.transcribeWav(audioFile, preferredVoskModelId)
-        }.getOrNull()
+        }.getOrNull()?.let { it.copy(transcript = transcriptCleaner(it.transcript)) }
 
         if (localResult != null && localResult.transcript.isNotBlank()) {
             val parsed = NaturalDateParser.parse(localResult.transcript, now, resetTime)
@@ -88,6 +95,7 @@ class OnDeviceOfflineEngine(
             audioFile.length() > WAV_HEADER_BYTES
         ) {
             runOnDeviceAudioSourceRecognition(audioFile)
+                .let { outcome -> outcome.copy(transcript = outcome.transcript?.let(transcriptCleaner)) }
         } else {
             AndroidSttOutcome(null, "Android 13+ required for built-in audio-source STT")
         }

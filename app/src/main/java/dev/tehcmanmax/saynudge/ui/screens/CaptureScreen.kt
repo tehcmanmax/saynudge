@@ -90,7 +90,8 @@ fun CaptureScreen(
     onCloseLockScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isImporting: Boolean = false,
-    onImportAudio: (() -> Unit)? = null
+    onImportAudio: (() -> Unit)? = null,
+    isVoiceStopAvailable: Boolean = false
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val headerSubtitle = captureHeaderSubtitle(isLockScreenMode)
@@ -228,7 +229,8 @@ fun CaptureScreen(
                 isRecording = isRecording,
                 isProcessing = isProcessing,
                 onStartRecording = onStartRecording,
-                isImporting = isImporting
+                isImporting = isImporting,
+                isVoiceStopAvailable = isVoiceStopAvailable
             )
 
             val importState = importAudioButtonState(
