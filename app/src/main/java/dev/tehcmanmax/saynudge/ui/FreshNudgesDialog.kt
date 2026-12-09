@@ -1,0 +1,126 @@
+package dev.tehcmanmax.saynudge.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
+
+/**
+ * "Fresh Nudges" — a one-time card shown on the first app open after an update with a very
+ * short summary of what's new and what got fixed. One button closes it.
+ */
+data class ReleaseNotes(
+    val versionName: String,
+    val newItems: List<String>,
+    val fixedItems: List<String> = emptyList()
+)
+
+object FreshNudges {
+    const val TITLE = "Fresh Nudges"
+    const val DISMISS_LABEL = "Got it"
+
+    /** Keep entries short: one line each. Newest first. */
+    val catalog: List<ReleaseNotes> = listOf(
+        ReleaseNotes(
+            versionName = "0.3.0",
+            newItems = listOf(
+                "Say “nudge” to finish recording hands-free",
+                "Import audio files or share voice memos to Saynudge",
+                "Tap the mic to start recording",
+                "Fresh Nudges: this card after each update"
+            )
+        )
+    )
+
+    /** Strips build suffixes such as "-debug" so debug builds resolve the same notes. */
+    fun notesFor(versionName: String): ReleaseNotes? {
+        val base = versionName.substringBefore('-')
+        return catalog.firstOrNull { it.versionName == base }
+    }
+
+    /**
+     * Decide whether to show the card.
+     * - Already seen this version (or newer): never.
+     * - Nothing recorded yet: only when the app was updated (fresh installs skip it).
+     * - Seen an older version: show.
+     */
+    fun shouldShow(lastSeenVersionCode: Int?, currentVersionCode: Int, isUpdatedInstall: Boolean): Boolean =
+        when {
+            lastSeenVersionCode == null -> isUpdatedInstall
+            else -> lastSeenVersionCode < currentVersionCode
+        }
+}
+
+@Composable
+fun FreshNudgesDialog(
+    notes: ReleaseNotes,
+    onDismiss: () -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = false),
+        containerColor = palette.surface,
+        title = {
+            Column {
+                Text(
+                    text = FreshNudges.TITLE,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "v${notes.versionName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary
+                )
+            }
+        },
+        text = {
+            Column {
+                if (notes.newItems.isNotEmpty()) {
+                    NotesSection(heading = "New", items = notes.newItems)
+                }
+                if (notes.fixedItems.isNotEmpty()) {
+                    if (notes.newItems.isNotEmpty()) Spacer(modifier = Modifier.height(12.dp))
+                    NotesSection(heading = "Fixed", items = notes.fixedItems)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(FreshNudges.DISMISS_LABEL, color = palette.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun NotesSection(heading: String, items: List<String>) {
+    val palette = SaynudgeThemeDefaults.palette
+    Text(
+        text = heading,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.accent
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    items.forEach { item ->
+        Row(modifier = Modifier.padding(bottom = 4.dp)) {
+            Text(text = "•", color = palette.textSecondary, style = MaterialTheme.typography.bodyMedium)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = item, color = palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
