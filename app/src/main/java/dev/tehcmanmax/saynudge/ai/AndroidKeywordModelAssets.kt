@@ -11,13 +11,13 @@ class AndroidKeywordModelAssets(private val assetManager: AssetManager) : Keywor
         runCatching { assetManager.openFd(path).use { it.length } }.getOrNull()
             ?.takeIf { it >= 0L }
             ?: assetManager.open(path).use { it.available().toLong() }
-    } catch (_: Exception) {
+    } catch (_: Throwable) { // never crash the recording path on an asset read (spec 010 REQ-08)
         null
     }
 
     override fun readText(path: String): String? = try {
         assetManager.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
-    } catch (_: Exception) {
+    } catch (_: Throwable) { // never crash the recording path on an asset read (spec 010 REQ-08)
         null
     }
 }

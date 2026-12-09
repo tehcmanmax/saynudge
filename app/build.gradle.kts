@@ -35,7 +35,7 @@ android {
     androidResources {
         localeFilters += listOf("en")
         // Spec 010: the bundled "nudge" keyword model (assets/kws/*.onnx) is stored uncompressed so
-        // sherpa-onnx's AssetManager loader maps it directly instead of inflating ~5 MB per load.
+        // sherpa-onnx's AssetManager loader reads it as-is instead of inflating ~5 MB per load.
         noCompress += "onnx"
     }
 
