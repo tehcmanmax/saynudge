@@ -53,6 +53,7 @@ class SettingsRepository(
         val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
         val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
         val SELECTED_CALENDAR_ACCOUNT = stringPreferencesKey("selected_calendar_account")
+        val LAST_SEEN_RELEASE_NOTES = intPreferencesKey("last_seen_release_notes_version_code")
     }
 
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -87,6 +88,12 @@ class SettingsRepository(
     }
 
     override suspend fun currentSettings(): AppSettings = settingsFlow.first()
+
+    suspend fun lastSeenReleaseNotesVersionCode(): Int? = dataStore.data.first()[Keys.LAST_SEEN_RELEASE_NOTES]
+
+    suspend fun setLastSeenReleaseNotesVersionCode(versionCode: Int) {
+        dataStore.edit { it[Keys.LAST_SEEN_RELEASE_NOTES] = versionCode }
+    }
 
     suspend fun setOfflineMode(enabled: Boolean) {
         offlineModeGate.setOffline(enabled)

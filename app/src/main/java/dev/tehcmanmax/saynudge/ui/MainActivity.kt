@@ -69,6 +69,10 @@ import dev.tehcmanmax.saynudge.ui.screens.RemindersScreen
 import dev.tehcmanmax.saynudge.ui.screens.SettingsScreen
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import dev.tehcmanmax.saynudge.BuildConfig
+import dev.tehcmanmax.saynudge.SaynudgeApplication
 
 internal const val ARCHIVE_TAB_LABEL = "Archive"
 
@@ -128,6 +132,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            var freshNudgesNotes by remember { mutableStateOf<ReleaseNotes?>(null) }
+            LaunchedEffect(Unit) {
+                freshNudgesNotes = resolveFreshNudges()
+            }
             var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
             val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
             val binnedReminders by viewModel.binnedReminders.collectAsStateWithLifecycle()
@@ -404,6 +412,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                freshNudgesNotes?.let { notes ->
+                    FreshNudgesDialog(
+                        notes = notes,
+                        onDismiss = {
+                            freshNudgesNotes = null
+                            lifecycleScope.launch {
+                                settingsRepository.setLastSeenReleaseNotesVersionCode(BuildConfig.VERSION_CODE)
+                            }
+                        }
+                    )
+                }
+
                 editingReminder?.let { item ->
                     EditReminderDialog(
                         reminder = item,
@@ -423,6 +443,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val settingsRepository by lazy { (application as SaynudgeApplication).container.settingsRepository }
+
+    /** Notes to show once after an update, or null. Fresh installs are marked as seen silently. */
+    private suspend fun resolveFreshNudges(): ReleaseNotes? {
+        val currentCode = BuildConfig.VERSION_CODE
+        val lastSeen = settingsRepository.lastSeenReleaseNotesVersionCode()
+        val isUpdatedInstall = runCatching {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            info.lastUpdateTime > info.firstInstallTime
+        }.getOrDefault(false)
+        val notes = FreshNudges.notesFor(BuildConfig.VERSION_NAME)
+        if (notes == null || !FreshNudges.shouldShow(lastSeen, currentCode, isUpdatedInstall)) {
+            if (lastSeen == null || lastSeen < currentCode) {
+                settingsRepository.setLastSeenReleaseNotesVersionCode(currentCode)
+            }
+            return null
+        }
+        return notes
     }
 
     override fun onNewIntent(intent: Intent) {
