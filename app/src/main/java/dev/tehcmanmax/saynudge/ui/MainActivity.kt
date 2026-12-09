@@ -58,7 +58,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.tehcmanmax.saynudge.audio.importer.AudioImportPolicy
+import dev.tehcmanmax.saynudge.audio.importer.ImportError
+import dev.tehcmanmax.saynudge.audio.importer.ShareImportIntentPolicy
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.share.shareReminderAudioAndText
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
@@ -96,6 +100,12 @@ class MainActivity : ComponentActivity() {
     private var canScheduleExactAlarmsState by mutableStateOf(true)
     private var isBatteryUnrestrictedState by mutableStateOf(true)
     private var requestedRemindersTabNonce by mutableStateOf(0)
+    private var requestedCaptureTabNonce by mutableStateOf(0)
+
+    /** Storage Access Framework picker: user-granted, read-only, zero storage permissions. */
+    private val importAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) viewModel.importAudio(uri) }
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -129,6 +139,7 @@ class MainActivity : ComponentActivity() {
         } else {
             MainTab.CAPTURE
         }
+        handleAudioShareIntent(intent, isRestoredInstance = savedInstanceState != null)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -157,6 +168,11 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(requestedRemindersTabNonce) {
                 if (requestedRemindersTabNonce > 0) {
                     selectedTab = MainTab.REMINDERS
+                }
+            }
+            LaunchedEffect(requestedCaptureTabNonce) {
+                if (requestedCaptureTabNonce > 0) {
+                    selectedTab = MainTab.CAPTURE
                 }
             }
             LaunchedEffect(settings.themePreset) {
@@ -328,7 +344,8 @@ class MainActivity : ComponentActivity() {
                                     onShareReminder = { reminder ->
                                         shareReminderAudioAndText(reminder, viewModel::showStatusMessage)
                                     },
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
+                                    onImportAudio = ::launchAudioPicker
                                 )
 
                                 MainTab.REMINDERS -> RemindersScreen(
@@ -471,6 +488,41 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("open_reminder_id")) {
             requestedRemindersTabNonce++
         }
+        if (handleAudioShareIntent(intent, isRestoredInstance = false)) {
+            requestedCaptureTabNonce++
+        }
+    }
+
+    private fun launchAudioPicker() {
+        runCatching { importAudioLauncher.launch(AudioImportPolicy.PICKER_MIME_TYPES) }
+            .onFailure { viewModel.showStatusMessage("No file picker available on this device.") }
+    }
+
+    /**
+     * Starts exactly one import for an `ACTION_SEND` audio share. Rotation / process recreation
+     * (restored instance), relaunch from Recents and already-consumed intents are ignored.
+     * Returns true when the intent was a share handled here (Capture tab should be shown).
+     */
+    private fun handleAudioShareIntent(intent: Intent?, isRestoredInstance: Boolean): Boolean {
+        if (intent == null) return false
+        val shouldImport = ShareImportIntentPolicy.shouldImport(
+            action = intent.action,
+            mimeType = intent.type,
+            isRestoredInstance = isRestoredInstance,
+            launchedFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
+            alreadyConsumed = intent.getBooleanExtra(ShareImportIntentPolicy.EXTRA_CONSUMED, false)
+        )
+        if (!shouldImport) return false
+        intent.putExtra(ShareImportIntentPolicy.EXTRA_CONSUMED, true)
+
+        val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        if (uri == null) {
+            viewModel.showStatusMessage(ImportError.UNREADABLE.message)
+        } else {
+            viewModel.importAudio(uri)
+        }
+        return true
     }
 
     override fun onResume() {

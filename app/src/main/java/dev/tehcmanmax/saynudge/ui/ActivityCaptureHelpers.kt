@@ -152,7 +152,8 @@ fun SaynudgeCaptureHost(
     onEditReminder: (ReminderEntity) -> Unit,
     onShareReminder: (ReminderEntity) -> Unit,
     onCloseLockScreen: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onImportAudio: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
@@ -160,6 +161,7 @@ fun SaynudgeCaptureHost(
     val currentLevel by viewModel.recorder.currentLevel.collectAsStateWithLifecycle()
     val elapsedMs by viewModel.recorder.elapsedMs.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+    val isImporting by viewModel.isImporting.collectAsStateWithLifecycle()
     val lastCaptured by viewModel.lastCaptured.collectAsStateWithLifecycle()
     val playingId by viewModel.playingReminderId.collectAsStateWithLifecycle()
 
@@ -194,6 +196,8 @@ fun SaynudgeCaptureHost(
         onUndoToBin = viewModel::moveToBin,
         onDismissBanner = viewModel::clearLastCaptured,
         onCloseLockScreen = onCloseLockScreen,
-        modifier = modifier
+        modifier = modifier,
+        isImporting = isImporting,
+        onImportAudio = if (isLockScreenMode) null else onImportAudio
     )
 }

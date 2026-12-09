@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -87,7 +88,9 @@ fun CaptureScreen(
     onUndoToBin: (Long) -> Unit,
     onDismissBanner: () -> Unit,
     onCloseLockScreen: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isImporting: Boolean = false,
+    onImportAudio: (() -> Unit)? = null
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val headerSubtitle = captureHeaderSubtitle(isLockScreenMode)
@@ -224,8 +227,35 @@ fun CaptureScreen(
             VolumeTriggerStatusIndicator(
                 isRecording = isRecording,
                 isProcessing = isProcessing,
-                onStartRecording = onStartRecording
+                onStartRecording = onStartRecording,
+                isImporting = isImporting
             )
+
+            val importState = importAudioButtonState(
+                isLockScreenMode = isLockScreenMode,
+                isRecording = isRecording,
+                isProcessing = isProcessing,
+                hasImportAction = onImportAudio != null
+            )
+            if (importState != ImportAudioButtonState.HIDDEN && onImportAudio != null) {
+                val enabled = importState == ImportAudioButtonState.ENABLED
+                val tint = if (enabled) palette.accent else palette.textSecondary.copy(alpha = 0.6f)
+                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(onClick = onImportAudio, enabled = enabled) {
+                    Icon(
+                        imageVector = Icons.Rounded.AudioFile,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = IMPORT_AUDIO_LABEL,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tint
+                    )
+                }
+            }
 
             if (!isVolumeShortcutEnabled && !isLockScreenMode) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -239,6 +269,25 @@ fun CaptureScreen(
             }
         }
     }
+}
+
+internal const val IMPORT_AUDIO_LABEL = "Import audio"
+
+internal enum class ImportAudioButtonState { HIDDEN, ENABLED, DISABLED }
+
+/**
+ * "Import audio" is hidden in lock-screen mode (picking files needs an unlocked device) and while
+ * recording, and disabled (not hidden) while a capture or import is processing.
+ */
+internal fun importAudioButtonState(
+    isLockScreenMode: Boolean,
+    isRecording: Boolean,
+    isProcessing: Boolean,
+    hasImportAction: Boolean
+): ImportAudioButtonState = when {
+    !hasImportAction || isLockScreenMode || isRecording -> ImportAudioButtonState.HIDDEN
+    isProcessing -> ImportAudioButtonState.DISABLED
+    else -> ImportAudioButtonState.ENABLED
 }
 
 @Composable
