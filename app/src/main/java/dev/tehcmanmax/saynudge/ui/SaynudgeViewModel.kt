@@ -121,11 +121,12 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Imports one picked/shared audio document. Only `content://` URIs are accepted; anything else
+     * Imports one picked/shared audio document. Only `content://` URIs from other apps' providers
+     * are accepted (never Saynudge's own FileProvider); anything else
      * (file://, http(s)://, …) is rejected with the read-error message before any I/O.
      */
     fun importAudio(uri: Uri) {
-        if (!AudioImportPolicy.isAcceptedUriScheme(uri.scheme)) {
+        if (!AudioImportPolicy.isAcceptedImportUri(uri.scheme, uri.authority, app.packageName)) {
             captureCoordinator.emitStatusMessage(ImportError.UNREADABLE.message)
             return
         }

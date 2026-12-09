@@ -44,6 +44,18 @@ object AudioImportPolicy {
     fun isAcceptedUriScheme(scheme: String?): Boolean = scheme.equals("content", ignoreCase = true)
 
     /**
+     * Full source check: `content://` only, and never one of Saynudge's own providers
+     * (authority equal to or prefixed by the app's package), so another app can't make
+     * Saynudge re-import its own private clips.
+     */
+    fun isAcceptedImportUri(scheme: String?, authority: String?, ownPackageName: String): Boolean {
+        if (!isAcceptedUriScheme(scheme)) return false
+        val auth = authority?.lowercase() ?: return false
+        val own = ownPackageName.lowercase()
+        return auth != own && !auth.startsWith("$own.")
+    }
+
+    /**
      * MIME types accepted on an incoming share. `null` / `*` wildcards are allowed because the
      * decoder decides; video and any other top-level type are refused.
      */

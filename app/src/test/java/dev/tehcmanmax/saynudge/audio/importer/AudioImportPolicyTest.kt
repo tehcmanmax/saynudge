@@ -38,6 +38,18 @@ class AudioImportPolicyTest {
     }
 
     @Test
+    fun importUri_rejectsOwnProviderAndNonContent() {
+        val pkg = "dev.tehcmanmax.saynudge"
+        assertTrue(AudioImportPolicy.isAcceptedImportUri("content", "com.android.providers.media.documents", pkg))
+        assertTrue(AudioImportPolicy.isAcceptedImportUri("content", "com.google.android.apps.recorder.fileprovider", pkg))
+        assertFalse(AudioImportPolicy.isAcceptedImportUri("content", "$pkg.fileprovider", pkg))
+        assertFalse(AudioImportPolicy.isAcceptedImportUri("content", "DEV.TEHCMANMAX.SAYNUDGE.FileProvider", pkg))
+        assertFalse(AudioImportPolicy.isAcceptedImportUri("content", pkg, pkg))
+        assertFalse(AudioImportPolicy.isAcceptedImportUri("content", null, pkg))
+        assertFalse(AudioImportPolicy.isAcceptedImportUri("file", "anything", pkg))
+    }
+
+    @Test
     fun messages_matchSpecCopy() {
         assertEquals("Couldn't read this audio file. Try another format.", ImportError.UNREADABLE.message)
         assertEquals("This audio is longer than 10 minutes. Trim it and try again.", ImportError.TOO_LONG.message)
