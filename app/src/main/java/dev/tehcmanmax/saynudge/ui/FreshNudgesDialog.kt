@@ -34,6 +34,17 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.4.0",
+            newItems = listOf(
+                "Redo button: record a reminder again",
+                "Quick capture over apps closes 3 s after saving",
+                "Say “nudge” is always on"
+            ),
+            fixedItems = listOf(
+                "“Nudge” no longer ends up in the reminder"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.3.2",
             newItems = listOf(
                 "Lock screen closes itself 3 s after your reminder is set"

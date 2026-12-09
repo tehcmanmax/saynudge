@@ -130,7 +130,6 @@ fun SettingsScreen(
     onSelectCalendar: (DeviceCalendar) -> Unit,
     onRunLifecycleSweepNow: () -> Unit,
     onOpenUrl: (String) -> Unit,
-    onToggleNudgeKeywordStop: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
@@ -740,20 +739,6 @@ fun SettingsScreen(
                     color = palette.onAccent
                 )
             }
-            }
-        }
-
-        // 6b. Hands-free finish: say "nudge" to stop recording (spec 008; model built in since spec 010)
-        item(key = "nudge_keyword_stop") {
-            SectionCard(
-                title = "Hands-Free Finish",
-                icon = Icons.Rounded.RecordVoiceOver,
-                accent = palette.accent
-            ) {
-                NudgeKeywordStopSettingsContent(
-                    enabled = settings.nudgeKeywordStopEnabled,
-                    onToggle = onToggleNudgeKeywordStop
-                )
             }
         }
 

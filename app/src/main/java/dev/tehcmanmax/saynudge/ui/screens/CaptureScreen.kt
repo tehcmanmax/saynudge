@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
@@ -91,7 +92,8 @@ fun CaptureScreen(
     modifier: Modifier = Modifier,
     isImporting: Boolean = false,
     onImportAudio: (() -> Unit)? = null,
-    isVoiceStopAvailable: Boolean = false
+    isVoiceStopAvailable: Boolean = false,
+    onRedoRecording: (() -> Unit)? = null
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val headerSubtitle = captureHeaderSubtitle(isLockScreenMode)
@@ -213,7 +215,8 @@ fun CaptureScreen(
                     onEdit = { onEditReminder(banner.reminder) },
                     onShare = { onShareReminder(banner.reminder) },
                     onMoveToBin = { onUndoToBin(banner.reminder.id) },
-                    onDismiss = onDismissBanner
+                    onDismiss = onDismissBanner,
+                    onRedo = onRedoRecording
                 )
             }
         }
@@ -300,7 +303,8 @@ private fun CapturedConfirmationCard(
     onEdit: () -> Unit,
     onShare: () -> Unit,
     onMoveToBin: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRedo: (() -> Unit)? = null
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val reminder = banner.reminder
@@ -323,6 +327,19 @@ private fun CapturedConfirmationCard(
                     fontWeight = FontWeight.SemiBold,
                     color = palette.success
                 )
+                Spacer(modifier = Modifier.weight(1f))
+                if (onRedo != null) {
+                    TextButton(onClick = onRedo, contentPadding = COMPACT_ACTION_PADDING) {
+                        Icon(
+                            imageVector = Icons.Rounded.Replay,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = CAPTURE_REDO_ACTION_LABEL, color = palette.accent)
+                    }
+                }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -416,6 +433,9 @@ private fun CapturedConfirmationCard(
 
 internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
 internal const val CAPTURE_ARCHIVE_ACTION_LABEL = "Archive"
+
+/** Discards (archives) the just-saved take and starts recording it again. */
+internal const val CAPTURE_REDO_ACTION_LABEL = "Redo"
 
 internal fun captureHeaderSubtitle(isLockScreenMode: Boolean): String? =
     if (isLockScreenMode) "Lock screen" else null

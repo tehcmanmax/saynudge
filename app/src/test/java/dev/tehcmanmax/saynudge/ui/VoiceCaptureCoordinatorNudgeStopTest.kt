@@ -39,7 +39,10 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         var haptics = 0
         var plainProcessCalls = 0
         var keywordProcessCalls = 0
-        var onKeywordStop: (() -> Unit)? = null
+        var onKeywordStop: ((Long?) -> Unit)? = null
+        val trims = mutableListOf<Long>()
+        val archived = mutableListOf<Long>()
+        var micAllowed = true
         var failSave = false
         val saved = mutableListOf<ReminderEntity>()
     }
@@ -62,7 +65,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         appScope = TestScope(StandardTestDispatcher(testScheduler)),
         isRecordingNow = { h.recording },
         hasActiveCapture = { h.recording },
-        startHardwareRecording = { h.recording = true; true },
+        startHardwareRecording = { if (h.micAllowed) { h.recording = true; true } else false },
         beginStopForSave = {
             if (!h.recording) null else {
                 h.recording = false
@@ -99,7 +102,9 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         },
         startKeywordStop = { onStop -> h.keywordStarts++; h.onKeywordStop = onStop },
         stopKeywordStop = { h.keywordStops++ },
-        confirmVoiceStopHaptic = { h.haptics++ }
+        confirmVoiceStopHaptic = { h.haptics++ },
+        trimKeywordTail = { clip, cutMs -> h.trims += cutMs; clip.copy(durationMs = cutMs) },
+        archiveReminder = { id -> h.archived += id }
     )
 
     @Test
@@ -117,7 +122,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         val c = coordinator(h)
         c.startRecording()
 
-        h.onKeywordStop!!.invoke()
+        h.onKeywordStop!!.invoke(null)
         assertTrue("processing flips synchronously like ×", c.isProcessing.value)
         assertEquals(1, h.haptics)
         assertEquals(1, h.keywordStops)
@@ -169,7 +174,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         val keywordCallback = h.onKeywordStop!!
 
         assertNotNull(c.stopAndProcessRecording(CaptureStopSource.BUTTON))
-        keywordCallback.invoke() // late voice decision while saving: no second stop
+        keywordCallback.invoke(null) // late voice decision while saving: no second stop
         assertNull("late voice decision while saving", c.stopFromVoiceKeyword())
         testScheduler.advanceUntilIdle()
         assertNull("late voice decision after saving", c.stopFromVoiceKeyword())
@@ -233,7 +238,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
             appScope = TestScope(StandardTestDispatcher(testScheduler)),
             isRecordingNow = { h.recording },
             hasActiveCapture = { h.recording },
-            startHardwareRecording = { h.recording = true; true },
+            startHardwareRecording = { if (h.micAllowed) { h.recording = true; true } else false },
             beginStopForSave = {
                 if (!h.recording) null else {
                     h.recording = false
@@ -303,5 +308,71 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         assertNotNull(c.lastStopEvent.value)
         assertNull(c.lastSavedStopEvent.value)
         assertFalse(c.isProcessing.value)
+    }
+
+    @Test
+    fun voiceStopCutsRecordingWhereKeywordStarts() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        c.startRecording()
+        h.onKeywordStop!!.invoke(2_400L)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(2_400L), h.trims)
+        assertEquals(2_400L, h.saved.single().audioDurationMs)
+    }
+
+    @Test
+    fun buttonAndChordStopsNeverCutTheRecording() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        c.startRecording()
+        c.stopAndProcessRecording(CaptureStopSource.BUTTON, keywordStartMs = 1_000L)
+        testScheduler.advanceUntilIdle()
+        c.startRecording()
+        c.toggleRecordingFromHardwareTrigger()
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(h.trims.isEmpty())
+        assertEquals(listOf(3_000L, 3_000L), h.saved.map { it.audioDurationMs })
+    }
+
+    @Test
+    fun redoStartsNewRecordingAndArchivesPreviousTake() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        c.startRecording()
+        c.stopAndProcessRecording()
+        testScheduler.advanceUntilIdle()
+        val first = c.lastCaptured.value!!.reminder
+
+        assertTrue(c.redoLastCapture())
+        assertTrue("recording restarts immediately", h.recording)
+        assertNull("card hides while re-recording", c.lastCaptured.value)
+        assertEquals(2, h.keywordStarts)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(first.id), h.archived)
+    }
+
+    @Test
+    fun redoKeepsPreviousTakeWhenRecordingCannotStart() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        c.startRecording()
+        c.stopAndProcessRecording()
+        testScheduler.advanceUntilIdle()
+
+        h.micAllowed = false
+        assertFalse(c.redoLastCapture())
+        testScheduler.advanceUntilIdle()
+        assertTrue(h.archived.isEmpty())
+    }
+
+    @Test
+    fun redoWithoutSavedTakeDoesNothing() = runTest {
+        val h = Harness()
+        val c = coordinator(h)
+        assertFalse(c.redoLastCapture())
+        assertFalse(h.recording)
     }
 }

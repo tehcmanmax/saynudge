@@ -119,7 +119,6 @@ class SaynudgeContainer(private val app: Application) {
         val mainHandler = Handler(Looper.getMainLooper())
         NudgeKeywordStopManager(
             scope = appScope,
-            isFeatureEnabled = { settingsRepository.currentSettings().nudgeKeywordStopEnabled },
             isModelAvailable = { bundledNudgeKeywordModel.isAvailable() },
             engine = NudgeKeywordSpotterEngine(app.assets, bundledNudgeKeywordModel),
             describeModelStatus = { bundledNudgeKeywordModel.lastStatus?.name ?: "unchecked" },

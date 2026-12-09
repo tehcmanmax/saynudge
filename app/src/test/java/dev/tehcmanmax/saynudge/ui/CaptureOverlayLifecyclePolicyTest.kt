@@ -142,11 +142,12 @@ class CaptureOverlayLifecyclePolicyTest {
         assertFalse("Must not react to the raw stop event", code.contains("viewModel.lastStopEvent"))
 
         // REQ-01 + REQ-02: dismissLockScreenCleanly() exists only as declaration + explicit close + guarded onStop,
-        // plus (spec 008 REQ-08) the policy-gated "nudge" voice-stop fallback back to the keyguard.
+        // plus (spec 008 REQ-08) the policy-gated "nudge" voice-stop fallback back to the keyguard,
+        // plus the policy-gated auto-close back to the previous app when the phone is unlocked.
         val dismissRefs = Regex("""\bdismissLockScreenCleanly\s*\(""").findAll(code).count()
         assertEquals(
-            "Expected exactly 4 occurrences of dismissLockScreenCleanly(: declaration, explicit close, guarded onStop, voice-stop fallback)",
-            4,
+            "Expected exactly 5 occurrences of dismissLockScreenCleanly(: declaration, explicit close, guarded onStop, voice-stop fallback, unlocked auto-close)",
+            5,
             dismissRefs
         )
         val fallbackBody = code.substringAfter("private fun finishBackToKeyguard()").substringBefore("private fun ")

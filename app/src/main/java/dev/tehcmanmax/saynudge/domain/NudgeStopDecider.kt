@@ -14,6 +14,8 @@ package dev.tehcmanmax.saynudge.domain
  *    least [speechResumeMs] inside that window, the hit is discarded ("nudge me at 9…").
  * 3. Otherwise exactly one [Decision.STOP] is emitted once audio past the window end is seen.
  * 4. Later hits are evaluated fresh; after STOP nothing else is ever emitted.
+ * 5. On STOP, [stopCutMs] is where the spoken keyword starts: the recording is cut there so the
+ *    word "nudge" never reaches speech-to-text or the saved audio.
  *
  * Not thread-safe: callers serialise access.
  */
@@ -37,6 +39,15 @@ class NudgeStopDecider(
         const val SPEECH_RMS_THRESHOLD = 0.015f
 
         private const val HISTORY_MS = 5_000L
+
+        /** A pause at least this long separates the keyword from the words before it. */
+        const val KEYWORD_GAP_MS = 120L
+
+        /** Longest stretch before a hit that can still be the keyword itself. */
+        const val MAX_KEYWORD_LOOKBACK_MS = 1_100L
+
+        /** Cut used when no pause precedes the keyword ("call mom nudge" said in one breath). */
+        const val FALLBACK_KEYWORD_MS = 650L
     }
 
     private data class Frame(val endMs: Long, val durationMs: Long, val rms: Float)
@@ -47,6 +58,10 @@ class NudgeStopDecider(
     private var stopped = false
 
     val hasStopped: Boolean get() = stopped
+
+    /** Recorded-audio time (ms) where the keyword starts; set once [Decision.STOP] was emitted. */
+    var stopCutMs: Long? = null
+        private set
 
     fun onFrame(timestampMs: Long, rmsEnergy: Float): Decision {
         if (stopped) return Decision.NONE
@@ -78,8 +93,36 @@ class NudgeStopDecider(
         if (lastFrameEndMs >= windowEnd) {
             pendingHitMs = null
             stopped = true
+            stopCutMs = keywordStartMs(hit)
             return Decision.STOP
         }
         return Decision.NONE
+    }
+
+    /**
+     * Walks back from the hit through the last burst of speech (the keyword) to the pause that
+     * precedes it. Without such a pause inside [MAX_KEYWORD_LOOKBACK_MS], falls back to a fixed
+     * keyword length so words said right before "nudge" are kept.
+     */
+    private fun keywordStartMs(hitMs: Long): Long {
+        val fallback = (hitMs - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
+        val frames = history.filter { it.endMs <= hitMs }
+        val lastSpeech = frames.indexOfLast { it.rms >= speechRmsThreshold }
+        if (lastSpeech < 0) return fallback
+        var start = frames[lastSpeech].endMs - frames[lastSpeech].durationMs
+        var silenceMs = 0L
+        for (i in lastSpeech - 1 downTo 0) {
+            val frame = frames[i]
+            if (frame.rms >= speechRmsThreshold) {
+                silenceMs = 0L
+                start = frame.endMs - frame.durationMs
+            } else {
+                silenceMs += frame.durationMs
+                if (silenceMs >= KEYWORD_GAP_MS) break
+            }
+            if (hitMs - start > MAX_KEYWORD_LOOKBACK_MS) return fallback
+        }
+        // No pause before the keyword: it was said right at the start of the recording.
+        return start.coerceAtLeast(0L)
     }
 }

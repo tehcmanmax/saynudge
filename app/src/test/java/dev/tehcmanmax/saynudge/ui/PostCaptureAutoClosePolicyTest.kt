@@ -43,11 +43,34 @@ class PostCaptureAutoClosePolicyTest {
     }
 
     @Test
-    fun unlockedPhoneOrOpenAppDoesNothing() {
+    fun unlockedPhoneClosesBackToPreviousAppWithoutTurningScreenOff() {
+        listOf(CaptureStopSource.BUTTON, CaptureStopSource.HARDWARE_CHORD, CaptureStopSource.VOICE_KEYWORD)
+            .forEach { source ->
+                assertEquals(
+                    PostCaptureCloseAction.CLOSE_TO_PREVIOUS_APP,
+                    decide(source = source, keyguardLocked = false)
+                )
+            }
+    }
+
+    @Test
+    fun inAppCaptureNeverAutoCloses() {
         CaptureStopSource.values().forEach { source ->
-            assertEquals(PostCaptureCloseAction.STAY_OPEN, decide(source = source, keyguardLocked = false))
             assertEquals(PostCaptureCloseAction.STAY_OPEN, decide(source = source, lockScreenCapture = false))
+            assertEquals(
+                PostCaptureCloseAction.STAY_OPEN,
+                decide(source = source, lockScreenCapture = false, keyguardLocked = false)
+            )
         }
+    }
+
+    @Test
+    fun interactionOnUnlockedOverlayKeepsItOpen() {
+        assertEquals(PostCaptureCloseAction.STAY_OPEN, decide(keyguardLocked = false, interacted = true))
+        assertEquals(
+            PostCaptureCloseAction.STAY_OPEN,
+            decide(source = CaptureStopSource.LIFECYCLE, keyguardLocked = false)
+        )
     }
 
     @Test

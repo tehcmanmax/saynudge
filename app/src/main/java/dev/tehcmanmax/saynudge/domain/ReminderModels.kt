@@ -223,9 +223,7 @@ data class AppSettings(
     val calendarSyncEnabled: Boolean = false,
     val selectedCalendarId: Long? = null,
     val selectedCalendarName: String = "",
-    val selectedCalendarAccount: String = "",
-    /** Spec 008: say "nudge" to finish a capture recording (default ON). */
-    val nudgeKeywordStopEnabled: Boolean = true
+    val selectedCalendarAccount: String = ""
 ) {
     val resetTime: LocalTime
         get() = LocalTime.of(resetHour.coerceIn(0, 23), resetMinute.coerceIn(0, 59))
