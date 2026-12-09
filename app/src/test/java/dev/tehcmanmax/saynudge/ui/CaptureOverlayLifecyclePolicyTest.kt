@@ -127,16 +127,19 @@ class CaptureOverlayLifecyclePolicyTest {
     }
 
     @Test
-    fun lockScreenCaptureActivityHasNoPostCaptureAutoCloseAndDelegatesLifecycleToPolicy() {
+    fun lockScreenCaptureActivityGatesPostSaveAutoCloseAndDelegatesLifecycleToPolicy() {
         val raw = sourceFile("src/main/java/dev/tehcmanmax/saynudge/ui/LockScreenCaptureActivity.kt")
             .readText()
         val code = stripComments(raw)
 
-        // REQ-01: no post-save auto-close timer or dead auto-close plumbing
+        // The only post-save timer is the policy-gated 3 s auto-close, started from the *saved* event
+        // (after transcription + scheduling), never from the raw stop event.
         assertFalse("AUTO_CLOSE_AFTER_SAVE_MS must be removed", raw.contains("AUTO_CLOSE_AFTER_SAVE_MS"))
-        assertFalse("No coroutine delay timer should remain in LockScreenCaptureActivity", code.contains("delay("))
-        assertFalse("Unused kotlinx.coroutines.delay import must be removed", code.contains("kotlinx.coroutines.delay"))
         assertFalse("Dead isSharingState auto-close plumbing must be removed", raw.contains("isSharingState"))
+        assertEquals(1, Regex("""\bdelay\(""").findAll(code).count())
+        assertTrue(code.contains("delay(PostCaptureAutoClosePolicy.AUTO_CLOSE_DELAY_MS)"))
+        assertTrue(code.contains("viewModel.lastSavedStopEvent"))
+        assertFalse("Must not react to the raw stop event", code.contains("viewModel.lastStopEvent"))
 
         // REQ-01 + REQ-02: dismissLockScreenCleanly() exists only as declaration + explicit close + guarded onStop,
         // plus (spec 008 REQ-08) the policy-gated "nudge" voice-stop fallback back to the keyguard.
@@ -148,12 +151,12 @@ class CaptureOverlayLifecyclePolicyTest {
         )
         val fallbackBody = code.substringAfter("private fun finishBackToKeyguard()").substringBefore("private fun ")
         assertTrue(
-            "Voice-stop fallback must be the only extra dismiss caller",
+            "Keyguard fallback must be the only extra dismiss caller",
             fallbackBody.contains("dismissLockScreenCleanly(")
         )
         assertTrue(
-            "Voice-stop screen-off must be gated by VoiceStopScreenPolicy",
-            code.contains("VoiceStopScreenPolicy.decide(")
+            "Post-save close / screen-off must be gated by PostCaptureAutoClosePolicy",
+            code.contains("PostCaptureAutoClosePolicy.decide(")
         )
         assertTrue(code.contains("onCloseLockScreen = {"))
         assertTrue(code.contains("viewModel.stopRecordingIfActiveOnBackground()"))

@@ -40,6 +40,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         var plainProcessCalls = 0
         var keywordProcessCalls = 0
         var onKeywordStop: (() -> Unit)? = null
+        var failSave = false
         val saved = mutableListOf<ReminderEntity>()
     }
 
@@ -78,6 +79,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
             transcription(engineTranscript, engineTitle)
         },
         saveReminder = { file, durationMs, t, createdAt ->
+            if (h.failSave) error("disk full")
             ReminderEntity(
                 id = h.saved.size + 1L,
                 title = t.reminderTitle,
@@ -266,5 +268,40 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         testScheduler.advanceUntilIdle()
         assertEquals("Voice reminder (offline audio saved)", h.saved.single().title)
         assertEquals("", h.saved.single().rawTranscript)
+    }
+
+    @Test
+    fun savedStopEventIsPublishedOnlyAfterReminderIsSaved() = runTest {
+        listOf(CaptureStopSource.BUTTON, CaptureStopSource.HARDWARE_CHORD, CaptureStopSource.VOICE_KEYWORD)
+            .forEach { source ->
+                val h = Harness()
+                val c = coordinator(h)
+                c.startRecording()
+                when (source) {
+                    CaptureStopSource.VOICE_KEYWORD -> c.stopFromVoiceKeyword()
+                    CaptureStopSource.HARDWARE_CHORD -> c.toggleRecordingFromHardwareTrigger()
+                    else -> c.stopAndProcessRecording(source)
+                }
+                assertNull("No saved event while transcribing", c.lastSavedStopEvent.value)
+                testScheduler.advanceUntilIdle()
+
+                assertEquals(1, h.saved.size)
+                assertNotNull(c.lastCaptured.value)
+                assertEquals(source, c.lastSavedStopEvent.value?.source)
+                assertEquals(c.lastStopEvent.value, c.lastSavedStopEvent.value)
+            }
+    }
+
+    @Test
+    fun failedSaveNeverPublishesSavedStopEvent() = runTest {
+        val h = Harness().apply { failSave = true }
+        val c = coordinator(h)
+        c.startRecording()
+        c.stopAndProcessRecording()
+        testScheduler.advanceUntilIdle()
+
+        assertNotNull(c.lastStopEvent.value)
+        assertNull(c.lastSavedStopEvent.value)
+        assertFalse(c.isProcessing.value)
     }
 }
