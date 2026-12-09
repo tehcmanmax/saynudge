@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.PowerManager
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
-import dev.tehcmanmax.saynudge.ui.MainActivity
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
@@ -16,10 +15,12 @@ import java.time.ZonedDateTime
  * Coordinates reliable reminder delivery on standard and de-Googled Android devices
  * (zero Google Play Services, zero persistent background service):
  *
- * - Scheduled user reminders use [AlarmManager.setAlarmClock] which wakes the device reliably
- *   out of Deep Doze to the exact second without needing Play Services or a background process.
- * - Daily reset housekeeping uses [AlarmManager.setExactAndAllowWhileIdle] (with inexact fallback)
- *   plus a periodic WorkManager safety net.
+ * - Scheduled user reminders and daily reset housekeeping use
+ *   [AlarmManager.setExactAndAllowWhileIdle] (with inexact fallback), which fires out of Doze
+ *   without Play Services or a background process. Daily reset also has a WorkManager safety net.
+ * - Reminders must NEVER use [AlarmManager.setAlarmClock]: Android then treats Saynudge as the
+ *   user's next alarm clock, and the Quick Settings / lock-screen "next alarm" shortcut opens
+ *   Saynudge instead of the Clock app.
  */
 interface ReminderAlarmScheduler {
     fun scheduleReminderAlarm(reminder: ReminderEntity)
@@ -36,7 +37,6 @@ class ReminderScheduler(private val context: Context) : ReminderAlarmScheduler {
         private const val REQUEST_CODE_DAILY_RESET = 40_004
         private const val REQUEST_CODE_TEST_REMINDER = 40_009
         private const val REMINDER_ALARM_OFFSET = 50_000
-        private const val SHOW_INTENT_OFFSET = 80_000
         private const val PAST_GRACE_MS = 60_000L
     }
 
@@ -63,9 +63,7 @@ class ReminderScheduler(private val context: Context) : ReminderAlarmScheduler {
         if (triggerAt <= now - PAST_GRACE_MS) return
 
         val effectiveTrigger = maxOf(triggerAt, now + 500L)
-        val pendingIntent = reminderPendingIntent(reminder.id)
-        val showIntent = showReminderPendingIntent(reminder.id)
-        scheduleUserAlarmClock(effectiveTrigger, showIntent, pendingIntent)
+        scheduleExactAlarm(effectiveTrigger, reminderPendingIntent(reminder.id))
     }
 
     fun scheduleTestReminderInSeconds(seconds: Int = 5) {
@@ -79,8 +77,7 @@ class ReminderScheduler(private val context: Context) : ReminderAlarmScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val showIntent = showReminderPendingIntent(-1L)
-        scheduleUserAlarmClock(triggerAt, showIntent, pendingIntent)
+        scheduleExactAlarm(triggerAt, pendingIntent)
     }
 
     override fun cancelReminderAlarm(reminderId: Long) {
@@ -102,7 +99,7 @@ class ReminderScheduler(private val context: Context) : ReminderAlarmScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        scheduleBackgroundHousekeepingAlarm(nextReset.toInstant().toEpochMilli(), pendingIntent)
+        scheduleExactAlarm(nextReset.toInstant().toEpochMilli(), pendingIntent)
     }
 
     private fun reminderPendingIntent(reminderId: Long): PendingIntent {
@@ -118,44 +115,7 @@ class ReminderScheduler(private val context: Context) : ReminderAlarmScheduler {
         )
     }
 
-    private fun showReminderPendingIntent(reminderId: Long): PendingIntent {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (reminderId > 0L) {
-                putExtra("open_reminder_id", reminderId)
-            }
-        }
-        return PendingIntent.getActivity(
-            context,
-            (SHOW_INTENT_OFFSET + reminderId.coerceAtLeast(0L)).toInt(),
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    /**
-     * Uses [AlarmManager.setAlarmClock] as primary delivery so scheduled reminders wake Deep Doze
-     * accurately on de-Googled / GrapheneOS / Android 14+ devices with zero background service.
-     */
-    private fun scheduleUserAlarmClock(
-        triggerAtMillis: Long,
-        showIntent: PendingIntent,
-        operation: PendingIntent
-    ) {
-        val scheduled = runCatching {
-            alarmManager.setAlarmClock(
-                AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
-                operation
-            )
-            true
-        }.getOrDefault(false)
-
-        if (!scheduled) {
-            scheduleBackgroundHousekeepingAlarm(triggerAtMillis, operation)
-        }
-    }
-
-    private fun scheduleBackgroundHousekeepingAlarm(
+    private fun scheduleExactAlarm(
         triggerAtMillis: Long,
         pendingIntent: PendingIntent
     ) {

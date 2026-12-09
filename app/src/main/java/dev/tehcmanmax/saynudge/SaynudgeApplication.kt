@@ -220,7 +220,7 @@ class SaynudgeApplication : Application() {
             NotificationHelper.ensureChannels(this@SaynudgeApplication)
             val settings = container.settingsRepository.currentSettings()
             container.offlineModeGate.setOffline(settings.offlineMode)
-            // Reschedule all active reminder alarms with AlarmClock delivery and sweep expired items
+            // Reschedule all active reminder alarms (exact, Doze-safe)  and sweep expired items
             container.reminderRepository.rescheduleAllActiveAlarms()
         }
         // Independent job so a cleanup failure can never affect the warm-up above (and vice versa).

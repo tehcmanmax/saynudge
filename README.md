@@ -13,7 +13,7 @@
   <b>APK file</b> — manual one-time install. On the release page, under <b>Assets</b>, tap <code>saynudge-v…-arm64-v8a.apk</code> (right for almost every modern phone; pick <code>armeabi-v7a</code> only on older 32-bit devices).
 </p>
 
-**An open-source, ADHD-friendly Android voice reminder app triggered by physical `Volume Up + Volume Down` hardware buttons—even directly over your lock screen or while the screen is turned off—with free cloud AI or 100% zero-byte offline neural speech recognition (Moonshine v2, NVIDIA Parakeet, OpenAI Whisper, SenseVoice), voice-editable reminders, de-Googled exact AlarmClock alerts, a guilt-free customizable 4:00 AM daily reset + 30-day playable Archive, minimalistic resizable home-screen tasks widget, and DAVx5 CalDAV sync.**
+**An open-source, ADHD-friendly Android voice reminder app triggered by physical `Volume Up + Volume Down` hardware buttons—even directly over your lock screen or while the screen is turned off—with free cloud AI or 100% zero-byte offline neural speech recognition (Moonshine v2, NVIDIA Parakeet, OpenAI Whisper, SenseVoice), voice-editable reminders, de-Googled exact alarm alerts, a guilt-free customizable 4:00 AM daily reset + 30-day playable Archive, minimalistic resizable home-screen tasks widget, and DAVx5 CalDAV sync.**
 
 [![Landing Page](./docs/badges/landing-page.svg)](https://tehcmanmax.github.io/saynudge/)
 [![Latest Release](./docs/badges/release.svg)](https://github.com/tehcmanmax/saynudge/releases/latest)
@@ -96,7 +96,7 @@ Switch cleanly anytime between **Online** (default) and **Offline** using the an
 
 ### Native Material 3 Design, Resizable Home-Screen Widget, 6 Themes & Sovereign Sync
 - **Minimalistic resizable Home-Screen Tasks Widget:** Displays active tasks directly on your home screen. Drag widget edges freely (`horizontal|vertical`), tune text density (**Compact | Normal | Large**) and pin in 1 tap from **Settings → Home-Screen Widget**, with zero polling battery drain.
-- **Reliable de-Googled reminder delivery:** Uses native Android `AlarmManager.setAlarmClock` + bounded `PARTIAL_WAKE_LOCK` + `USE_EXACT_ALARM` so reminders wake Deep Doze on time with **zero Google Play Services** and **zero persistent background app** — verifiable in 5 seconds via **Settings → Reminder Delivery → Send Test Reminder**.
+- **Reliable de-Googled reminder delivery:** Uses native Android `AlarmManager.setExactAndAllowWhileIdle` + bounded `PARTIAL_WAKE_LOCK` + `USE_EXACT_ALARM` so reminders wake Deep Doze on time with **zero Google Play Services** and **zero persistent background app** — verifiable in 5 seconds via **Settings → Reminder Delivery → Send Test Reminder**.
 - **Ultra-lightweight & smooth (~10 MB APK):** R8-shrunk per-ABI ARM builds, lazy startup, zero idle GPU animations, high-contrast theme-accent navigation badges, and directional animated tab transitions.
 - **6 live-switchable themes:** Signature **Amethyst Purple** default, plus **Midnight Indigo**, **Emerald Noir**, **Crimson Velvet**, true-black **OLED Monochrome**, and **Daylight Lavender** (light mode).
 - **Optional Calendar & DAVx5 Synchronization:** Opt-in integration with Android's native `CalendarContract` provider highlighting **DAVx5** CalDAV accounts (**Nextcloud, Radicale, Baikal, Fastmail**) without Saynudge ever touching server credentials, plus one-tap RFC 5545 `.ics` export.

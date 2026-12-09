@@ -655,7 +655,7 @@ fun SettingsScreen(
                 initiallyExpanded = !allReady
             ) {
                 Text(
-                    text = "Saynudge uses native Android AlarmClock alarms so reminders wake the phone on time without Google Play Services or a persistent background app.",
+                    text = "Saynudge uses native Android exact alarms so reminders wake the phone on time without Google Play Services or a persistent background app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
