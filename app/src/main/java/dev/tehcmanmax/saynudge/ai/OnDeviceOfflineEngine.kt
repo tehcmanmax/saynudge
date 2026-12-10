@@ -1,5 +1,6 @@
 package dev.tehcmanmax.saynudge.ai
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
@@ -53,7 +54,23 @@ class OnDeviceOfflineEngine(
         private const val TRAILING_SILENCE_CHUNKS = 10 // 500ms silence flush for end-of-utterance
         private const val MIN_TIMEOUT_MS = 4_500L
         private const val MAX_TIMEOUT_MS = 12_000L
+        /** Parakeetype may first load its ~630 MB model when "Keep model loaded" is off. */
+        private const val PARAKEETYPE_EXTRA_MS = 30_000L
+        private const val PARAKEETYPE_MAX_TIMEOUT_MS = 90_000L
+        const val PARAKEETYPE_PACKAGE = "org.schabi.parakeetype"
+        val PARAKEETYPE_SERVICE = ComponentName(
+            PARAKEETYPE_PACKAGE,
+            "org.schabi.parakeetype.recognition.ParakeetypeRecognitionService"
+        )
+
+        fun isParakeetypeInstalled(context: Context): Boolean = runCatching {
+            context.packageManager.getPackageInfo(PARAKEETYPE_PACKAGE, 0)
+        }.isSuccess
     }
+
+    /** Hands the saved WAV to the installed Parakeetype app (shares its already-loaded model). */
+    @Volatile
+    var useParakeetype: Boolean = false
 
     @Volatile
     var preferredVoskModelId: String = OfflineModelOption.MOONSHINE_V2_TINY_EN.id
@@ -70,6 +87,26 @@ class OnDeviceOfflineEngine(
         resetTime: LocalTime,
         transcriptCleaner: (String) -> String
     ): TranscriptionResult {
+        // 0. Parakeetype app's recognizer (Android 13+): no second model copy in RAM
+        if (useParakeetype && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            audioFile.length() > WAV_HEADER_BYTES && isParakeetypeInstalled(context)
+        ) {
+            val text = runAudioSourceRecognition(audioFile, PARAKEETYPE_SERVICE)
+                .transcript?.let(transcriptCleaner)
+            if (!text.isNullOrBlank()) {
+                val parsed = NaturalDateParser.parse(text, now, resetTime)
+                return TranscriptionResult(
+                    rawTranscript = text,
+                    reminderTitle = parsed.cleanedText,
+                    scheduledDate = parsed.scheduledDate,
+                    scheduledTime = parsed.scheduledTime,
+                    hasExplicitDate = parsed.hasExplicitDate,
+                    engineLabel = "Parakeetype",
+                    usedNetwork = false
+                )
+            }
+        }
+
         // 1. Local self-contained offline model (Sherpa-ONNX Parakeet/Whisper/Moonshine/SenseVoice or Vosk)
         val localResult = runCatching {
             voskModelManager.transcribeWav(audioFile, preferredVoskModelId)
@@ -94,7 +131,7 @@ class OnDeviceOfflineEngine(
             audioFile.exists() &&
             audioFile.length() > WAV_HEADER_BYTES
         ) {
-            runOnDeviceAudioSourceRecognition(audioFile)
+            runAudioSourceRecognition(audioFile)
                 .let { outcome -> outcome.copy(transcript = outcome.transcript?.let(transcriptCleaner)) }
         } else {
             AndroidSttOutcome(null, "Android 13+ required for built-in audio-source STT")
@@ -137,12 +174,21 @@ class OnDeviceOfflineEngine(
         val reason: String? = null
     )
 
-    private suspend fun runOnDeviceAudioSourceRecognition(wavFile: File): AndroidSttOutcome {
+    /**
+     * Streams the saved WAV's PCM into a recognizer via `EXTRA_AUDIO_SOURCE`: the platform
+     * on-device recognizer (paced in real time) when [service] is null, otherwise that app's
+     * recognition service (written as fast as it reads).
+     */
+    private suspend fun runAudioSourceRecognition(
+        wavFile: File,
+        service: ComponentName? = null
+    ): AndroidSttOutcome {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return AndroidSttOutcome(null, "API < 33")
         }
-        // Strictly use on-device recognizer only; never create a default cloud/live-mic recognizer
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+        val paced = service == null
+        // Strictly use on-device recognizers only; never create a default cloud/live-mic recognizer
+        if (paced && !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             return AndroidSttOutcome(null, "on-device speech service not installed")
         }
 
@@ -153,7 +199,11 @@ class OnDeviceOfflineEngine(
 
         val pcmBytes = (wavFile.length() - WAV_HEADER_BYTES).coerceAtLeast(0L)
         val clipDurationMs = (pcmBytes * 1_000L) / BYTES_PER_SECOND
-        val timeoutMs = (clipDurationMs + 3_500L).coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+        val timeoutMs = if (paced) {
+            (clipDurationMs + 3_500L).coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+        } else {
+            (clipDurationMs + PARAKEETYPE_EXTRA_MS).coerceAtMost(PARAKEETYPE_MAX_TIMEOUT_MS)
+        }
 
         val writerThread = Thread {
             runCatching {
@@ -171,8 +221,9 @@ class OnDeviceOfflineEngine(
                             if (read <= 0) break
                             out.write(chunk, 0, read)
                             out.flush()
-                            Thread.sleep(PACING_SLEEP_MS)
+                            if (paced) Thread.sleep(PACING_SLEEP_MS)
                         }
+                        if (!paced) return@use
                         val silence = ByteArray(BYTES_PER_50MS_CHUNK)
                         repeat(TRAILING_SILENCE_CHUNKS) {
                             if (Thread.currentThread().isInterrupted) return@repeat
@@ -194,7 +245,11 @@ class OnDeviceOfflineEngine(
                 withContext(Dispatchers.Main) {
                     suspendCancellableCoroutine<AndroidSttOutcome> { continuation ->
                         val recognizer = runCatching {
-                            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                            if (service != null) {
+                                SpeechRecognizer.createSpeechRecognizer(context, service)
+                            } else {
+                                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                            }
                         }.getOrNull()
 
                         if (recognizer == null) {

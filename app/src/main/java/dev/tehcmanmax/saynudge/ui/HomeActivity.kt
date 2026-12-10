@@ -410,6 +410,7 @@ class HomeActivity : ComponentActivity() {
                                     onRequestBatteryUnrestricted = { requestIgnoreBatteryOptimizationsSafely() },
                                     onSendTestReminder = viewModel::scheduleTestReminder,
                                     onToggleCalendarSync = viewModel::setCalendarSyncEnabled,
+                                    onToggleParakeetype = viewModel::setUseParakeetype,
                                     onRequestCalendarPermissions = {
                                         calendarPermissionsLauncher.launch(
                                             arrayOf(

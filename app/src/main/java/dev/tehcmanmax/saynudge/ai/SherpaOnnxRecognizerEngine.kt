@@ -1,5 +1,6 @@
 package dev.tehcmanmax.saynudge.ai
 
+import android.content.res.AssetManager
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
@@ -8,6 +9,9 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.Vad
+import com.k2fsa.sherpa.onnx.VadModelConfig
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.SherpaArchitecture
 import java.io.File
@@ -22,7 +26,10 @@ import java.nio.ByteOrder
  * Zero network calls, zero Google Play Services, and automatically supports explicit native
  * memory release after idle periods so RAM usage stays minimal when not transcribing.
  */
-class SherpaOnnxRecognizerEngine {
+class SherpaOnnxRecognizerEngine(
+    /** Source of the bundled Silero VAD model; null skips silence trimming (unit tests). */
+    private val assets: AssetManager? = null
+) {
 
     companion object {
         private const val WAV_HEADER_BYTES = 44
@@ -30,6 +37,34 @@ class SherpaOnnxRecognizerEngine {
         private const val TOKENS_FILE = "tokens.txt"
         private val specialTagRegex = Regex("""<\|[^|>]+\|>""")
         private val multiSpaceRegex = Regex("""\s+""")
+        private const val VAD_MODEL_ASSET = "vad/silero_vad.onnx"
+        private const val VAD_WINDOW = 512
+        /** Audio kept around each speech segment (0.25 s) so word edges are never clipped. */
+        private const val VAD_PAD_SAMPLES = 4_000
+
+        /** Joins [ranges] of [samples], each widened by [pad], merging any that overlap. */
+        internal fun keepRanges(samples: FloatArray, ranges: List<IntRange>, pad: Int): FloatArray {
+            val merged = mutableListOf<IntRange>()
+            for (r in ranges.sortedBy { it.first }) {
+                val start = (r.first - pad).coerceAtLeast(0)
+                val end = (r.last + pad).coerceAtMost(samples.size - 1)
+                if (start > end) continue
+                val last = merged.lastOrNull()
+                if (last != null && start <= last.last + 1) {
+                    merged[merged.size - 1] = last.first..maxOf(last.last, end)
+                } else {
+                    merged += start..end
+                }
+            }
+            if (merged.isEmpty()) return samples
+            val out = FloatArray(merged.sumOf { it.last - it.first + 1 })
+            var offset = 0
+            for (r in merged) {
+                samples.copyInto(out, offset, r.first, r.last + 1)
+                offset += r.last - r.first + 1
+            }
+            return out
+        }
     }
 
     @Volatile
@@ -48,7 +83,7 @@ class SherpaOnnxRecognizerEngine {
 
     fun transcribeWav(modelDir: File, option: OfflineModelOption, wavFile: File): String? {
         if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_BYTES) return null
-        val samples = readWavPcm16ToFloatArray(wavFile)
+        val samples = trimToSpeech(readWavPcm16ToFloatArray(wavFile))
         if (samples.isEmpty()) return null
 
         val recognizer = getOrLoadRecognizer(modelDir, option) ?: return null
@@ -59,6 +94,59 @@ class SherpaOnnxRecognizerEngine {
             rawText = recognizer.getResult(stream).text
         }
         return cleanNeuralTranscript(rawText)
+    }
+
+    /**
+     * Drops silence and background noise between and around speech with Silero VAD so the
+     * model does not invent words from them. Returns [samples] unchanged when VAD is
+     * unavailable or finds no speech.
+     */
+    private fun trimToSpeech(samples: FloatArray): FloatArray {
+        val am = assets ?: return samples
+        val ranges = runCatching { detectSpeech(am, samples) }.getOrNull()
+        if (ranges.isNullOrEmpty()) return samples
+        return keepRanges(samples, ranges, VAD_PAD_SAMPLES)
+    }
+
+    private fun detectSpeech(am: AssetManager, samples: FloatArray): List<IntRange> {
+        val vad = Vad(
+            am,
+            VadModelConfig(
+                sileroVadModelConfig = SileroVadModelConfig(
+                    model = VAD_MODEL_ASSET,
+                    threshold = 0.5f,
+                    minSilenceDuration = 0.5f,
+                    minSpeechDuration = 0.25f,
+                    windowSize = VAD_WINDOW,
+                    maxSpeechDuration = 30f
+                ),
+                sampleRate = SAMPLE_RATE_HZ,
+                numThreads = 1,
+                provider = "cpu"
+            )
+        )
+        try {
+            val found = mutableListOf<IntRange>()
+            fun drain() {
+                while (!vad.empty()) {
+                    val segment = vad.front()
+                    val start = segment.start.toInt()
+                    found += start until start + segment.samples.size
+                    vad.pop()
+                }
+            }
+            var i = 0
+            while (i + VAD_WINDOW <= samples.size) {
+                vad.acceptWaveform(samples.copyOfRange(i, i + VAD_WINDOW))
+                drain()
+                i += VAD_WINDOW
+            }
+            vad.flush()
+            drain()
+            return found
+        } finally {
+            vad.release()
+        }
     }
 
     fun releaseCachedRecognizer() {

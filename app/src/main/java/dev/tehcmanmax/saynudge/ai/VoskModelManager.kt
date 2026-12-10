@@ -54,7 +54,7 @@ class VoskModelManager(
         const val SHERPA_MODELS_DIR = "sherpa_models"
     }
 
-    private val sherpaEngine = SherpaOnnxRecognizerEngine()
+    private val sherpaEngine = SherpaOnnxRecognizerEngine(context.assets)
 
     private val sherpaRoot: File
         get() = File(context.filesDir, SHERPA_MODELS_DIR).apply { mkdirs() }

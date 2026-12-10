@@ -51,6 +51,7 @@ class SettingsRepository(
         val CUSTOM_LLM_MODEL = stringPreferencesKey("custom_llm_model")
         val OFFLINE_VOSK_MODEL = stringPreferencesKey("offline_vosk_model")
         val CALENDAR_SYNC_ENABLED = booleanPreferencesKey("calendar_sync_enabled")
+        val USE_PARAKEETYPE = booleanPreferencesKey("use_parakeetype")
         val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
         val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
         val SELECTED_CALENDAR_ACCOUNT = stringPreferencesKey("selected_calendar_account")
@@ -83,6 +84,7 @@ class SettingsRepository(
             customLlmModel = prefs[Keys.CUSTOM_LLM_MODEL] ?: "llama3.2",
             offlineVoskModelId = prefs[Keys.OFFLINE_VOSK_MODEL] ?: OfflineModelOption.MOONSHINE_V2_TINY_EN.id,
             calendarSyncEnabled = prefs[Keys.CALENDAR_SYNC_ENABLED] ?: false,
+            useParakeetype = prefs[Keys.USE_PARAKEETYPE] ?: false,
             selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
             selectedCalendarAccount = prefs[Keys.SELECTED_CALENDAR_ACCOUNT] ?: "",
@@ -144,6 +146,10 @@ class SettingsRepository(
 
     suspend fun setOfflineVoskModelId(modelId: String) {
         dataStore.edit { it[Keys.OFFLINE_VOSK_MODEL] = modelId }
+    }
+
+    suspend fun setUseParakeetype(enabled: Boolean) {
+        dataStore.edit { it[Keys.USE_PARAKEETYPE] = enabled }
     }
 
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {

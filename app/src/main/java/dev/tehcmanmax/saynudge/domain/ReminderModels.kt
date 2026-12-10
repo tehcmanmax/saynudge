@@ -176,10 +176,20 @@ enum class OfflineModelOption(
         id = "sherpa-parakeet-tdt-0.6b-v3",
         displayName = "NVIDIA Parakeet TDT v3 (25 EU Languages)",
         sizeLabel = "~465 MB",
-        qualityTag = "Best Offline Accuracy • EN/DE/PL/UK/RU/ES/FR",
+        qualityTag = "High Accuracy • EN/DE/PL/UK/RU/ES/FR",
         shortEngineLabel = "Parakeet v3",
         architecture = SherpaArchitecture.PARAKEET_TDT,
         downloadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2"
+    ),
+    /** Moondream's further-trained Parakeet TDT v3 (CC BY 4.0), repacked from mldecode/parakeet-ultra-onnx-int8. */
+    PARAKEET_ULTRA_EU(
+        id = "sherpa-parakeet-ultra-int8",
+        displayName = "Parakeet Ultra (25 EU Languages)",
+        sizeLabel = "~450 MB",
+        qualityTag = "Best Offline Accuracy • Noise-Robust • EN/DE/PL/UK/RU/ES/FR",
+        shortEngineLabel = "Parakeet Ultra",
+        architecture = SherpaArchitecture.PARAKEET_TDT,
+        downloadUrl = "https://github.com/tehcmanmax/saynudge/releases/download/models-parakeet-ultra/sherpa-onnx-parakeet-ultra-int8.tar.bz2"
     );
 
     companion object {
@@ -248,6 +258,7 @@ data class AppSettings(
     val customLlmModel: String = "llama3.2",
     val offlineVoskModelId: String = OfflineModelOption.MOONSHINE_V2_TINY_EN.id,
     val calendarSyncEnabled: Boolean = false,
+    val useParakeetype: Boolean = false,
     val selectedCalendarId: Long? = null,
     val selectedCalendarName: String = "",
     val selectedCalendarAccount: String = "",
