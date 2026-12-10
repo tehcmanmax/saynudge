@@ -21,6 +21,12 @@ object LauncherIconSwitcher {
         AppThemePreset.CRIMSON_VELVET -> "dev.tehcmanmax.saynudge.ui.LauncherCrimson"
         AppThemePreset.OLED_MONO -> "dev.tehcmanmax.saynudge.ui.LauncherMono"
         AppThemePreset.DAYLIGHT_LAVENDER -> "dev.tehcmanmax.saynudge.ui.LauncherDaylight"
+        AppThemePreset.OCEAN_DEPTHS -> "dev.tehcmanmax.saynudge.ui.LauncherOcean"
+        AppThemePreset.SUNSET_EMBER -> "dev.tehcmanmax.saynudge.ui.LauncherEmber"
+        AppThemePreset.CYBER_LIME -> "dev.tehcmanmax.saynudge.ui.LauncherLime"
+        AppThemePreset.ARCTIC_DAY -> "dev.tehcmanmax.saynudge.ui.LauncherArctic"
+        AppThemePreset.SAKURA_BLUSH -> "dev.tehcmanmax.saynudge.ui.LauncherSakura"
+        AppThemePreset.MINT_BREEZE -> "dev.tehcmanmax.saynudge.ui.LauncherMint"
     }
 
     internal val allAliases: List<String> = AppThemePreset.entries.map(::aliasFor).distinct()

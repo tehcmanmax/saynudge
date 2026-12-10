@@ -76,7 +76,7 @@ Saynudge provides a clean **Online | Offline** segmented Connection control in S
 ### 6. Design, Themes, Widget & Distribution
 - Native **Kotlin + Jetpack Compose + Material 3** architecture (no Electron/WebView bloat).
 - Minimalistic resizable Home-Screen Tasks Widget with zero polling drain.
-- 6 user-selectable live themes: **Amethyst Purple** (default), **Midnight Indigo**, **Emerald Noir**, **Crimson Velvet**, **OLED Monochrome**, and **Daylight Lavender** (light mode), with high-contrast theme-accent navigation badges.
+- 12 user-selectable live themes, each with a matching app icon. Dark: **Amethyst Purple** (default), **Midnight Indigo**, **Emerald Noir**, **Crimson Velvet**, **OLED Monochrome**, **Ocean Depths**, **Sunset Ember**, **Cyber Lime**. Light: **Daylight Lavender**, **Arctic Day**, **Sakura Blush**, **Mint Breeze**. All use high-contrast theme-accent navigation badges.
 - Distributed via **GitHub Releases** with first-class **Obtainium** 1-click import (`obtainium://add/https://github.com/tehcmanmax/saynudge`) and pre-configured `obtainium.json` (`saynudge-v*.apk`).
 
 ---

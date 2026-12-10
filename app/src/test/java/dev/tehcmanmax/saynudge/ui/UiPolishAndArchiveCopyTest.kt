@@ -89,8 +89,8 @@ class UiPolishAndArchiveCopyTest {
     }
 
     @Test
-    fun navBadgeStyleUsesThemeAccentOnAccentAndCutoutBorderAcrossAllSixThemes() {
-        assertEquals(6, AppThemePreset.entries.size)
+    fun navBadgeStyleUsesThemeAccentOnAccentAndCutoutBorderAcrossAllThemes() {
+        assertEquals(12, AppThemePreset.entries.size)
 
         AppThemePreset.entries.forEach { preset ->
             val palette = paletteForPreset(preset)

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer symmetrical sound ripple arcs (left & right) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M29,39 C23.5,47 23.5,57 29,65" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:pathData="M79,39 C84.5,47 84.5,57 79,65" />
+
+    <!-- Inner vibrant amethyst acoustic arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FDBA74"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M37,42 C33,48 33,56 37,62" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FDBA74"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M71,42 C75,48 75,56 71,62" />
+
+    <!-- Center glowing purple crest ring -->
+    <path
+        android:fillColor="#EA580C"
+        android:pathData="M54,27 A23,23 0 1,0 54,73 A23,23 0 1,0 54,27 Z" />
+
+    <!-- Sculpted crisp white-lavender microphone capsule -->
+    <path
+        android:fillColor="#FFFBF5"
+        android:pathData="M54,35 C57.3,35 60,37.7 60,41 L60,51 C60,54.3 57.3,57 54,57 C50.7,57 48,54.3 48,51 L48,41 C48,37.7 50.7,35 54,35 Z" />
+
+    <!-- Mic cradle arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFEDD5"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M43.5,50.5 C43.5,56.8 48.2,61.5 54,61.5 C59.8,61.5 64.5,56.8 64.5,50.5" />
+
+    <!-- Stem -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFEDD5"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,61.5 L54,67" />
+
+    <!-- Luminous chime notification dot at bottom -->
+    <path
+        android:fillColor="#FCD34D"
+        android:pathData="M54,75 A4.5,4.5 0 1,0 54,84 A4.5,4.5 0 1,0 54,75 Z" />
+</vector>

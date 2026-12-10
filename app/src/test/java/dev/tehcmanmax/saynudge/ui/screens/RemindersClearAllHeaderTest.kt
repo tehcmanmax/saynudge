@@ -31,9 +31,9 @@ class RemindersClearAllHeaderTest {
     }
 
     @Test
-    fun clearAllButtonColorMaintainsLegibleContrastAcrossAllSixThemePresets() {
+    fun clearAllButtonColorMaintainsLegibleContrastAcrossAllThemePresets() {
         val presets = AppThemePreset.entries
-        assertEquals(6, presets.size)
+        assertEquals(12, presets.size)
         assertTrue(presets.contains(AppThemePreset.DAYLIGHT_LAVENDER))
         assertTrue(presets.contains(AppThemePreset.OLED_MONO))
 
