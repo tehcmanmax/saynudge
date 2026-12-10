@@ -86,7 +86,8 @@ import androidx.compose.foundation.BorderStroke
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.domain.ReminderSortOrder
-import dev.tehcmanmax.saynudge.domain.sortReminders
+import dev.tehcmanmax.saynudge.domain.sectionReminders
+import dev.tehcmanmax.saynudge.domain.todaySectionEndMillis
 import dev.tehcmanmax.saynudge.domain.VoiceEditApplyResult
 import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
 import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
@@ -173,18 +174,9 @@ fun RemindersScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val now = ReminderLifecyclePolicy.zonedNow()
-    // Between midnight and the reset time "Today" covers both the calendar day that just began
-    // and leftovers from the previous logical day (which reset earlier anyway).
-    val todayResetMillis = ReminderLifecyclePolicy.computeExpiresAt(
-        createdAt = now,
-        scheduledDate = now.toLocalDate(),
-        resetTime = resetTime
-    ).toInstant().toEpochMilli()
-
-    val sorted = sortReminders(reminders, sortOrder)
-    val todayItems = sorted.filter { it.expiresAtMillis <= todayResetMillis }
-    val upcomingItems = sorted.filter { it.expiresAtMillis > todayResetMillis }
+    val sections = sectionReminders(reminders, sortOrder, todaySectionEndMillis(resetTime))
+    val todayItems = sections.today
+    val upcomingItems = sections.upcoming
 
     Column(
         modifier = modifier
