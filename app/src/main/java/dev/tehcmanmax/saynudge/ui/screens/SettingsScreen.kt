@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
@@ -87,7 +86,6 @@ import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
-import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 
@@ -108,9 +106,6 @@ fun SettingsScreen(
     isBatteryUnrestricted: Boolean,
     onToggleOfflineMode: (Boolean) -> Unit,
     onSelectThemePreset: (AppThemePreset) -> Unit,
-    onSelectWidgetSize: (WidgetSizePreset) -> Unit,
-    onPinTasksWidget: () -> Unit,
-    onPinQuickRecordWidget: () -> Unit,
     onSetDailyResetTime: (Int, Int) -> Unit,
     onSelectAiProvider: (AiProviderType) -> Unit,
     onSaveGroqKey: (String) -> Unit,
@@ -348,65 +343,6 @@ fun SettingsScreen(
                     color = palette.textSecondary
                 )
             }
-            }
-        }
-
-        // 3b. Minimalistic Resizable Home-Screen Tasks Widget
-        item(key = "home_widget") {
-            SectionCard(
-                title = "Home-Screen Widget",
-                icon = Icons.Rounded.Widgets,
-                accent = palette.accent
-            ) {
-                Text(
-                    text = "Display all active tasks before they reset or fire their reminder directly on your home screen. Drag widget edges to resize freely and choose your preferred density below.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.surfaceVariant)
-                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    WidgetSizePreset.entries.forEach { preset ->
-                        AnimatedModeSegment(
-                            label = preset.displayName,
-                            selected = settings.widgetSizePreset == preset,
-                            onClick = { onSelectWidgetSize(preset) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = onPinTasksWidget,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Add Widget to Home Screen", color = palette.onAccent)
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "One-tap Record button: an icon-sized widget that opens the capture screen and starts recording right away — same as Volume Up + Volume Down. It closes itself 3 s after your reminder is saved.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onPinQuickRecordWidget,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Add Record Button to Home Screen", color = palette.accent)
-                }
             }
         }
 

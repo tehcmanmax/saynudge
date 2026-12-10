@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -43,6 +44,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.BorderStroke
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.ReminderSortOrder
+import dev.tehcmanmax.saynudge.domain.sortReminders
 import dev.tehcmanmax.saynudge.domain.VoiceEditApplyResult
 import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
 import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
@@ -154,6 +159,8 @@ internal fun swipeCardAlpha(swipeFraction: Float): Float {
 fun RemindersScreen(
     reminders: List<ReminderEntity>,
     resetTime: LocalTime,
+    sortOrder: ReminderSortOrder,
+    onSortOrderChange: (ReminderSortOrder) -> Unit,
     playingReminderId: Long?,
     onPlayToggle: (ReminderEntity) -> Unit,
     onEdit: (ReminderEntity) -> Unit,
@@ -165,15 +172,17 @@ fun RemindersScreen(
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val now = ReminderLifecyclePolicy.zonedNow()
-    val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now, resetTime)
+    // Between midnight and the reset time "Today" covers both the calendar day that just began
+    // and leftovers from the previous logical day (which reset earlier anyway).
     val todayResetMillis = ReminderLifecyclePolicy.computeExpiresAt(
         createdAt = now,
-        scheduledDate = logicalToday,
+        scheduledDate = now.toLocalDate(),
         resetTime = resetTime
     ).toInstant().toEpochMilli()
 
-    val todayItems = reminders.filter { it.expiresAtMillis <= todayResetMillis }
-    val upcomingItems = reminders.filter { it.expiresAtMillis > todayResetMillis }
+    val sorted = sortReminders(reminders, sortOrder)
+    val todayItems = sorted.filter { it.expiresAtMillis <= todayResetMillis }
+    val upcomingItems = sorted.filter { it.expiresAtMillis > todayResetMillis }
 
     Column(
         modifier = modifier
@@ -194,6 +203,13 @@ fun RemindersScreen(
                 color = palette.textPrimary,
                 modifier = Modifier.weight(1f)
             )
+
+            if (reminders.size > 1) {
+                ReminderSortMenu(
+                    selected = sortOrder,
+                    onSelect = onSortOrderChange
+                )
+            }
 
             if (shouldShowClearAllAction(reminders)) {
                 val clearAllColor = clearAllButtonContentColor(palette)
@@ -284,6 +300,48 @@ fun RemindersScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderSortMenu(
+    selected: ReminderSortOrder,
+    onSelect: (ReminderSortOrder) -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Sort,
+                contentDescription = "Sort reminders: ${selected.displayName}",
+                tint = palette.accent
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            ReminderSortOrder.entries.forEach { order ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = order.displayName,
+                            fontWeight = if (order == selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    trailingIcon = if (order == selected) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = palette.accent) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(order)
+                    }
+                )
             }
         }
     }

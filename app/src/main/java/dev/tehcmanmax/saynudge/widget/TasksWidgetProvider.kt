@@ -57,13 +57,6 @@ class TasksWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        fun requestPinWidget(context: Context): Boolean {
-            val manager = AppWidgetManager.getInstance(context)
-            if (!manager.isRequestPinAppWidgetSupported) return false
-            val provider = ComponentName(context, TasksWidgetProvider::class.java)
-            return runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
-        }
-
         internal fun buildWidgetViews(
             context: Context,
             appWidgetId: Int,

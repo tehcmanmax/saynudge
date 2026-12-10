@@ -351,6 +351,8 @@ class MainActivity : ComponentActivity() {
                                 MainTab.REMINDERS -> RemindersScreen(
                                     reminders = activeReminders,
                                     resetTime = settings.resetTime,
+                                    sortOrder = settings.reminderSortOrder,
+                                    onSortOrderChange = viewModel::setReminderSortOrder,
                                     playingReminderId = playingId,
                                     onPlayToggle = viewModel::togglePlayback,
                                     onEdit = { editingReminder = it },
@@ -391,9 +393,6 @@ class MainActivity : ComponentActivity() {
                                     isBatteryUnrestricted = isBatteryUnrestrictedState,
                                     onToggleOfflineMode = viewModel::setOfflineMode,
                                     onSelectThemePreset = viewModel::setThemePreset,
-                                    onSelectWidgetSize = viewModel::setWidgetSizePreset,
-                                    onPinTasksWidget = viewModel::pinTasksWidget,
-                                    onPinQuickRecordWidget = viewModel::pinQuickRecordWidget,
                                     onSetDailyResetTime = viewModel::setDailyResetTime,
                                     onSelectAiProvider = viewModel::setAiProvider,
                                     onSaveGroqKey = viewModel::setGroqApiKey,

@@ -14,6 +14,7 @@ import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.AppThemePreset
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
+import dev.tehcmanmax.saynudge.domain.ReminderSortOrder
 import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import kotlinx.coroutines.flow.Flow
@@ -53,6 +54,7 @@ class SettingsRepository(
         val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
         val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
         val SELECTED_CALENDAR_ACCOUNT = stringPreferencesKey("selected_calendar_account")
+        val REMINDER_SORT_ORDER = stringPreferencesKey("reminder_sort_order")
         val LAST_SEEN_RELEASE_NOTES = intPreferencesKey("last_seen_release_notes_version_code")
     }
 
@@ -84,6 +86,7 @@ class SettingsRepository(
             selectedCalendarId = prefs[Keys.SELECTED_CALENDAR_ID],
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
             selectedCalendarAccount = prefs[Keys.SELECTED_CALENDAR_ACCOUNT] ?: "",
+            reminderSortOrder = ReminderSortOrder.fromNameOrDefault(prefs[Keys.REMINDER_SORT_ORDER]),
         )
     }
 
@@ -104,8 +107,8 @@ class SettingsRepository(
         dataStore.edit { it[Keys.THEME_PRESET] = preset.name }
     }
 
-    suspend fun setWidgetSizePreset(preset: WidgetSizePreset) {
-        dataStore.edit { it[Keys.WIDGET_SIZE_PRESET] = preset.name }
+    suspend fun setReminderSortOrder(order: ReminderSortOrder) {
+        dataStore.edit { it[Keys.REMINDER_SORT_ORDER] = order.name }
     }
 
     suspend fun setResetTime(hour: Int, minute: Int) {

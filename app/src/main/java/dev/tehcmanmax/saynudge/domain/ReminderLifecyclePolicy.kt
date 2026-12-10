@@ -98,7 +98,7 @@ object ReminderLifecyclePolicy {
             scheduledDate != null && scheduledTime != null -> {
                 val candidate = ZonedDateTime.of(scheduledDate, scheduledTime, zone)
                 val logicalToday = logicalDayOf(createdAt, resetTime)
-                if (!candidate.isAfter(createdAt) && scheduledDate == logicalToday) {
+                if (!candidate.isAfter(createdAt) && (scheduledDate == logicalToday || scheduledDate == createdAt.toLocalDate())) {
                     val nextDayCandidate = ZonedDateTime.of(scheduledDate.plusDays(1), scheduledTime, zone)
                     if (nextDayCandidate.isAfter(createdAt)) nextDayCandidate else candidate
                 } else {

@@ -13,6 +13,7 @@ import dev.tehcmanmax.saynudge.audio.importer.ImportError
 import dev.tehcmanmax.saynudge.audio.importer.MediaCodecAudioDecoder
 import dev.tehcmanmax.saynudge.audio.VoiceRecorderController
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import dev.tehcmanmax.saynudge.domain.ReminderSortOrder
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.AppThemePreset
@@ -22,7 +23,6 @@ import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.domain.VoiceEditApplyResult
 import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
 import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
-import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.share.ReminderShareContract
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
@@ -290,33 +290,8 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setWidgetSizePreset(preset: WidgetSizePreset) {
-        viewModelScope.launch {
-            settingsRepo.setWidgetSizePreset(preset)
-            TasksWidgetProvider.refreshAll(app)
-        }
-    }
-
-    fun pinTasksWidget() {
-        val pinned = TasksWidgetProvider.requestPinWidget(app)
-        captureCoordinator.emitStatusMessage(
-            if (pinned) {
-                "Confirm to place the Saynudge Tasks widget on your home screen."
-            } else {
-                "Long-press your home screen → Widgets → Saynudge Tasks to add and resize."
-            }
-        )
-    }
-
-    fun pinQuickRecordWidget() {
-        val pinned = QuickRecordWidgetProvider.requestPinWidget(app)
-        captureCoordinator.emitStatusMessage(
-            if (pinned) {
-                "Confirm to place the one-tap Record button on your home screen."
-            } else {
-                "Long-press your home screen → Widgets → Saynudge Record to add it."
-            }
-        )
+    fun setReminderSortOrder(order: ReminderSortOrder) {
+        viewModelScope.launch { settingsRepo.setReminderSortOrder(order) }
     }
 
     fun setDailyResetTime(hour: Int, minute: Int) {

@@ -223,7 +223,8 @@ data class AppSettings(
     val calendarSyncEnabled: Boolean = false,
     val selectedCalendarId: Long? = null,
     val selectedCalendarName: String = "",
-    val selectedCalendarAccount: String = ""
+    val selectedCalendarAccount: String = "",
+    val reminderSortOrder: ReminderSortOrder = ReminderSortOrder.DEFAULT
 ) {
     val resetTime: LocalTime
         get() = LocalTime.of(resetHour.coerceIn(0, 23), resetMinute.coerceIn(0, 59))

@@ -34,6 +34,17 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.7.0",
+            newItems = listOf(
+                "Sort reminders: due soonest, newest, oldest or A–Z",
+                "Add widgets from your home screen's widget picker"
+            ),
+            fixedItems = listOf(
+                "\"Today\" after midnight means today, not yesterday",
+                "Recordings finish saving after you leave the app"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.6.0",
             newItems = listOf(
                 "Copy button for the transcribed text after recording",
@@ -44,7 +55,7 @@ object FreshNudges {
             versionName = "0.5.0",
             newItems = listOf(
                 "One-tap Record widget: tap to start recording",
-                "Add it in Settings → Home-Screen Widget"
+                "Add it from your home screen's widget picker"
             )
         ),
         ReleaseNotes(
