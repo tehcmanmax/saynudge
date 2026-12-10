@@ -34,6 +34,14 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.11.0",
+            newItems = listOf(
+                "Parakeet Ultra: most accurate offline model, even in noise",
+                "Offline models skip silence: fewer made-up words",
+                "Use the Parakeetype app: no second model in RAM"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.10.0",
             newItems = listOf(
                 "Delete a reminder forever, skipping the Archive",

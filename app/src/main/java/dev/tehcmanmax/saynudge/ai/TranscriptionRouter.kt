@@ -33,6 +33,7 @@ class TranscriptionRouter(
         offlineModeGate.setOffline(settings.offlineMode)
         if (offlineEngine is OnDeviceOfflineEngine) {
             offlineEngine.preferredVoskModelId = settings.offlineVoskModelId
+            offlineEngine.useParakeetype = settings.useParakeetype
         }
         val resetTime = settings.resetTime
         suspend fun transcribeWith(engine: SpeechTranscriptionEngine): TranscriptionResult =

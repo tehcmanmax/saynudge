@@ -81,6 +81,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.tehcmanmax.saynudge.ai.OfflineModelDownloadState
+import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.AppThemePreset
@@ -122,6 +125,7 @@ fun SettingsScreen(
     onRequestBatteryUnrestricted: () -> Unit,
     onSendTestReminder: () -> Unit,
     onToggleCalendarSync: (Boolean) -> Unit,
+    onToggleParakeetype: (Boolean) -> Unit,
     onRequestCalendarPermissions: () -> Unit,
     onRefreshCalendars: () -> Unit,
     onSelectCalendar: (DeviceCalendar) -> Unit,
@@ -583,6 +587,40 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val context = LocalContext.current
+                val parakeetypeUsable = remember {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        OnDeviceOfflineEngine.isParakeetypeInstalled(context)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Use Parakeetype app",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = if (parakeetypeUsable) {
+                                "Transcribe with the installed Parakeetype app and its already-loaded model, so no second copy sits in RAM. Falls back to the model selected below."
+                            } else {
+                                "Needs the Parakeetype app installed and Android 13+."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = settings.useParakeetype && parakeetypeUsable,
+                        enabled = parakeetypeUsable,
+                        onCheckedChange = onToggleParakeetype
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
 
                 OfflineModelOption.entries.forEach { option ->

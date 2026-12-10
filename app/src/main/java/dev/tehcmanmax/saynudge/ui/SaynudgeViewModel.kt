@@ -389,6 +389,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setUseParakeetype(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setUseParakeetype(enabled) }
+    }
+
     fun setCalendarSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setCalendarSyncEnabled(enabled)
