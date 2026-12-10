@@ -89,7 +89,11 @@ class VoiceCaptureCoordinator(
         }
     },
     /** Archives a reminder that the user chose to redo. */
-    private val archiveReminder: suspend (Long) -> Unit = {}
+    private val archiveReminder: suspend (Long) -> Unit = {},
+    /** Deletes the audio of a capture too short to keep ([ShortRecordingPolicy]). */
+    private val discardShortClip: suspend (File) -> Unit = { file ->
+        withContext(Dispatchers.IO) { runCatching { file.delete() } }
+    }
 ) {
     companion object {
         private const val SAVE_WAKE_LOCK_TIMEOUT_MS = 45_000L
@@ -282,6 +286,12 @@ class VoiceCaptureCoordinator(
                 val recorded = awaitClip(pendingSession)
                 if (recorded == null) {
                     _statusMessage.value = "Speak briefly before finishing the recording."
+                    restoreRedoneTake()
+                    return@launch
+                }
+                if (ShortRecordingPolicy.shouldDiscard(recorded.durationMs)) {
+                    runCatching { discardShortClip(recorded.file) }
+                    _statusMessage.value = ShortRecordingPolicy.DISCARDED_MESSAGE
                     restoreRedoneTake()
                     return@launch
                 }

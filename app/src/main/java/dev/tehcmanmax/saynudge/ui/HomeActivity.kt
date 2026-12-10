@@ -364,6 +364,7 @@ class HomeActivity : ComponentActivity() {
                                         shareIcs(viewModel.buildIcsForReminder(reminder), reminder.title)
                                     },
                                     onMoveToBin = viewModel::moveToBin,
+                                    onDeleteForever = viewModel::deleteForever,
                                     onClearAll = viewModel::clearAllActiveReminders,
                                     modifier = Modifier.fillMaxSize()
                                 )
