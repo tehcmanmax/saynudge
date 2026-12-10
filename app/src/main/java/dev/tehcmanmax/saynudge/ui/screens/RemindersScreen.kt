@@ -1,5 +1,8 @@
 package dev.tehcmanmax.saynudge.ui.screens
 
+import android.content.ClipData
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Mic
@@ -55,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +68,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -86,6 +93,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private val EDIT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
@@ -94,6 +102,35 @@ private const val SWIPE_FADE_START_FRACTION = 0.65f
 internal const val CLEAR_ALL_BUTTON_LABEL = "Clear All"
 internal const val SHARE_AUDIO_AND_TEXT_CONTENT_DESCRIPTION = "Share audio and text"
 internal const val EXPORT_ICS_CONTENT_DESCRIPTION = "Export .ics"
+internal const val COPY_TRANSCRIPT_CONTENT_DESCRIPTION = "Copy transcript"
+internal const val COPY_TRANSCRIPT_ACTION_LABEL = "Copy"
+internal const val TRANSCRIPT_COPIED_NOTICE = "Transcript copied"
+private const val TRANSCRIPT_CLIP_LABEL = "Saynudge transcript"
+
+/** Full transcribed text; falls back to the title when no raw transcript was stored. Empty means nothing to copy. */
+internal fun resolveTranscriptCopyText(reminder: ReminderEntity): String =
+    reminder.rawTranscript.trim().ifEmpty { reminder.title.trim() }
+
+/** Copies a reminder's transcript to the clipboard. Android 13+ shows its own confirmation, so toast only below. */
+@Composable
+internal fun rememberCopyTranscriptAction(): (ReminderEntity) -> Unit {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    return remember(context, clipboard, scope) {
+        { reminder ->
+            val text = resolveTranscriptCopyText(reminder)
+            if (text.isNotEmpty()) {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(TRANSCRIPT_CLIP_LABEL, text)))
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    Toast.makeText(context, TRANSCRIPT_COPIED_NOTICE, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+}
 
 internal fun shouldShowClearAllAction(reminders: List<ReminderEntity>): Boolean =
     reminders.isNotEmpty()
@@ -278,6 +315,7 @@ private fun ActiveReminderCard(
     val palette = SaynudgeThemeDefaults.palette
     val context = LocalContext.current
     val density = LocalDensity.current
+    val copyTranscript = rememberCopyTranscriptAction()
     val currentOnComplete by rememberUpdatedState(onComplete)
     val timingText = formatCompactReminderTiming(reminder)
 
@@ -405,6 +443,14 @@ private fun ActiveReminderCard(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { copyTranscript(reminder) }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = COPY_TRANSCRIPT_CONTENT_DESCRIPTION,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                         IconButton(onClick = onShareReminder, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.Share,
