@@ -82,7 +82,10 @@ class VoiceCaptureCoordinator(
     private val stopKeywordStop: () -> Unit = {},
     /** Haptic confirmation for a voice stop (× / chord buzz from their UI handlers). */
     private val confirmVoiceStopHaptic: () -> Unit = {},
-    /** Cuts a voice-stopped clip at the keyword so "nudge" is never transcribed or played back. */
+    /**
+     * Cuts a hands-free clip: at the keyword so "nudge" is never transcribed or played back, or
+     * just after the last speech of a pause-stopped take.
+     */
     private val trimKeywordTail: suspend (RecordedAudioClip, Long) -> RecordedAudioClip = { clip, cutMs ->
         withContext(Dispatchers.IO) {
             WavTail.truncateAt(clip.file, cutMs)?.let { clip.copy(durationMs = it) } ?: clip
@@ -93,10 +96,20 @@ class VoiceCaptureCoordinator(
     /** Deletes the audio of a capture too short to keep ([ShortRecordingPolicy]). */
     private val discardShortClip: suspend (File) -> Unit = { file ->
         withContext(Dispatchers.IO) { runCatching { file.delete() } }
-    }
+    },
+    /**
+     * Arms the opt-in "finish when I stop talking" auto-stop for the recording that just started
+     * (no-op when the setting is off). The callback receives where speech last ended (ms).
+     */
+    private val startSilenceStop: (onSilence: (speechEndMs: Long) -> Unit) -> Unit = {},
+    /** Disarms the silence auto-stop; called on every stop/release path. */
+    private val stopSilenceStop: () -> Unit = {}
 ) {
     companion object {
         private const val SAVE_WAKE_LOCK_TIMEOUT_MS = 45_000L
+
+        /** Audio kept after the last speech of a pause-stopped take, so the final word is never clipped. */
+        const val SILENCE_STOP_TAIL_MS = 600L
 
         fun create(
             context: Context,
@@ -141,6 +154,8 @@ class VoiceCaptureCoordinator(
                 },
                 startKeywordStop = { onKeywordStop -> keywordStop.onCaptureRecordingStarted(onKeywordStop) },
                 stopKeywordStop = { keywordStop.onCaptureRecordingEnded() },
+                startSilenceStop = { onSilence -> container.silenceAutoStopManager.onCaptureRecordingStarted(onSilence) },
+                stopSilenceStop = { container.silenceAutoStopManager.onCaptureRecordingEnded() },
                 confirmVoiceStopHaptic = { appContext.buzzHardwareConfirmation() },
                 archiveReminder = { id ->
                     container.audioPlayer.stop()
@@ -209,6 +224,16 @@ class VoiceCaptureCoordinator(
     }
 
     /**
+     * Opt-in pause stop: the user spoke and then stayed silent. Same finish path as ×; the silent
+     * tail is cut off [SILENCE_STOP_TAIL_MS] after the last speech so playback does not end in
+     * seconds of nothing.
+     */
+    fun stopFromSilence(speechEndMs: Long): Job? {
+        if (!isRecordingNow()) return null
+        return stopAndProcessRecording(CaptureStopSource.SILENCE, speechEndMs + SILENCE_STOP_TAIL_MS)
+    }
+
+    /**
      * "Redo" on the just-saved confirmation card: starts a fresh recording right away. The previous
      * take moves to the Archive (recoverable) only once the new take is saved; if recording cannot
      * start, or the new take is empty / fails to save, the previous take stays as it was.
@@ -253,13 +278,18 @@ class VoiceCaptureCoordinator(
             _statusMessage.value = "Microphone permission is required to record voice reminders."
         } else {
             runCatching { startKeywordStop { keywordStartMs -> stopFromVoiceKeyword(keywordStartMs) } }
+            runCatching { startSilenceStop { speechEndMs -> stopFromSilence(speechEndMs) } }
         }
         return started
     }
 
+    /**
+     * @param cutMs Where a hands-free take is cut ("nudge" keyword start, or just after the last
+     *   speech for a pause stop); ignored for ×, chord and lifecycle stops.
+     */
     fun stopAndProcessRecording(
         source: CaptureStopSource = CaptureStopSource.BUTTON,
-        keywordStartMs: Long? = null
+        cutMs: Long? = null
     ): Job? {
         if (isVoiceEditActive()) return null
         if (!stopInFlight.compareAndSet(false, true)) return null
@@ -268,12 +298,13 @@ class VoiceCaptureCoordinator(
         // before Activity onStop/onDestroy/onCleared can run.
         val pendingSession = beginStopForSave()
         runCatching { stopKeywordStop() }
+        runCatching { stopSilenceStop() }
         if (pendingSession == null) {
             stopInFlight.set(false)
             restoreRedoneTake()
             return null
         }
-        if (source == CaptureStopSource.VOICE_KEYWORD) {
+        if (source.isHandsFree) {
             runCatching { confirmVoiceStopHaptic() }
         }
 
@@ -295,9 +326,9 @@ class VoiceCaptureCoordinator(
                     restoreRedoneTake()
                     return@launch
                 }
-                val clip = if (source == CaptureStopSource.VOICE_KEYWORD && keywordStartMs != null) {
+                val clip = if (source.isHandsFree && cutMs != null) {
                     try {
-                        trimKeywordTail(recorded, keywordStartMs)
+                        trimKeywordTail(recorded, cutMs)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Throwable) {
@@ -372,6 +403,7 @@ class VoiceCaptureCoordinator(
     fun releaseMicrophoneIfAbandoned() {
         if (!isVoiceEditActive() && !stopInFlight.get()) {
             runCatching { stopKeywordStop() }
+            runCatching { stopSilenceStop() }
             releaseHardwareImmediate()
             restoreRedoneTake()
         }

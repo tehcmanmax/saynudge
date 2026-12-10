@@ -34,6 +34,13 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.12.0",
+            newItems = listOf(
+                "Delete a new recording forever from the Saved card",
+                "Optional: recording ends when you stop talking"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.11.2",
             newItems = listOf(
                 "Settings links to the Parakeetype app on GitHub"

@@ -262,7 +262,11 @@ data class AppSettings(
     val selectedCalendarId: Long? = null,
     val selectedCalendarName: String = "",
     val selectedCalendarAccount: String = "",
-    val reminderSortOrder: ReminderSortOrder = ReminderSortOrder.DEFAULT
+    val reminderSortOrder: ReminderSortOrder = ReminderSortOrder.DEFAULT,
+    /** Opt-in: finish a capture recording on its own once the user pauses after speaking. */
+    val autoStopOnSilence: Boolean = false,
+    /** Pause that finishes the recording when [autoStopOnSilence] is on. */
+    val autoStopSilenceMs: Long = AutoStopSilence.DEFAULT_MS
 ) {
     val resetTime: LocalTime
         get() = LocalTime.of(resetHour.coerceIn(0, 23), resetMinute.coerceIn(0, 59))
@@ -277,3 +281,16 @@ data class DeviceCalendar(
     val isDavx5: Boolean,
     val color: Int
 )
+
+/** Pause lengths offered for the opt-in silence auto-stop (Parakeetype's instant mode uses 2 s). */
+object AutoStopSilence {
+    const val DEFAULT_MS = 2_000L
+    val OPTIONS_MS: List<Long> = listOf(1_500L, 2_000L, 3_000L, 5_000L)
+
+    /** Snaps a stored value to the nearest offered option, so a bad value can never disable stopping. */
+    fun sanitize(ms: Long?): Long =
+        if (ms == null) DEFAULT_MS else OPTIONS_MS.minBy { kotlin.math.abs(it - ms) }
+
+    fun label(ms: Long): String =
+        if (ms % 1_000L == 0L) "${ms / 1_000L} s" else "${ms / 1_000L}.${(ms % 1_000L) / 100L} s"
+}

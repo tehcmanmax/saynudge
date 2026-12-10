@@ -393,6 +393,14 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { settingsRepo.setUseParakeetype(enabled) }
     }
 
+    fun setAutoStopOnSilence(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoStopOnSilence(enabled) }
+    }
+
+    fun setAutoStopSilenceMs(ms: Long) {
+        viewModelScope.launch { settingsRepo.setAutoStopSilenceMs(ms) }
+    }
+
     fun setCalendarSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setCalendarSyncEnabled(enabled)

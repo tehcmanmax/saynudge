@@ -11,6 +11,8 @@ import dev.tehcmanmax.saynudge.ai.LegacyKeywordModelCleanup
 import dev.tehcmanmax.saynudge.ai.NudgeKeywordSpotterEngine
 import dev.tehcmanmax.saynudge.ai.NudgeKeywordStopManager
 import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
+import dev.tehcmanmax.saynudge.ai.SileroSpeechProbabilityStream
+import dev.tehcmanmax.saynudge.ai.SilenceAutoStopManager
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
 import dev.tehcmanmax.saynudge.ai.VoskModelManager
 import dev.tehcmanmax.saynudge.audio.AudioPlayerController
@@ -135,6 +137,28 @@ class SaynudgeContainer(private val app: Application) {
      * recordings, tapping [voiceRecorder]'s frames (never a second AudioRecord).
      */
     val nudgeKeywordStopManager: NudgeKeywordStopManager by nudgeKeywordStopManagerLazy
+
+    /**
+     * Opt-in "finish when I stop talking": Silero VAD (bundled `assets/vad/`) on the active
+     * recording's frames ends a main capture recording after the pause chosen in Settings.
+     */
+    val silenceAutoStopManager: SilenceAutoStopManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        SilenceAutoStopManager(
+            scope = appScope,
+            silenceMsForNextRecording = {
+                settingsRepository.currentSettings().let { s ->
+                    if (s.autoStopOnSilence) s.autoStopSilenceMs else null
+                }
+            },
+            openDetector = { SileroSpeechProbabilityStream(app.assets) },
+            activeRecordingId = { voiceRecorder.activeRecordingId() },
+            attachFrameListener = { recordingId, listener ->
+                voiceRecorder.attachFrameListener(recordingId, listener)
+            },
+            postToMain = { action -> mainHandler.post(action) }
+        )
+    }
 
     private val voiceEditCoordinatorLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val tempDir = File(app.cacheDir, "voice_edit_tmp")

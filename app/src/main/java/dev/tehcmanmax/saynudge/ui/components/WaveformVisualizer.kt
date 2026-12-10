@@ -236,7 +236,8 @@ fun VolumeTriggerStatusIndicator(
     modifier: Modifier = Modifier,
     onStartRecording: (() -> Unit)? = null,
     isImporting: Boolean = false,
-    isVoiceStopAvailable: Boolean = false
+    isVoiceStopAvailable: Boolean = false,
+    isSilenceStopEnabled: Boolean = false
 ) {
     val palette = SaynudgeThemeDefaults.palette
 
@@ -357,7 +358,8 @@ fun VolumeTriggerStatusIndicator(
             isProcessing = isProcessing,
             hasStartButton = onStartRecording != null,
             isImporting = isImporting,
-            isVoiceStopAvailable = isVoiceStopAvailable
+            isVoiceStopAvailable = isVoiceStopAvailable,
+            isSilenceStopEnabled = isSilenceStopEnabled
         )
         Text(
             text = copy.title,
@@ -398,6 +400,11 @@ internal const val START_RECORDING_LABEL = "Start recording"
 /** Shown while recording whenever the built-in "nudge" keyword model is usable (always on). */
 internal const val VOICE_STOP_RECORDING_TITLE = "Say “nudge” to finish recording"
 
+/** Shown while recording when the opt-in silence auto-stop is on but the keyword model is not. */
+internal const val SILENCE_STOP_RECORDING_TITLE = "Listening • Pause to finish"
+
+internal const val SILENCE_STOP_WITH_VOICE_SUBTITLE = "Or just pause, tap × or press Vol+ & Vol−."
+
 internal data class TriggerStatusCopy(val title: String, val subtitle: String)
 
 /** Status copy under the capture indicator. Pure so it can be unit-tested. */
@@ -406,7 +413,8 @@ internal fun volumeTriggerStatusCopy(
     isProcessing: Boolean,
     hasStartButton: Boolean,
     isImporting: Boolean = false,
-    isVoiceStopAvailable: Boolean = false
+    isVoiceStopAvailable: Boolean = false,
+    isSilenceStopEnabled: Boolean = false
 ): TriggerStatusCopy = when {
     isProcessing && isImporting -> TriggerStatusCopy(
         "Importing & transcribing…",
@@ -418,6 +426,10 @@ internal fun volumeTriggerStatusCopy(
     )
     isRecording && isVoiceStopAvailable -> TriggerStatusCopy(
         VOICE_STOP_RECORDING_TITLE,
+        if (isSilenceStopEnabled) SILENCE_STOP_WITH_VOICE_SUBTITLE else "Or tap × / press Vol+ & Vol−."
+    )
+    isRecording && isSilenceStopEnabled -> TriggerStatusCopy(
+        SILENCE_STOP_RECORDING_TITLE,
         "Or tap × / press Vol+ & Vol−."
     )
     isRecording -> TriggerStatusCopy(

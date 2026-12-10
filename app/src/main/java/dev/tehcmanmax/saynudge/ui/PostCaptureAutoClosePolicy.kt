@@ -19,10 +19,10 @@ enum class PostCaptureCloseAction {
  * Pure, JVM-testable policy for the post-save auto-close of the quick-capture overlay
  * ([LockScreenCaptureActivity], opened by Vol+ & Vol− from the lock screen or from any app).
  *
- * After a recording finished with the center ×, the Vol+ & Vol− chord, or the spoken "nudge"
- * keyword has been transcribed and its reminder scheduled, the confirmation stays visible for
+ * After a recording finished with the center ×, the Vol+ & Vol− chord, the spoken "nudge"
+ * keyword, or a pause (opt-in auto-stop) has been transcribed and its reminder scheduled, the confirmation stays visible for
  * [AUTO_CLOSE_DELAY_MS] and then the overlay closes:
- * - phone locked → back to the keyguard (a "nudge" stop also turns the display off);
+ * - phone locked → back to the keyguard (a "nudge" or pause stop also turns the display off);
  * - phone unlocked → back to the app that was in use.
  * Capture inside the Saynudge app itself never auto-closes, and touching the overlay during the
  * delay (Play, Share, Edit, Redo…) keeps it open.

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -87,6 +88,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.AppThemePreset
+import dev.tehcmanmax.saynudge.domain.AutoStopSilence
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
@@ -129,6 +131,8 @@ fun SettingsScreen(
     onSendTestReminder: () -> Unit,
     onToggleCalendarSync: (Boolean) -> Unit,
     onToggleParakeetype: (Boolean) -> Unit,
+    onToggleAutoStopOnSilence: (Boolean) -> Unit,
+    onSelectAutoStopSilence: (Long) -> Unit,
     onRequestCalendarPermissions: () -> Unit,
     onRefreshCalendars: () -> Unit,
     onSelectCalendar: (DeviceCalendar) -> Unit,
@@ -692,6 +696,59 @@ fun SettingsScreen(
                     Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Send Test Reminder (fires in 5s)")
+                }
+            }
+        }
+
+        // 5c. Opt-in: finish the recording on its own after a pause
+        item(key = "auto_stop_silence") {
+            SectionCard(
+                title = "Recording",
+                icon = Icons.Rounded.Mic,
+                accent = palette.secondary
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = AUTO_STOP_SILENCE_TITLE,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = AUTO_STOP_SILENCE_DESCRIPTION,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = settings.autoStopOnSilence,
+                        onCheckedChange = onToggleAutoStopOnSilence
+                    )
+                }
+                if (settings.autoStopOnSilence) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Pause before finishing",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AutoStopSilence.OPTIONS_MS.forEach { ms ->
+                            ThemedFilterChip(
+                                label = AutoStopSilence.label(ms),
+                                selected = settings.autoStopSilenceMs == ms,
+                                onClick = { onSelectAutoStopSilence(ms) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1303,3 +1360,8 @@ private fun PrivacyBullet(text: String) {
         )
     }
 }
+
+internal const val AUTO_STOP_SILENCE_TITLE = "Finish when I stop talking"
+internal const val AUTO_STOP_SILENCE_DESCRIPTION =
+    "Ends the recording on its own after a pause, like Parakeetype's instant mode. " +
+        "It waits until you have started speaking, and × or Vol+ & Vol− still work."
