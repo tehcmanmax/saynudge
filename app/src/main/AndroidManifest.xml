@@ -129,6 +129,20 @@
                 android:resource="@xml/tasks_widget_info" />
         </receiver>
 
+        <!-- One-tap Record widget (1×1, icon-sized): opens the quick-capture screen and starts recording -->
+        <receiver
+            android:name=".widget.QuickRecordWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_record_label"
+            android:permission="android.permission.BIND_APPWIDGET">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_record_widget_info" />
+        </receiver>
+
         <service
             android:name=".widget.TasksWidgetService"
             android:exported="false"

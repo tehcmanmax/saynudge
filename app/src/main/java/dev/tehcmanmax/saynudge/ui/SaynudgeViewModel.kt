@@ -26,6 +26,7 @@ import dev.tehcmanmax.saynudge.domain.WidgetSizePreset
 import dev.tehcmanmax.saynudge.reminders.NotificationHelper
 import dev.tehcmanmax.saynudge.share.ReminderShareContract
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
+import dev.tehcmanmax.saynudge.widget.QuickRecordWidgetProvider
 import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -285,6 +286,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settingsRepo.setThemePreset(preset)
             TasksWidgetProvider.refreshAll(app)
+            QuickRecordWidgetProvider.refreshAll(app)
         }
     }
 
@@ -302,6 +304,17 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
                 "Confirm to place the Saynudge Tasks widget on your home screen."
             } else {
                 "Long-press your home screen → Widgets → Saynudge Tasks to add and resize."
+            }
+        )
+    }
+
+    fun pinQuickRecordWidget() {
+        val pinned = QuickRecordWidgetProvider.requestPinWidget(app)
+        captureCoordinator.emitStatusMessage(
+            if (pinned) {
+                "Confirm to place the one-tap Record button on your home screen."
+            } else {
+                "Long-press your home screen → Widgets → Saynudge Record to add it."
             }
         )
     }

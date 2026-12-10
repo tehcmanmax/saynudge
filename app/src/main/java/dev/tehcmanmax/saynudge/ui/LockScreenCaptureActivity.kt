@@ -2,6 +2,7 @@ package dev.tehcmanmax.saynudge.ui
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -38,7 +39,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Single-screen, distraction-free voice capture activity launched when pressing Volume Up +
- * Volume Down together while Saynudge is not already foreground (unlocked screen or lock screen).
+ * Volume Down together while Saynudge is not already foreground (unlocked screen or lock screen),
+ * or by tapping the one-tap Record home-screen widget.
  * Pressing Volume Up + Volume Down again (or tapping the center finish button) stops recording
  * immediately (releasing the mic), transcribes, schedules and clears keep-screen-on once idle.
  * The confirmation card is shown for 3 seconds after the reminder is saved and the overlay then
@@ -50,6 +52,18 @@ class LockScreenCaptureActivity : ComponentActivity() {
     companion object {
         const val ACTION_QUICK_CAPTURE = "dev.tehcmanmax.saynudge.action.QUICK_CAPTURE"
         const val EXTRA_FROM_HARDWARE_SHORTCUT = "extra_from_hardware_shortcut"
+
+        /**
+         * Opens this capture screen and starts recording right away. Shared by the Volume Up +
+         * Volume Down chord and the one-tap Record home-screen widget so both behave identically
+         * (auto-record, then auto-close 3 s after the reminder is saved).
+         */
+        fun quickCaptureIntent(context: Context): Intent =
+            Intent(context, LockScreenCaptureActivity::class.java).apply {
+                action = ACTION_QUICK_CAPTURE
+                putExtra(EXTRA_FROM_HARDWARE_SHORTCUT, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
     }
 
     private val viewModel: SaynudgeViewModel by viewModels()

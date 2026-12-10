@@ -393,6 +393,7 @@ class MainActivity : ComponentActivity() {
                                     onSelectThemePreset = viewModel::setThemePreset,
                                     onSelectWidgetSize = viewModel::setWidgetSizePreset,
                                     onPinTasksWidget = viewModel::pinTasksWidget,
+                                    onPinQuickRecordWidget = viewModel::pinQuickRecordWidget,
                                     onSetDailyResetTime = viewModel::setDailyResetTime,
                                     onSelectAiProvider = viewModel::setAiProvider,
                                     onSaveGroqKey = viewModel::setGroqApiKey,

@@ -262,12 +262,7 @@ class VolumeShortcutAccessibilityService : AccessibilityService() {
     }
 
     private fun launchLockScreenCapture() {
-        val intent = Intent(this, LockScreenCaptureActivity::class.java).apply {
-            action = LockScreenCaptureActivity.ACTION_QUICK_CAPTURE
-            putExtra(LockScreenCaptureActivity.EXTRA_FROM_HARDWARE_SHORTCUT, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        startActivity(intent)
+        startActivity(LockScreenCaptureActivity.quickCaptureIntent(this))
     }
 
     private fun registerScreenStateReceiver() {
