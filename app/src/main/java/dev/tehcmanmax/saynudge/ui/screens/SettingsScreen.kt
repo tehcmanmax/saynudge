@@ -110,6 +110,7 @@ fun SettingsScreen(
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSelectWidgetSize: (WidgetSizePreset) -> Unit,
     onPinTasksWidget: () -> Unit,
+    onPinQuickRecordWidget: () -> Unit,
     onSetDailyResetTime: (Int, Int) -> Unit,
     onSelectAiProvider: (AiProviderType) -> Unit,
     onSaveGroqKey: (String) -> Unit,
@@ -391,6 +392,20 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Add Widget to Home Screen", color = palette.onAccent)
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "One-tap Record button: an icon-sized widget that opens the capture screen and starts recording right away — same as Volume Up + Volume Down. It closes itself 3 s after your reminder is saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onPinQuickRecordWidget,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Add Record Button to Home Screen", color = palette.accent)
                 }
             }
         }

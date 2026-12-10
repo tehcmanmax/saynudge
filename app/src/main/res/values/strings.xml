@@ -4,4 +4,7 @@
     <string name="accessibility_service_description">Privacy-safe hardware trigger: press Volume Up + Volume Down together to start or stop recording a voice reminder—even over your lock screen or while the screen is turned off (yields automatically while music or media is playing). Saynudge cannot read screen content.</string>
     <string name="widget_tasks_label">Saynudge Tasks</string>
     <string name="widget_tasks_description">Minimalistic resizable list of active tasks before they reset or fire their reminder.</string>
+    <string name="widget_quick_record_label">Saynudge Record</string>
+    <string name="widget_quick_record_description">One tap starts recording a reminder, just like Volume Up + Volume Down.</string>
+    <string name="widget_quick_record_content_description">Record a reminder</string>
 </resources>
