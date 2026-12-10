@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.AppThemePreset
+import dev.tehcmanmax.saynudge.domain.AutoStopSilence
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.domain.ReminderSortOrder
@@ -57,6 +58,8 @@ class SettingsRepository(
         val SELECTED_CALENDAR_ACCOUNT = stringPreferencesKey("selected_calendar_account")
         val REMINDER_SORT_ORDER = stringPreferencesKey("reminder_sort_order")
         val LAST_SEEN_RELEASE_NOTES = intPreferencesKey("last_seen_release_notes_version_code")
+        val AUTO_STOP_ON_SILENCE = booleanPreferencesKey("auto_stop_on_silence")
+        val AUTO_STOP_SILENCE_MS = longPreferencesKey("auto_stop_silence_ms")
     }
 
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
@@ -89,6 +92,8 @@ class SettingsRepository(
             selectedCalendarName = prefs[Keys.SELECTED_CALENDAR_NAME] ?: "",
             selectedCalendarAccount = prefs[Keys.SELECTED_CALENDAR_ACCOUNT] ?: "",
             reminderSortOrder = ReminderSortOrder.fromNameOrDefault(prefs[Keys.REMINDER_SORT_ORDER]),
+            autoStopOnSilence = prefs[Keys.AUTO_STOP_ON_SILENCE] ?: false,
+            autoStopSilenceMs = AutoStopSilence.sanitize(prefs[Keys.AUTO_STOP_SILENCE_MS]),
         )
     }
 
@@ -150,6 +155,14 @@ class SettingsRepository(
 
     suspend fun setUseParakeetype(enabled: Boolean) {
         dataStore.edit { it[Keys.USE_PARAKEETYPE] = enabled }
+    }
+
+    suspend fun setAutoStopOnSilence(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_STOP_ON_SILENCE] = enabled }
+    }
+
+    suspend fun setAutoStopSilenceMs(ms: Long) {
+        dataStore.edit { it[Keys.AUTO_STOP_SILENCE_MS] = AutoStopSilence.sanitize(ms) }
     }
 
     suspend fun setCalendarSyncEnabled(enabled: Boolean) {

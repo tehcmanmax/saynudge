@@ -102,8 +102,9 @@ class VoiceRecorderController(
 
     private class AttachedFrameListener(val recordingId: Long, val listener: PcmFrameListener)
 
+    /** Frame taps of the current recording (copy-on-write: read lock-free on the read thread). */
     @Volatile
-    private var attachedFrameListener: AttachedFrameListener? = null
+    private var attachedFrameListeners: List<AttachedFrameListener> = emptyList()
 
     @Volatile
     private var activeRecordingId: Long? = null
@@ -120,22 +121,28 @@ class VoiceRecorderController(
     }
 
     /**
-     * Attaches a frame tap to the recording [recordingId] only if it is still capturing. The tap
-     * is detached automatically when that recording stops, so it can never leak into a later
-     * recording (such as Edit-Reminder dictation).
+     * Attaches a frame tap to the recording [recordingId] only if it is still capturing. Several
+     * taps can share one recording (keyword stop, silence auto-stop). Taps are detached
+     * automatically when that recording stops, so they can never leak into a later recording
+     * (such as Edit-Reminder dictation).
      */
     fun attachFrameListener(recordingId: Long, listener: PcmFrameListener): Boolean =
         synchronized(recorderLock) {
             if (!_isRecording.value || activeRecordingId != recordingId) return false
-            attachedFrameListener = AttachedFrameListener(recordingId, listener)
+            attachedFrameListeners = attachedFrameListeners + AttachedFrameListener(recordingId, listener)
             true
         }
 
     private fun detachFrameListenerLocked(recordingId: Long?) {
-        val attached = attachedFrameListener ?: return
-        if (recordingId == null || attached.recordingId == recordingId) {
-            attachedFrameListener = null
+        attachedFrameListeners = if (recordingId == null) {
+            emptyList()
+        } else {
+            attachedFrameListeners.filterNot { it.recordingId == recordingId }
         }
+    }
+
+    private fun detachSingleFrameListenerLocked(attached: AttachedFrameListener) {
+        attachedFrameListeners = attachedFrameListeners.filterNot { it === attached }
     }
 
     @SuppressLint("MissingPermission")
@@ -165,7 +172,7 @@ class VoiceRecorderController(
             audioRecord = createAudioRecord(minBuf * 2) ?: return false
             val recordingId = ++recordingCounter
             activeRecordingId = recordingId
-            attachedFrameListener = null
+            attachedFrameListeners = emptyList()
             activeAudioRecord = audioRecord
             activeFile = outputFile
             startedAtMs = System.currentTimeMillis()
@@ -260,18 +267,18 @@ class VoiceRecorderController(
         totalSamples: Long,
         rms: Double
     ) {
-        val attached = attachedFrameListener ?: return
-        if (attached.recordingId != recordingId) return
-        try {
-            attached.listener.onPcmFrame(
-                pcm,
-                count,
-                totalSamples * 1_000L / SAMPLE_RATE,
-                (rms / 32768.0).toFloat()
-            )
-        } catch (_: Throwable) {
-            // A frame tap can never disturb the recording itself.
-            synchronized(recorderLock) { detachFrameListenerLocked(recordingId) }
+        val listeners = attachedFrameListeners
+        if (listeners.isEmpty()) return
+        val frameEndMs = totalSamples * 1_000L / SAMPLE_RATE
+        val normalisedRms = (rms / 32768.0).toFloat()
+        for (attached in listeners) {
+            if (attached.recordingId != recordingId) continue
+            try {
+                attached.listener.onPcmFrame(pcm, count, frameEndMs, normalisedRms)
+            } catch (_: Throwable) {
+                // A frame tap can never disturb the recording itself (or the other taps).
+                synchronized(recorderLock) { detachSingleFrameListenerLocked(attached) }
+            }
         }
     }
 

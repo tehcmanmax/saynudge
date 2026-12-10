@@ -327,7 +327,7 @@ class VoiceCaptureCoordinatorNudgeStopTest {
         val h = Harness()
         val c = coordinator(h)
         c.startRecording()
-        c.stopAndProcessRecording(CaptureStopSource.BUTTON, keywordStartMs = 1_000L)
+        c.stopAndProcessRecording(CaptureStopSource.BUTTON, cutMs = 1_000L)
         testScheduler.advanceUntilIdle()
         c.startRecording()
         c.toggleRecordingFromHardwareTrigger()

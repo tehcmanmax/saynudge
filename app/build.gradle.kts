@@ -13,8 +13,8 @@ android {
         applicationId = "dev.tehcmanmax.saynudge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.11.2"
+        versionCode = 26
+        versionName = "0.12.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

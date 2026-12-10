@@ -195,6 +195,7 @@ fun SaynudgeCaptureHost(
         onEditReminder = onEditReminder,
         onShareReminder = onShareReminder,
         onUndoToBin = viewModel::moveToBin,
+        onDeleteForever = viewModel::deleteForever,
         onDismissBanner = viewModel::clearLastCaptured,
         onCloseLockScreen = onCloseLockScreen,
         modifier = modifier,

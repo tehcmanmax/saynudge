@@ -411,6 +411,8 @@ class HomeActivity : ComponentActivity() {
                                     onSendTestReminder = viewModel::scheduleTestReminder,
                                     onToggleCalendarSync = viewModel::setCalendarSyncEnabled,
                                     onToggleParakeetype = viewModel::setUseParakeetype,
+                                    onToggleAutoStopOnSilence = viewModel::setAutoStopOnSilence,
+                                    onSelectAutoStopSilence = viewModel::setAutoStopSilenceMs,
                                     onRequestCalendarPermissions = {
                                         calendarPermissionsLauncher.launch(
                                             arrayOf(
