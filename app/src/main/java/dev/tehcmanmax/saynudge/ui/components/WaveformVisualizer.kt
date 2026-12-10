@@ -61,8 +61,9 @@ import kotlin.math.sin
  * Battery-conscious dynamic acoustic visualizer:
  * - While recording: drives a zero-allocation animated voice-wave ribbon + rolling perceptual
  *   dBFS equalizer bars at display refresh rate.
- * - While idle: stops all infinite animation loops (0% idle GPU/CPU drain) and renders a clean
- *   resting waveform.
+ * - While idle (or while the mic only hears room noise): stops all infinite animation loops
+ *   (0% idle GPU/CPU drain) and renders a perfectly straight line. The wave only moves once the
+ *   input rises above [VOICE_WAVE_NOISE_GATE], and its height follows the loudness.
  */
 @Composable
 fun LiveWaveformCanvas(
@@ -91,7 +92,7 @@ fun LiveWaveformCanvas(
     }
 
     val animatedLevel by animateFloatAsState(
-        targetValue = if (isRecording) currentLevel.coerceIn(0.06f, 1.0f) else 0.05f,
+        targetValue = if (isRecording) currentLevel.coerceIn(0f, 1.0f) else 0f,
         animationSpec = tween(durationMillis = 75),
         label = "liveVoiceLevel"
     )
@@ -133,13 +134,15 @@ fun LiveWaveformCanvas(
         val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(2.5.dp.toPx())
         val gap = (size.width - barWidth * count) / (count - 1)
         val cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-        val minHalfHeight = 3.dp.toPx()
+        val minVisibleHalfHeight = 0.75.dp.toPx()
 
-        amplitudes.forEachIndexed { idx, rawAmp ->
+        // Bars only appear for sound above the noise gate; silence leaves just the straight line.
+        if (isRecording) amplitudes.forEachIndexed { idx, rawAmp ->
             val progress = idx.toFloat() / (count - 1)
             val edgeEnvelope = sin(progress * PI).toFloat().coerceIn(0.18f, 1f)
-            val clamped = rawAmp.coerceIn(0.04f, 1.0f)
-            val halfH = (clamped * maxHalfHeight * edgeEnvelope * 0.92f).coerceAtLeast(minHalfHeight)
+            val gated = voiceWaveEnergy(rawAmp)
+            val halfH = gated * maxHalfHeight * edgeEnvelope * 0.92f
+            if (halfH < minVisibleHalfHeight) return@forEachIndexed
             val x = idx * (barWidth + gap)
 
             drawRoundRect(
@@ -159,13 +162,13 @@ fun LiveWaveformCanvas(
             val t = i.toFloat() / linePoints
             val x = t * size.width
             val sampleIdx = (t * (count - 1)).toInt().coerceIn(0, count - 1)
-            val sampleAmp = amplitudes[sampleIdx].coerceIn(0.04f, 1.0f)
+            val sampleAmp = amplitudes.getOrElse(sampleIdx) { 0f }
             val window = sin(t * PI).toFloat()
 
             val energy = if (isRecording) {
-                (sampleAmp * 0.68f + animatedLevel * 0.32f).coerceIn(0.08f, 1.0f)
+                voiceWaveEnergy(sampleAmp * 0.68f + animatedLevel * 0.32f)
             } else {
-                0.06f
+                0f
             }
 
             val wavePrimary = sin(t * 15f - phase * 2.4f) * 0.72f +
@@ -373,6 +376,21 @@ fun VolumeTriggerStatusIndicator(
             textAlign = TextAlign.Center
         )
     }
+}
+
+/**
+ * Normalized input level (0..1, where ~0.04 is a silent mic) below which the wave stays flat.
+ * 0.15 ≈ -48 dBFS: above typical quiet-room noise, well below normal speech.
+ */
+internal const val VOICE_WAVE_NOISE_GATE = 0.15f
+
+/**
+ * Maps a normalized mic level to wave energy: 0 at or below the noise gate (straight line),
+ * rising linearly to 1 at full loudness. Pure so it can be unit-tested.
+ */
+internal fun voiceWaveEnergy(level: Float): Float {
+    if (level.isNaN() || level <= VOICE_WAVE_NOISE_GATE) return 0f
+    return ((level - VOICE_WAVE_NOISE_GATE) / (1f - VOICE_WAVE_NOISE_GATE)).coerceIn(0f, 1f)
 }
 
 internal const val START_RECORDING_LABEL = "Start recording"
