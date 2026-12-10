@@ -51,6 +51,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -275,18 +276,21 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val quickPresets = listOf(0 to 0, 2 to 0, 4 to 0, 6 to 0, 23 to 0)
+                val isPresetTime = quickPresets.any { (h, m) ->
+                    settings.resetHour == h && settings.resetMinute == m
+                }
                 quickPresets.forEach { (h, m) ->
                     val label = "%02d:%02d".format(h, m)
-                    FilterChip(
+                    ThemedFilterChip(
+                        label = label,
                         selected = settings.resetHour == h && settings.resetMinute == m,
-                        onClick = { onSetDailyResetTime(h, m) },
-                        label = { Text(label) }
+                        onClick = { onSetDailyResetTime(h, m) }
                     )
                 }
-                FilterChip(
-                    selected = false,
-                    onClick = { showResetTimePicker = true },
-                    label = { Text("Custom…") }
+                ThemedFilterChip(
+                    label = if (isPresetTime) "Custom…" else "Custom · $resetLabel",
+                    selected = !isPresetTime,
+                    onClick = { showResetTimePicker = true }
                 )
             }
             }
@@ -1016,6 +1020,40 @@ private fun SectionCard(
             content()
         }
     }
+}
+
+/** FilterChip tinted with the active theme palette instead of Material's default gray. */
+@Composable
+private fun ThemedFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = SaynudgeThemeDefaults.palette
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = palette.surfaceVariant,
+            labelColor = palette.textSecondary,
+            selectedContainerColor = palette.accentSoft,
+            selectedLabelColor = palette.accent
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = palette.border,
+            selectedBorderColor = palette.accent,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.8.dp
+        )
+    )
 }
 
 @Composable
