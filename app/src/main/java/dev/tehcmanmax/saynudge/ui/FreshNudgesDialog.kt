@@ -36,7 +36,8 @@ object FreshNudges {
         ReleaseNotes(
             versionName = "0.8.0",
             newItems = listOf(
-                "The app icon now matches your chosen theme"
+                "The app icon now matches your chosen theme",
+                "Each recording shows the date and time it was made"
             )
         ),
         ReleaseNotes(
