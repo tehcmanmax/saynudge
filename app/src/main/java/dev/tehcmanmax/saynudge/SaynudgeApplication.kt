@@ -166,7 +166,7 @@ class SaynudgeContainer(private val app: Application) {
 
     /**
      * Single process-wide capture, transcription, and persistence pipeline shared across
-     * MainActivity and LockScreenCaptureActivity so finishing a recording always saves & schedules.
+     * HomeActivity and LockScreenCaptureActivity so finishing a recording always saves & schedules.
      */
     val captureCoordinator: VoiceCaptureCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         VoiceCaptureCoordinator.create(

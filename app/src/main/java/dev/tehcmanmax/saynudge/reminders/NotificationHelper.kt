@@ -14,7 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.R
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
-import dev.tehcmanmax.saynudge.ui.MainActivity
+import dev.tehcmanmax.saynudge.ui.HomeActivity
 
 object NotificationHelper {
     const val CHANNEL_REMINDERS = "saynudge_reminders"
@@ -62,7 +62,7 @@ object NotificationHelper {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = Intent(context, HomeActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("open_reminder_id", reminder.id)
         }
@@ -131,7 +131,7 @@ object NotificationHelper {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
 
-        val openIntent = Intent(context, MainActivity::class.java).apply {
+        val openIntent = Intent(context, HomeActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val openPending = PendingIntent.getActivity(

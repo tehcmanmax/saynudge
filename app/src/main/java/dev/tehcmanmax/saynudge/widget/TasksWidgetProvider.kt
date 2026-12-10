@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.toArgb
 import dev.tehcmanmax.saynudge.R
 import dev.tehcmanmax.saynudge.SaynudgeApplication
 import dev.tehcmanmax.saynudge.domain.AppSettings
-import dev.tehcmanmax.saynudge.ui.MainActivity
+import dev.tehcmanmax.saynudge.ui.HomeActivity
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +91,7 @@ class TasksWidgetProvider : AppWidgetProvider() {
             views.setEmptyView(R.id.widget_tasks_list, R.id.widget_empty)
 
             // Open Reminders tab on header or empty-state tap
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            val openAppIntent = Intent(context, HomeActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("open_reminder_id", -1L)
             }
@@ -112,7 +112,7 @@ class TasksWidgetProvider : AppWidgetProvider() {
             @Suppress("DEPRECATION")
             views.setRemoteAdapter(R.id.widget_tasks_list, serviceIntent)
 
-            val itemClickTemplate = Intent(context, MainActivity::class.java).apply {
+            val itemClickTemplate = Intent(context, HomeActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val itemPendingTemplate = PendingIntent.getActivity(

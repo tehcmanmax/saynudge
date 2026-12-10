@@ -169,7 +169,7 @@ fun SettingsScreen(
                 accent = palette.accent
             ) {
             Text(
-                text = "Choose your preferred color palette. Amethyst Purple is the default.",
+                text = "Choose your preferred color palette. Amethyst Purple is the default. The app icon switches to match when you leave the app.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )

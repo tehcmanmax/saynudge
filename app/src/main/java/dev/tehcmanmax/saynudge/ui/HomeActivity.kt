@@ -74,6 +74,7 @@ import dev.tehcmanmax.saynudge.ui.screens.SettingsScreen
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import dev.tehcmanmax.saynudge.BuildConfig
 import dev.tehcmanmax.saynudge.SaynudgeApplication
@@ -87,7 +88,7 @@ private enum class MainTab(val label: String) {
     SETTINGS("Settings")
 }
 
-class MainActivity : ComponentActivity() {
+class HomeActivity : ComponentActivity() {
 
     private val viewModel: SaynudgeViewModel by viewModels()
     private val chordDetector = VolumeChordDetector()
@@ -550,7 +551,22 @@ class MainActivity : ComponentActivity() {
         viewModel.cancelVoiceEdit()
         viewModel.stopRecordingIfActiveOnBackground()
         setKeepScreenOn(false)
+        if (!isChangingConfigurations) syncLauncherIconWithTheme()
         super.onStop()
+    }
+
+    /**
+     * Matches the home-screen icon to the chosen theme. Done when leaving the app (not on theme
+     * tap) because switching the launcher alias can close the task it was launched from.
+     */
+    private fun syncLauncherIconWithTheme() {
+        val container = (application as SaynudgeApplication).container
+        val appContext = applicationContext
+        container.appScope.launch(Dispatchers.IO) {
+            runCatching {
+                LauncherIconSwitcher.apply(appContext, container.settingsRepository.currentSettings().themePreset)
+            }
+        }
     }
 
     override fun onDestroy() {

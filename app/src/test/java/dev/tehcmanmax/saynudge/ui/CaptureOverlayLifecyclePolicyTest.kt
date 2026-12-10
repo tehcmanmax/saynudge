@@ -188,12 +188,12 @@ class CaptureOverlayLifecyclePolicyTest {
     @Test
     fun mainActivityNeverAutoExitsAndDelegatesKeepScreenOnToPolicy() {
         val code = stripComments(
-            sourceFile("src/main/java/dev/tehcmanmax/saynudge/ui/MainActivity.kt").readText()
+            sourceFile("src/main/java/dev/tehcmanmax/saynudge/ui/HomeActivity.kt").readText()
         )
 
-        assertFalse("MainActivity must never call finish()", Regex("""\bfinish\s*\(""").containsMatchIn(code))
+        assertFalse("HomeActivity must never call finish()", Regex("""\bfinish\s*\(""").containsMatchIn(code))
         assertFalse(
-            "MainActivity must never call finishAndRemoveTask()",
+            "HomeActivity must never call finishAndRemoveTask()",
             code.contains("finishAndRemoveTask(")
         )
         assertTrue(code.contains("LaunchedEffect(isRecording, isProcessing, playingId)"))

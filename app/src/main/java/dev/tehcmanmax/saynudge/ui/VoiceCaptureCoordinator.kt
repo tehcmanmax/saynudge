@@ -45,7 +45,7 @@ data class CaptureBannerState(
 
 /**
  * Process-wide voice capture, transcription, and persistence coordinator shared across
- * [MainActivity] and [LockScreenCaptureActivity].
+ * [HomeActivity] and [LockScreenCaptureActivity].
  *
  * Guarantees that once the user finishes a recording (via center ×, Vol+ & Vol−, top-right close,
  * Back/Home, or locking the screen):
