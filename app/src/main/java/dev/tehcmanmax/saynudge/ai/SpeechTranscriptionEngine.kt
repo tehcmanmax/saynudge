@@ -72,6 +72,7 @@ object ExtractionJsonHelper {
             appendLine("Rules:")
             appendLine("- Set hasExplicitDate=true ONLY when the speaker mentions a specific date, weekday, relative day (today/tomorrow), or duration (in 2 hours).")
             appendLine("- scheduledDate must always be the actual future calendar date (YYYY-MM-DD) when the reminder fires (e.g., if current local timestamp is ${now.toLocalDate()} before $resetLabel and the user says 'in 10 minutes' or 'at 02:00', use ${now.toLocalDate()}, not $logicalToday).")
+            appendLine("- 'today' and 'tonight' always mean the current calendar date ${now.toLocalDate()}, even between midnight and $resetLabel; never resolve them to $logicalToday.")
             appendLine("- scheduledTime must always be the speaker's exact local wall-clock time in 24-hour HH:mm format (e.g., '5 p.m.' -> '17:00', '9:30 a.m.' -> '09:30'); NEVER convert to UTC or add/subtract any timezone offset.")
             appendLine("- If no date is mentioned, set scheduledDate=null and hasExplicitDate=false.")
             appendLine("- Preserve the speaker's original language in rawTranscript and reminderText.")

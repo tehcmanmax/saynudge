@@ -1,5 +1,6 @@
 package dev.tehcmanmax.saynudge.ui
 
+import dev.tehcmanmax.saynudge.audio.CaptureSaveService
 import android.content.Context
 import android.os.PowerManager
 import androidx.compose.runtime.Immutable
@@ -121,7 +122,15 @@ class VoiceCaptureCoordinator(
                         createdAt = createdAt
                     )
                 },
-                acquireSaveWakeLock = { acquirePartialWakeLock(appContext) },
+                acquireSaveWakeLock = {
+                    // Keep the process alive (>= 10 s, until saved) even if the user exits now.
+                    val releaseKeepAlive = CaptureSaveService.begin(appContext)
+                    val releaseWakeLock = acquirePartialWakeLock(appContext)
+                    ({
+                        releaseWakeLock()
+                        releaseKeepAlive()
+                    })
+                },
                 isVoiceEditActive = isVoiceEditActive,
                 processKeywordStoppedAudio = { file, settings, now ->
                     container.transcriptionRouter.processAudio(file, settings, now, stripTrailingKeyword = true)

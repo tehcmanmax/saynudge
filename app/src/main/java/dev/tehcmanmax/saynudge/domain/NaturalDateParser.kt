@@ -208,6 +208,9 @@ object NaturalDateParser {
         }
 
         val logicalToday = ReminderLifecyclePolicy.logicalDayOf(now, resetTime)
+        // "today"/"tonight" always mean the current calendar date, even between midnight and the
+        // daily reset time (saying "today" at 01:30 means the day that just started, not yesterday).
+        val calendarToday = now.toLocalDate()
         var detectedDate: LocalDate? = null
         var detectedTime: LocalTime? = null
         var explicitDate = false
@@ -327,11 +330,11 @@ object NaturalDateParser {
                     explicitDate = true
                 }
                 Regex("""\btonight\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
-                    detectedDate = logicalToday
+                    detectedDate = calendarToday
                     explicitDate = true
                 }
                 Regex("""\btoday\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
-                    detectedDate = logicalToday
+                    detectedDate = calendarToday
                     explicitDate = true
                 }
             }
@@ -839,8 +842,8 @@ object NaturalDateParser {
         if (amContextHintRegex.containsMatchIn(transcript)) {
             return LocalTime.of(rawHour, minute)
         }
-        if (detectedDate == null || detectedDate == logicalToday) {
-            val baseDate = if (detectedDate == null) {
+        if (detectedDate == null || detectedDate == logicalToday || detectedDate == now.toLocalDate()) {
+            val baseDate = if (detectedDate == null || detectedDate == now.toLocalDate()) {
                 now.toLocalDate()
             } else {
                 val amOnLogical = ZonedDateTime.of(logicalToday, LocalTime.of(rawHour, minute), now.zone)

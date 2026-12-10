@@ -35,13 +35,6 @@ class QuickRecordWidgetProvider : AppWidgetProvider() {
             CoroutineScope(Dispatchers.IO).launch { updateAll(appContext) }
         }
 
-        fun requestPinWidget(context: Context): Boolean {
-            val manager = AppWidgetManager.getInstance(context)
-            if (!manager.isRequestPinAppWidgetSupported) return false
-            val provider = ComponentName(context, QuickRecordWidgetProvider::class.java)
-            return runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
-        }
-
         private suspend fun updateAll(appContext: Context) {
             val manager = AppWidgetManager.getInstance(appContext)
             val component = ComponentName(appContext, QuickRecordWidgetProvider::class.java)

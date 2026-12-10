@@ -76,6 +76,31 @@ class NaturalDateParserTest {
     }
 
     @Test
+    fun todayAfterMidnightBeforeResetMeansCurrentCalendarDay() {
+        // Tuesday Dec 8 at 00:40 — before the 04:00 reset, "today" is still Tuesday, not Monday.
+        val pastMidnight = ZonedDateTime.of(2026, 12, 8, 0, 40, 0, 0, ZoneId.of("Europe/Zurich"))
+
+        val bare = NaturalDateParser.parse("Call the bank today", pastMidnight)
+        assertTrue(bare.hasExplicitDate)
+        assertEquals(LocalDate.of(2026, 12, 8), bare.scheduledDate)
+
+        val withTime = NaturalDateParser.parse("Call the bank today at 9", pastMidnight)
+        assertEquals(LocalDate.of(2026, 12, 8), withTime.scheduledDate)
+        assertEquals(LocalTime.of(9, 0), withTime.scheduledTime)
+
+        val tonight = NaturalDateParser.parse("Water the plants tonight", pastMidnight)
+        assertEquals(LocalDate.of(2026, 12, 8), tonight.scheduledDate)
+        assertEquals(LocalTime.of(20, 0), tonight.scheduledTime)
+
+        val notifyAt = ReminderLifecyclePolicy.computeNotifyAt(
+            createdAt = pastMidnight,
+            scheduledDate = withTime.scheduledDate,
+            scheduledTime = withTime.scheduledTime
+        )
+        assertEquals(ZonedDateTime.of(2026, 12, 8, 9, 0, 0, 0, ZoneId.of("Europe/Zurich")), notifyAt)
+    }
+
+    @Test
     fun parsesRelativeMinutesAndHoursLateAtNightOnActualFutureCalendarDate() {
         // Tuesday Dec 8 at 01:26:45 AM (before 04:00 reset)
         val lateNight = ZonedDateTime.of(2026, 12, 8, 1, 26, 45, 0, ZoneId.of("Europe/Zurich"))
