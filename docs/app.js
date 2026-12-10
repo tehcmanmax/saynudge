@@ -24,15 +24,15 @@
   const samples = [
     {
       title: "Call dentist Friday at 15:00",
-      meta: "Nudge Fri 15:00 • 30-day playable Archive"
+      meta: "Nudge Fri 15:00"
     },
     {
       title: "Pick up fresh sourdough bread",
-      meta: "No date spoken • Voice note kept for today → 30-day Archive"
+      meta: "No time said • stays on today's list"
     },
     {
       title: "Send invoice tomorrow at 09:00",
-      meta: "Nudge Tomorrow 09:00 • Synced via DAVx5"
+      meta: "Nudge tomorrow 09:00"
     }
   ];
 
@@ -54,7 +54,7 @@
       toggleOffline.setAttribute("aria-pressed", String(offline));
     }
     const activeSample = samples[(sampleIdx + samples.length - 1) % samples.length];
-    const engineTag = offline ? "Offline Sherpa-ONNX (0 bytes)" : "Groq Whisper v3 Turbo";
+    const engineTag = offline ? "Offline" : "Online";
     if (!recording && resultMeta && activeSample) {
       resultMeta.textContent = `${engineTag} • ${activeSample.meta}`;
     }
@@ -72,7 +72,7 @@
     startTs = Date.now();
     micBtn.classList.add("recording");
     timerEl.classList.add("active");
-    hintEl.textContent = "Listening... click again to simulate Vol+ & Vol− stop";
+    hintEl.textContent = "Listening… tap again to finish";
 
     waveTimer = window.setInterval(() => {
       const elapsedSec = Math.floor((Date.now() - startTs) / 1000);
@@ -94,7 +94,7 @@
     micBtn.classList.remove("recording");
     timerEl.classList.remove("active");
     timerEl.textContent = "00:00";
-    hintEl.textContent = "Click to simulate physical Vol+ & Vol− start / stop";
+    hintEl.textContent = "Tap to try it";
 
     bars.forEach((bar, i) => {
       bar.style.height = `${12 + Math.round(Math.sin(i * 0.5) * 6)}%`;
@@ -102,7 +102,7 @@
 
     const picked = samples[sampleIdx % samples.length];
     sampleIdx++;
-    const engineTag = offline ? "Offline Sherpa-ONNX (0 bytes)" : "Groq Whisper v3 Turbo";
+    const engineTag = offline ? "Offline" : "Online";
     resultTitle.textContent = picked.title;
     resultMeta.textContent = `${engineTag} • ${picked.meta}`;
   }

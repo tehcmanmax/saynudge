@@ -56,8 +56,8 @@
         "applicationCategory": "ProductivityApplication",
         "applicationSubCategory": "ADHD-Friendly Voice Reminders & Private Speech-to-Text",
         "operatingSystem": "Android 8.0+",
-        "softwareVersion": "0.2.6",
-        "dateModified": "2026-12-08",
+        "softwareVersion": "0.5.0",
+        "dateModified": "2026-12-10",
         "isAccessibleForFree": true,
         "license": "https://www.gnu.org/licenses/gpl-3.0.html",
         "url": "https://tehcmanmax.github.io/saynudge/",
@@ -91,111 +91,55 @@
         ]
       },
       {
-        "@type": "HowTo",
-        "@id": "https://tehcmanmax.github.io/saynudge/#howto",
-        "name": "How to record a voice reminder on Android without unlocking—even with the screen off",
-        "description": "Use Saynudge to catch fleeting thoughts in two seconds using physical volume keys, without screen distractions.",
-        "step": [
-          {
-            "@type": "HowToStep",
-            "position": 1,
-            "name": "Install Saynudge via Obtainium or GitHub Releases",
-            "text": "Import Saynudge in Obtainium or install the latest APK from GitHub Releases on any Android 8.0+ device."
-          },
-          {
-            "@type": "HowToStep",
-            "position": 2,
-            "name": "Pick Free AI Online or 100% Offline Sherpa-ONNX",
-            "text": "Paste a free Groq or Google Gemini key (or self-hosted Whisper URL), or download a local Sherpa-ONNX neural model (Moonshine v2, Parakeet, Whisper, or SenseVoice) and switch Settings → Connection to Offline."
-          },
-          {
-            "@type": "HowToStep",
-            "position": 3,
-            "name": "Enable the Volume Up + Down Hardware Trigger",
-            "text": "Turn on Saynudge's privacy-safe Accessibility shortcut (canRetrieveWindowContent=false) in Settings."
-          },
-          {
-            "@type": "HowToStep",
-            "position": 4,
-            "name": "Press Volume Up + Volume Down to Speak & Save",
-            "text": "Press both volume keys together—even while locked with the screen off—to wake the screen, open the live voice waveform, and start recording immediately. Press both keys again (or tap ×) to stop, transcribe, and schedule your reminder."
-          }
-        ]
-      },
-      {
         "@type": "FAQPage",
         "@id": "https://tehcmanmax.github.io/saynudge/#faq",
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "Is Saynudge good for ADHD and instant eyes-free thought capture?",
+            "name": "Can I record a reminder without unlocking my phone?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Saynudge is designed around practical ADHD-friendly workflows: squeeze physical Volume Up + Volume Down even while the screen is off to capture a fleeting thought before unlocking your phone pulls you into notifications, edit reminder fields by voice instead of typing, and rely on a clutter-free daily reset + 30-day playable Archive so yesterday's list never turns into an overwhelming wall of overdue tasks."
+              "text": "Yes. Turn on the volume-key shortcut once in Settings, then squeeze Volume Up + Volume Down — even with the screen off. Saynudge opens over the lock screen and starts recording. Say \"nudge\" (or press both keys again) to finish."
             }
           },
           {
             "@type": "Question",
-            "name": "Why is Saynudge unique compared to other Android voice reminder apps?",
+            "name": "Does Saynudge work offline or on GrapheneOS?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No other Android app combines all five of Saynudge's core pillars: physical hardware-only lock-screen & screen-off recording via Volume Up + Volume Down (yielding cleanly while music plays), your choice of generous free AI (Groq Whisper, Gemini, or self-hosted Whisper) OR true zero-byte offline Sherpa-ONNX neural speech recognition, voice-editable reminders, a customizable daily reset (default 4:00 AM) with a playable 30-day safety Archive, opt-in DAVx5 CalDAV calendar sync, and strict GPL-3.0 zero-telemetry privacy with zero Google Play Services."
+              "text": "Yes. Download an on-device speech model in Settings and switch Connection to Offline. Nothing leaves your phone, and no Google Play Services are needed."
             }
           },
           {
             "@type": "Question",
-            "name": "Can I record a voice reminder without unlocking my Android phone—even with the screen off?",
+            "name": "Is Saynudge really free?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Pressing physical Volume Up + Volume Down together wakes your phone when locked with the screen turned off (automatically yielding if music or media is playing), launches Saynudge directly over your Android lock screen (showWhenLocked), and begins recording immediately. Press both volume keys again—or tap the centered × button—to stop, transcribe, parse dates/times, and schedule the reminder."
+              "text": "Yes. It's open source under GPL-3.0 with no ads, accounts or subscriptions. Offline mode is free forever, and the online options (Groq, Gemini) have free tiers that need no credit card."
             }
           },
           {
             "@type": "Question",
-            "name": "Does Saynudge work 100% offline or on GrapheneOS and de-Googled Android?",
+            "name": "Can the volume-key shortcut read my screen?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Download a modern Sherpa-ONNX offline neural model once inside Settings (Moonshine v2 Tiny ~29 MB, NVIDIA Parakeet 110M & TDT v3, OpenAI Whisper Tiny/Base, or SenseVoice Small) and switch Connection to Offline. Saynudge requires zero Google Play Services, and its OfflineGuardInterceptor blocks every outbound network byte while transcribing speech, voice-editing reminders, and parsing dates locally on-device."
+              "text": "No. Its Accessibility Service is declared with canRetrieveWindowContent=\"false\", so Android only lets it see the volume-key press."
             }
           },
           {
             "@type": "Question",
-            "name": "Is Saynudge really free with no subscription or credit card?",
+            "name": "What happens to old reminders?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Saynudge is 100% free and open source under GPL-3.0-or-later with no subscription, no ads, and no account required. Offline mode is free forever, and Online mode works with Groq's free tier (up to 8 hours of audio and 2,000 requests/day without a credit card), Google AI Studio's Gemini free tier, or your own self-hosted Whisper/Ollama server."
+              "text": "Each morning (4:00 AM by default, adjustable) finished and expired reminders move to the Archive. You can play or restore them for 30 days, then they're deleted for good."
             }
           },
           {
             "@type": "Question",
-            "name": "How does the 4:00 AM daily reset and 30-day Archive work?",
+            "name": "How do I install and get updates?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Instead of letting stale tasks pile up forever, Saynudge starts a new logical day at 04:00 AM by default (customizable to any hour and minute). Unscheduled voice notes stay active until the next reset; dated reminders fire on schedule and stay active through that day until the next morning's reset. Expired items move safely into the Archive where both text and original WAV audio stay playable and restorable for 30 days before permanent disk deletion."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can Saynudge sync reminders to Nextcloud or CalDAV without sharing my password?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Saynudge supports strictly opt-in synchronization through Android's native CalendarContract provider, highlighting DAVx5 accounts (Nextcloud, Radicale, Baikal, Fastmail). Saynudge never asks for or touches your server URL or credentials, and also supports one-tap .ics export."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can the Volume Up + Down Accessibility Service read what is on my screen?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Saynudge explicitly declares android:canRetrieveWindowContent=\"false\" in its Accessibility Service manifest, so Android enforces at the OS level that Saynudge can only detect the Volume Up + Volume Down key chord and cannot inspect any screen text, passwords, or apps."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How do I install and auto-update Saynudge without the Google Play Store?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Tap Import in Obtainium (obtainium://add/https://github.com/tehcmanmax/saynudge) to track and auto-update directly from GitHub Releases, import the pre-configured obtainium.json, or download the latest APK directly from GitHub Releases."
+              "text": "Use Obtainium for one-tap install and automatic updates, or download the APK from GitHub Releases."
             }
           }
         ]
@@ -208,15 +152,12 @@
   <header>
     <div class="container nav">
       <a class="brand" href="#top" aria-label="Saynudge Home">
-        <img src="./favicon.svg" alt="Saynudge purple microphone and soundwave logo" width="34" height="34" />
+        <img src="./favicon.svg" alt="Saynudge logo" width="34" height="34" />
         <span>Saynudge</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#adhd">Built for ADHD</a>
-        <a href="#why-unique">Why Unique</a>
+        <a href="#how">How it works</a>
         <a href="#features">Features</a>
-        <a href="#lifecycle">Daily Reset</a>
-        <a href="#ai">Free AI &amp; Offline</a>
         <a href="#privacy">Privacy</a>
         <a href="#faq">FAQ</a>
       </nav>
@@ -230,39 +171,29 @@
     <!-- Hero -->
     <section class="hero" aria-labelledby="hero-title">
       <div>
-        <div class="pill">ADHD-Friendly • Open Source (GPL-3.0) • Android Only</div>
-        <h1 id="hero-title"><span>get a gentle nudge when it's time</span>—before a fleeting thought disappears.</h1>
+        <div class="pill">Free • Open source • Android</div>
+        <h1 id="hero-title"><span>Get a gentle nudge when it's time.</span></h1>
         <p class="lead">
-          <strong>Saynudge</strong> is an <strong>ADHD-friendly</strong>, open-source Android voice reminder app built around
-          physical <strong>Volume Up + Volume Down</strong> capture—even with the <strong>screen turned off</strong>.
-          Catch ideas before unlocking your phone pulls you into notifications, edit details by voice, transcribe with free
-          cloud AI or <strong>100% offline Sherpa-ONNX</strong> neural models behind a zero-byte kill-switch, and stay calm
-          with a customizable <strong>4:00 AM daily reset</strong> and 30-day playable <strong>Archive</strong>.
+          Squeeze <strong>Volume Up + Volume Down</strong> — even with the screen off — and say what you need to remember.
+          No unlocking, no typing, no getting lost in your phone. Built for <strong>ADHD</strong> brains.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge">
-            Import in Obtainium
+            Get it on Obtainium
           </a>
           <a class="btn btn-secondary" href="https://github.com/tehcmanmax/saynudge/releases/latest" target="_blank" rel="noopener">
-            Download v0.2.6 APK
-          </a>
-          <a class="btn btn-secondary" href="./obtainium.json" download="saynudge-obtainium.json">
-            Obtainium JSON
-          </a>
-          <a class="btn btn-secondary" href="https://github.com/tehcmanmax/saynudge" target="_blank" rel="noopener">
-            View Source
+            Download APK
           </a>
         </div>
         <div class="hero-meta">
-          <span>✓ ADHD-friendly zero-unlock capture</span>
-          <span>✓ Works with screen off (Vol+ &amp; Vol−)</span>
-          <span>✓ GrapheneOS &amp; 100% offline ready</span>
-          <span>✓ Zero ads, accounts, or telemetry</span>
+          <span>✓ Works from the lock screen</span>
+          <span>✓ Free AI or fully offline</span>
+          <span>✓ No ads, accounts or tracking</span>
         </div>
       </div>
 
       <!-- Interactive Lock-Screen Mockup -->
-      <aside class="phone-shell" aria-label="Interactive Saynudge lock-screen preview">
+      <aside class="phone-shell" aria-label="Interactive Saynudge preview">
         <div class="phone-screen">
           <div class="phone-topbar">
             <span class="phone-brand">Saynudge</span>
@@ -272,13 +203,13 @@
           <div id="waveBox" class="wave-box" aria-hidden="true"></div>
           <div class="demo-result">
             <strong id="demoTitle">Call dentist Friday at 15:00</strong>
-            <small id="demoMeta">Groq Whisper v3 Turbo • Nudge Fri 15:00 • 30-day playable Archive</small>
+            <small id="demoMeta">Online • Nudge Fri 15:00</small>
           </div>
           <button id="micBtn" class="mic-btn" type="button" aria-label="Simulate pressing Volume Up and Volume Down together">
             <span>VOL+<br/>VOL−</span>
           </button>
-          <div id="micHint" class="mic-hint">Click to simulate physical Vol+ &amp; Vol− start / stop</div>
-          <div class="demo-toggle" role="group" aria-label="Preview connection mode (configured in Settings)">
+          <div id="micHint" class="mic-hint">Tap to try it</div>
+          <div class="demo-toggle" role="group" aria-label="Preview connection mode">
             <button id="toggleOnline" class="demo-seg active" type="button" aria-pressed="true">Online</button>
             <button id="toggleOffline" class="demo-seg" type="button" aria-pressed="false">Offline</button>
           </div>
@@ -286,363 +217,105 @@
       </aside>
     </section>
 
-    <!-- Prominent ADHD-Friendly Workflow Callout -->
-    <section id="adhd" aria-labelledby="adhd-heading">
+    <!-- How it works -->
+    <section id="how" aria-labelledby="how-heading">
       <div class="section-header">
-        <span class="tag tag-emerald">Designed for ADHD Minds</span>
-        <h2 id="adhd-heading">Built around how working memory actually fails—not how endless to-do apps pretend it works</h2>
-        <p>
-          For people with <strong>ADHD</strong> and busy brains, a reminder is won or lost in the first three seconds.
-          Saynudge cuts out unlocking, app-hunting, typing, and overdue-list guilt so you can
-          <strong>get a gentle nudge when it's time</strong>.
-        </p>
-      </div>
-      <div class="grid-2">
-        <article class="card">
-          <span class="tag tag-amber">Protect Working Memory</span>
-          <h3>Screen-Off &amp; Zero-Unlock Capture</h3>
-          <p>Squeeze physical <strong>Volume Up + Volume Down</strong> even while your phone is locked with the screen off. Saynudge wakes the display right into recording—capturing the thought in two seconds before you forget what you were about to write.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-sky">Zero Distraction Trap</span>
-          <h3>Never Touch Your Home Screen</h3>
-          <p>Unlocking a phone to set a reminder exposes you to messages, badges, and feeds. Launching directly over the lock screen (<code>showWhenLocked</code>) with zero on-screen start buttons keeps you out of your phone entirely.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-emerald">Low-Friction Editing</span>
-          <h3>Edit Any Field by Voice</h3>
-          <p>Need to adjust a task, date, or time later? Tap the microphone icon inside <strong>Task</strong>, <strong>Date</strong>, or <strong>Time</strong>—or use <strong>Dictate all</strong>—right inside the Edit dialog, without typing or losing your original voice note.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-amber">No Overdue Guilt</span>
-          <h3>Fresh Morning Slate + 30-Day Archive</h3>
-          <p>Stale tasks don't pile up into a wall of red overdue badges. Each day clears cleanly at your chosen reset time (default <strong>04:00 AM</strong>) into a playable, one-tap restorable <strong>30-day Archive</strong>.</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- Why Nothing Similar Exists (GEO/SEO Core Differentiator + Comparison Matrix) -->
-    <section id="why-unique" aria-labelledby="unique-heading">
-      <div class="section-header">
-        <span class="tag tag-amber">Category of One</span>
-        <h2 id="unique-heading">Why there is nothing else like Saynudge</h2>
-        <p>
-          Every existing Android reminder app forces a painful trade-off: unlock and tap through slow menus, surrender
-          your voice recordings to closed cloud assistants, pay monthly subscriptions, or drown in an endless to-do
-          graveyard. <strong>Saynudge eliminates every compromise at once.</strong>
-        </p>
-      </div>
-
-      <div class="unique-pillars">
-        <div class="pillar-item">
-          <strong>01 · Screen-Off Physical Keys</strong>
-          <p>Only app with pure <code>Vol+</code> &amp; <code>Vol−</code> wake &amp; lock-screen capture and zero on-screen start button.</p>
-        </div>
-        <div class="pillar-item">
-          <strong>02 · Free AI or 0-Byte Offline</strong>
-          <p>Switch seamlessly between no-card Groq/Gemini/self-hosted AI and local Sherpa-ONNX neural models with an HTTP kill-switch.</p>
-        </div>
-        <div class="pillar-item">
-          <strong>03 · Anti-Bloat Daily Reset</strong>
-          <p>Ephemeral customizable 4:00 AM reset clears daily noise into a playable, restorable 30-day safety Archive.</p>
-        </div>
-        <div class="pillar-item">
-          <strong>04 · True Digital Sovereignty</strong>
-          <p>GPL-3.0, zero Play Services, GrapheneOS-ready, opt-in DAVx5 CalDAV sync, and Obtainium auto-updates.</p>
-        </div>
-      </div>
-
-      <div class="table-wrap" style="margin-top: 22px;">
-        <table aria-label="Comparison of Saynudge against other Android voice reminder and note apps">
-          <thead>
-            <tr>
-              <th>Capability</th>
-              <th class="col-highlight">Saynudge (FOSS)</th>
-              <th>Google Assistant / Keep</th>
-              <th>Braintoss / AudioPen</th>
-              <th>Todoist / TickTick</th>
-              <th>Voice Recorders</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Screen-off &amp; lock-screen capture via physical <code>Vol+</code> + <code>Vol−</code></td>
-              <td class="col-highlight badge-ok">✓ Exclusive</td>
-              <td class="badge-no">✗ Wake word / unlock</td>
-              <td class="badge-no">✗ Unlock + tap</td>
-              <td class="badge-no">✗ Unlock + menus</td>
-              <td class="badge-no">✗ Manual</td>
-            </tr>
-            <tr>
-              <td>100% offline neural speech-to-text &amp; date parsing (no Play Services)</td>
-              <td class="col-highlight badge-ok">✓ Sherpa-ONNX + 0-byte kill-switch</td>
-              <td class="badge-no">✗ Cloud / GMS</td>
-              <td class="badge-no">✗ Cloud only</td>
-              <td class="badge-no">✗ No offline STT</td>
-              <td class="badge-muted">Audio only</td>
-            </tr>
-            <tr>
-              <td>Free top-tier AI transcription + self-hosted Whisper/Ollama</td>
-              <td class="col-highlight badge-ok">✓ Groq / Gemini / Local</td>
-              <td class="badge-muted">Google account</td>
-              <td class="badge-no">✗ Paid plans</td>
-              <td class="badge-no">✗ Subscription</td>
-              <td class="badge-no">✗ None</td>
-            </tr>
-            <tr>
-              <td>ADHD-friendly daily reset (4:00 AM) + 30-day playable Archive</td>
-              <td class="col-highlight badge-ok">✓ Built-in</td>
-              <td class="badge-no">✗ Endless clutter</td>
-              <td class="badge-no">✗ Inbox backlog</td>
-              <td class="badge-no">✗ Stale overdue list</td>
-              <td class="badge-no">✗ Manual delete</td>
-            </tr>
-            <tr>
-              <td>Native DAVx5 / Nextcloud CalDAV sync &amp; <code>.ics</code> export</td>
-              <td class="col-highlight badge-ok">✓ Opt-in &amp; credential-free</td>
-              <td class="badge-no">✗ Google lock-in</td>
-              <td class="badge-no">✗ Email/webhook</td>
-              <td class="badge-muted">Proprietary sync</td>
-              <td class="badge-no">✗ None</td>
-            </tr>
-            <tr>
-              <td>Free, open source (GPL-3.0), zero ads, zero telemetry</td>
-              <td class="col-highlight badge-ok">✓ Auditable FOSS</td>
-              <td class="badge-no">✗ Closed / telemetry</td>
-              <td class="badge-no">✗ Closed / SaaS</td>
-              <td class="badge-no">✗ Closed / SaaS</td>
-              <td class="badge-muted">Varies</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Core Features -->
-    <section id="features" aria-labelledby="features-heading">
-      <div class="section-header">
-        <span class="tag tag-sky">Built for Speed &amp; Craft</span>
-        <h2 id="features-heading">Tactile, eyes-free hardware capture with native Material 3 polish</h2>
-        <p>Every detail is engineered in native Kotlin and Jetpack Compose so you never lose a thought—whether walking, commuting, waking up in the dark, or staying strictly offline.</p>
+        <h2 id="how-heading">How it works</h2>
+        <p>A thought is easy to lose in the time it takes to unlock your phone. Saynudge skips all of that.</p>
       </div>
       <div class="grid-3">
-        <article class="card">
-          <span class="tag tag-amber">Screen-Off Ready</span>
-          <h3>Press Vol+ &amp; Vol− Even With Screen Off</h3>
-          <p>Squeeze <strong>Volume Up + Volume Down together</strong> even while your phone is locked and asleep to wake the display and start recording immediately (automatically yielding whenever music or podcasts are playing). Stop with the centered <strong>×</strong> button or by pressing both keys again.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-sky">Zero Screen Reading</span>
-          <h3>Privacy-Hardened Accessibility Trigger</h3>
-          <p>Launches directly over the Android lock screen (<code>showWhenLocked</code>) via an Accessibility Service strictly declared with <code>canRetrieveWindowContent="false"</code>—Android guarantees it cannot read screen text, apps, or passwords.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-emerald">Voice Editing</span>
-          <h3>Per-Field Mic &amp; Dictate All</h3>
-          <p>Refine any reminder's <strong>Task</strong>, <strong>Date</strong>, or <strong>Time</strong> by tapping its mic icon—or tap <strong>Dictate all</strong>—inside the Edit dialog. Works in both Online and 100% Offline mode while keeping your original saved voice clip intact.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-amber">Studio Waveform</span>
-          <h3>Live 16 kHz Perceptual Voice Ribbon</h3>
-          <p>Records crisp local 16 kHz PCM WAV audio driven by real-time perceptual dBFS loudness so you get unmistakable visual confirmation that your mic is live, and you can replay the original voice clip alongside the transcript anytime.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-sky">6 Live Themes</span>
-          <h3>Amethyst Purple + Light &amp; OLED Modes</h3>
-          <p>Ships with signature <strong>Amethyst Purple</strong> plus <strong>Midnight Indigo</strong>, <strong>Emerald Noir</strong>, <strong>Crimson Velvet</strong>, true-black <strong>OLED Monochrome</strong>, and <strong>Daylight Lavender</strong> light mode—with high-contrast theme-accent navigation badges and a resizable home-screen widget.</p>
-        </article>
-        <article class="card">
-          <span class="tag tag-emerald">Exact Nudges &amp; Sync</span>
-          <h3>De-Googled Exact Alarms &amp; DAVx5</h3>
-          <p>Scheduled reminders fire reliably via native <code>AlarmClock</code> alarms across Doze and reboots with <strong>Done ✓</strong> and snooze actions, plus strictly opt-in native <strong>DAVx5</strong> CalDAV sync and RFC 5545 <code>.ics</code> export.</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- Customizable Daily Reset Lifecycle -->
-    <section id="lifecycle" aria-labelledby="lifecycle-heading">
-      <div class="section-header">
-        <span class="tag tag-amber">Ephemeral by Design</span>
-        <h2 id="lifecycle-heading">A clean slate every morning—without losing anything important</h2>
-        <p>By default, Saynudge starts a new logical day at <strong>04:00 AM</strong>—customizable to any exact hour and minute in Settings—so midnight thoughts survive the night while stale clutter never builds up.</p>
-      </div>
-      <div class="timeline">
         <div class="card">
           <div class="step-num">1</div>
-          <h3>Capture Voice + Text</h3>
-          <p>Speak naturally. Both the transcribed reminder and original 16 kHz <code>.wav</code> recording are saved privately on your phone.</p>
+          <h3>Squeeze both volume keys</h3>
+          <p>Works even when the phone is locked and the screen is off. Or tap the Record widget.</p>
         </div>
         <div class="card">
           <div class="step-num">2</div>
-          <h3>Active Until Date + Reset</h3>
-          <p>No date spoken? Active for one logical day until the next reset. Date spoken? Fires on time and stays active through that day until the next morning's reset.</p>
+          <h3>Say it, then say "nudge"</h3>
+          <p><em>"Call mom in 30 minutes, nudge."</em> Saynudge stops recording and saves it.</p>
         </div>
         <div class="card">
           <div class="step-num">3</div>
-          <h3>Daily Reset → Archive</h3>
-          <p>At your chosen reset time (default <strong>04:00 AM</strong>), expired items move cleanly to the <strong>Archive</strong> where audio and text remain playable and restorable in one tap.</p>
-        </div>
-        <div class="card">
-          <div class="step-num">4</div>
-          <h3>30-Day Disk Wipe</h3>
-          <p>After 30 days in the Archive, Saynudge permanently purges both the SQLite database entry and the local <code>.wav</code> audio file from disk.</p>
+          <h3>Get nudged on time</h3>
+          <p>A notification arrives when it's due, with <strong>Done</strong>, <strong>+15m</strong> and <strong>+1h</strong> buttons.</p>
         </div>
       </div>
     </section>
 
-    <!-- Free AI + Offline -->
-    <section id="ai" aria-labelledby="ai-heading">
+    <!-- Features -->
+    <section id="features" aria-labelledby="features-heading">
       <div class="section-header">
-        <span class="tag tag-emerald">Hybrid Intelligence</span>
-        <h2 id="ai-heading">Generous free cloud AI—or a true 0-byte Offline kill-switch</h2>
-        <p>Keep <strong>Online</strong> selected (default) for studio-grade multilingual AI with no credit card or subscription, point to your own self-hosted server, or tap <strong>Offline</strong> in Settings to sever every outbound byte.</p>
+        <h2 id="features-heading">What makes it different</h2>
       </div>
-      <div class="grid-2">
+      <div class="grid-3">
         <article class="card">
-          <span class="tag tag-amber">Default Free AI Tier</span>
-          <h3>Groq Free Tier (Whisper Large v3 Turbo + Llama 3.3)</h3>
-          <p>Up to <strong>8 hours of audio and 2,000 requests per day free</strong> with no credit card required. Sub-second multilingual Whisper transcription paired with structured natural-language date and time extraction.</p>
+          <h3>Just say when</h3>
+          <p>"In 20 minutes", "at 3 PM", "next Tuesday" — the time is pulled out of your sentence automatically.</p>
         </article>
         <article class="card">
-          <span class="tag tag-sky">Free Alternative &amp; Self-Hosted</span>
-          <h3>Google Gemini Free Tier &amp; Custom OpenAI</h3>
-          <p>Paste a free Google AI Studio key and Saynudge dynamically discovers the best active <code>generateContent</code> Flash model for your key (preventing 404 model deprecations) with an in-app <strong>Test Key</strong> button—or point to your own self-hosted Whisper, Ollama, or LocalAI server.</p>
-        </article>
-      </div>
-      <div class="card offline-banner">
-        <span class="tag tag-emerald">Hard HTTP Kill-Switch + Local Sherpa-ONNX Neural Models</span>
-        <h3>True 100% On-Device Offline Mode (Zero Play Services Required)</h3>
-        <p>Download a modern <strong>Sherpa-ONNX</strong> neural speech model once inside Settings—<strong>Moonshine v2 Tiny (~29 MB)</strong>, <strong>NVIDIA Parakeet 110M &amp; TDT v3 (25 European languages)</strong>, <strong>OpenAI Whisper Tiny/Base (99 languages)</strong>, or <strong>SenseVoice Small</strong>—and switch <strong>Connection</strong> to <strong>Offline</strong>. Saynudge's OkHttp <code>OfflineGuardInterceptor</code> guarantees <strong>zero outbound bytes</strong> leave your phone while transcribing locally, voice-editing fields, and parsing exact 12h/24h spoken times on-device—ideal for <strong>GrapheneOS</strong>, <strong>CalyxOS</strong>, <strong>LineageOS</strong>, and airplane mode.</p>
-      </div>
-    </section>
-
-    <!-- Who It's Built For -->
-    <section id="use-cases" aria-labelledby="usecases-heading">
-      <div class="section-header">
-        <span class="tag tag-sky">Built for Real Workflows</span>
-        <h2 id="usecases-heading">Who switches to Saynudge</h2>
-        <p>Designed for people who refuse to choose between instant capture speed and uncompromising privacy.</p>
-      </div>
-      <div class="grid-2">
-        <article class="card">
-          <h3>ADHD &amp; Fast-Capture Thinkers</h3>
-          <p>Don't lose ideas while unlocking your phone and hunting for an icon. Press <strong>Volume Up + Volume Down</strong> even with the screen off, speak in two seconds, edit by voice anytime, and avoid to-do list overwhelm thanks to the automatic daily reset.</p>
+          <h3>No overdue guilt</h3>
+          <p>Every morning (4:00 AM by default) old reminders move to an Archive you can restore for 30 days.</p>
         </article>
         <article class="card">
-          <h3>Privacy &amp; De-Googled Android Users</h3>
-          <p>Runs cleanly on <strong>GrapheneOS</strong>, <strong>CalyxOS</strong>, <strong>LineageOS</strong>, and stock Android with zero Google Play Services dependency, zero telemetry, <code>allowBackup="false"</code>, and direct GitHub Releases updates via <strong>Obtainium</strong>.</p>
+          <h3>Free AI or fully offline</h3>
+          <p>Use a free Groq or Gemini key, your own server, or an on-device model so nothing leaves your phone.</p>
         </article>
         <article class="card">
-          <h3>Self-Hosters &amp; FOSS Enthusiasts</h3>
-          <p>Pair your own local <strong>Faster-Whisper / Ollama / LocalAI</strong> endpoint with <strong>DAVx5</strong> CalDAV sync into Nextcloud, Radicale, or Baikal—keeping 100% of your audio, transcripts, and schedule inside infrastructure you control.</p>
+          <h3>Edit by voice</h3>
+          <p>Change a task, date or time by tapping its mic. Your original recording is always kept.</p>
         </article>
         <article class="card">
-          <h3>Night Owls &amp; Distraction-Free Thinkers</h3>
-          <p>A reminder spoken at 1:30 AM belongs to today, not yesterday. Set your daily reset to <strong>04:00 AM</strong> (or any custom time) and enjoy a calm, fresh reminder slate each morning with a 30-day Archive safety net.</p>
+          <h3>Home-screen widgets</h3>
+          <p>See today's reminders at a glance, or start recording with a one-tap Record button.</p>
+        </article>
+        <article class="card">
+          <h3>Calendar sync</h3>
+          <p>Optional sync to any calendar on your phone, including DAVx5 / Nextcloud, plus <code>.ics</code> export.</p>
         </article>
       </div>
     </section>
 
-    <!-- Privacy Audit Table -->
+    <!-- Privacy -->
     <section id="privacy" aria-labelledby="privacy-heading">
       <div class="section-header">
-        <span class="tag tag-emerald">Verifiable Transparency</span>
-        <h2 id="privacy-heading">Auditable privacy by design</h2>
-        <p>No camera, no location, no contacts, no SMS, no cloud backups, no analytics SDKs. Every permission in <code>AndroidManifest.xml</code> has one narrow, inspectable purpose.</p>
-      </div>
-      <div class="table-wrap">
-        <table aria-label="Saynudge Android permission and privacy audit">
-          <thead>
-            <tr>
-              <th>Capability / Permission</th>
-              <th>Status in Saynudge</th>
-              <th>Purpose</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>RECORD_AUDIO</code></td>
-              <td class="badge-ok">Required (Core)</td>
-              <td>Capture voice reminders via Volume Up + Down, drive the live voice waveform, and power optional voice editing.</td>
-            </tr>
-            <tr>
-              <td><code>POST_NOTIFICATIONS</code> &amp; Exact Alarms</td>
-              <td class="badge-ok">Required (Reminders)</td>
-              <td>Deliver scheduled reminder nudges across reboots with Done ✓ and snooze actions.</td>
-            </tr>
-            <tr>
-              <td>Accessibility Service (<code>canRetrieveWindowContent="false"</code>)</td>
-              <td class="badge-ok">Opt-In Hardware Trigger</td>
-              <td>Listens solely for the Volume Up + Volume Down key chord (including screen-off wake when media is idle); Android blocks reading any screen content.</td>
-            </tr>
-            <tr>
-              <td><code>INTERNET</code></td>
-              <td class="badge-ok">Gated by Offline Kill-Switch</td>
-              <td>Used only for your selected AI provider when Connection is Online. Blocked at the OkHttp layer when Offline.</td>
-            </tr>
-            <tr>
-              <td><code>READ_CALENDAR</code> / <code>WRITE_CALENDAR</code></td>
-              <td class="badge-ok">Strictly Opt-In</td>
-              <td>Requested only if you enable native Calendar / DAVx5 synchronization in Settings.</td>
-            </tr>
-            <tr>
-              <td><code>CAMERA</code>, <code>LOCATION</code>, <code>CONTACTS</code>, <code>SMS</code></td>
-              <td class="badge-no">Never Requested</td>
-              <td>Completely absent from the manifest and codebase.</td>
-            </tr>
-            <tr>
-              <td>Ads, Analytics, Crash Telemetry, Cloud Backup</td>
-              <td class="badge-no">Disabled / Absent</td>
-              <td><code>android:allowBackup="false"</code>; zero third-party tracking or Google Play Services SDKs.</td>
-            </tr>
-          </tbody>
-        </table>
+        <h2 id="privacy-heading">Private by design</h2>
+        <p>
+          Open source (GPL-3.0). No ads, no accounts, no analytics, no Google Play Services. The volume-key shortcut
+          <strong>can't read your screen</strong>, and Offline mode blocks every network request. Works great on
+          GrapheneOS. Read the <a class="inline-link" href="https://github.com/tehcmanmax/saynudge/blob/main/PRIVACY.md" target="_blank" rel="noopener">privacy policy</a>.
+        </p>
       </div>
     </section>
 
-    <!-- FAQ Section (Matches FAQPage JSON-LD) -->
+    <!-- FAQ (matches FAQPage JSON-LD) -->
     <section id="faq" aria-labelledby="faq-heading">
       <div class="section-header">
-        <span class="tag tag-amber">Questions &amp; Answers</span>
-        <h2 id="faq-heading">Frequently Asked Questions</h2>
-        <p>Direct answers to the most common questions about Saynudge's ADHD-friendly workflow, screen-off trigger, offline Sherpa-ONNX models, privacy model, and Obtainium installation.</p>
+        <h2 id="faq-heading">FAQ</h2>
       </div>
       <div class="faq-list">
         <details class="faq-item" open>
-          <summary>Is Saynudge good for ADHD and instant eyes-free thought capture?</summary>
-          <p>Yes. Saynudge is designed around practical ADHD-friendly workflows: squeeze physical <strong>Volume Up + Volume Down</strong> even while the screen is off to capture a fleeting thought before unlocking your phone pulls you into notifications, edit reminder fields by voice instead of typing, and rely on a clutter-free daily reset + <strong>30-day playable Archive</strong> so yesterday's list never turns into an overwhelming wall of overdue tasks.</p>
+          <summary>Can I record a reminder without unlocking my phone?</summary>
+          <p>Yes. Turn on the volume-key shortcut once in Settings, then squeeze Volume Up + Volume Down — even with the screen off. Saynudge opens over the lock screen and starts recording. Say "nudge" (or press both keys again) to finish.</p>
         </details>
         <details class="faq-item">
-          <summary>Why is Saynudge unique compared to other Android voice reminder apps?</summary>
-          <p>No other Android app combines all five of Saynudge's core pillars: physical hardware-only lock-screen &amp; screen-off recording via <strong>Volume Up + Volume Down</strong> (yielding cleanly while music plays), your choice of generous free AI (Groq Whisper, Gemini, or self-hosted Whisper) <em>or</em> true zero-byte offline <strong>Sherpa-ONNX</strong> neural speech recognition, voice-editable reminders, a customizable daily reset (default <strong>4:00 AM</strong>) with a playable 30-day safety <strong>Archive</strong>, opt-in <strong>DAVx5</strong> CalDAV sync, and strict <strong>GPL-3.0</strong> zero-telemetry privacy with zero Google Play Services.</p>
+          <summary>Does Saynudge work offline or on GrapheneOS?</summary>
+          <p>Yes. Download an on-device speech model in Settings and switch Connection to Offline. Nothing leaves your phone, and no Google Play Services are needed.</p>
         </details>
         <details class="faq-item">
-          <summary>Can I record a voice reminder without unlocking my Android phone—even with the screen off?</summary>
-          <p>Yes. Enable Saynudge's Volume Shortcut Accessibility Service once in Settings, then press physical <strong>Volume Up + Volume Down together</strong> even when locked with the screen turned off (automatically yielding whenever music or media is playing) to wake the display, launch Saynudge over the lock screen (<code>showWhenLocked</code>), and start recording immediately. Press both keys again—or tap the centered <strong>×</strong> button—to stop, transcribe, and schedule.</p>
+          <summary>Is Saynudge really free?</summary>
+          <p>Yes. It's open source under GPL-3.0 with no ads, accounts or subscriptions. Offline mode is free forever, and the online options (Groq, Gemini) have free tiers that need no credit card.</p>
         </details>
         <details class="faq-item">
-          <summary>Does Saynudge work 100% offline or on GrapheneOS and de-Googled Android?</summary>
-          <p>Yes. Download a modern <strong>Sherpa-ONNX</strong> offline neural model once inside Settings (Moonshine v2 Tiny ~29 MB, NVIDIA Parakeet 110M &amp; TDT v3, OpenAI Whisper Tiny/Base, or SenseVoice Small) and switch <strong>Settings → Connection</strong> to <strong>Offline</strong>. Saynudge needs zero Google Play Services, and <code>OfflineGuardInterceptor</code> blocks every outbound byte while transcribing speech, voice-editing reminders, and parsing dates locally on-device.</p>
+          <summary>Can the volume-key shortcut read my screen?</summary>
+          <p>No. Its Accessibility Service is declared with <code>canRetrieveWindowContent="false"</code>, so Android only lets it see the volume-key press.</p>
         </details>
         <details class="faq-item">
-          <summary>Is Saynudge really free with no subscription or credit card?</summary>
-          <p>Yes—Saynudge is 100% free and open source under <strong>GPL-3.0-or-later</strong>. Offline mode is free forever. Online mode supports <strong>Groq's free tier</strong> (up to 8 hours of audio and 2,000 requests/day without a credit card), <strong>Google AI Studio's Gemini free tier</strong>, or your own self-hosted Whisper/Ollama server.</p>
+          <summary>What happens to old reminders?</summary>
+          <p>Each morning (4:00 AM by default, adjustable) finished and expired reminders move to the Archive. You can play or restore them for 30 days, then they're deleted for good.</p>
         </details>
         <details class="faq-item">
-          <summary>How does the 4:00 AM daily reset and 30-day Archive work?</summary>
-          <p>Instead of letting stale tasks pile up forever, Saynudge starts a clean logical day at <strong>04:00 AM</strong> by default (editable to any hour and minute) so late-night notes don't disappear at midnight, dated reminders stay active through their full day, and expired items rest safely in a playable, restorable <strong>30-day Archive</strong> before permanent disk wipe.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can Saynudge sync reminders to Nextcloud or CalDAV without sharing my password?</summary>
-          <p>Yes. Saynudge writes opt-in reminders directly through Android's native <code>CalendarContract</code> provider, highlighting <strong>DAVx5</strong> accounts (Nextcloud, Radicale, Baikal, Fastmail). Saynudge never asks for your server URL or credentials, and every reminder can also be exported as a standard <code>.ics</code> file.</p>
-        </details>
-        <details class="faq-item">
-          <summary>Can the Volume Up + Down Accessibility Service read what is on my screen?</summary>
-          <p>No. Saynudge declares <code>android:canRetrieveWindowContent="false"</code> in its Accessibility Service configuration, so Android enforces at the operating-system level that Saynudge can only detect the simultaneous Volume Up + Volume Down key chord and cannot inspect any screen text, passwords, or apps.</p>
-        </details>
-        <details class="faq-item">
-          <summary>How do I install and auto-update Saynudge without the Google Play Store?</summary>
-          <p>Tap <strong>Import in Obtainium</strong> above (<code>obtainium://add/https://github.com/tehcmanmax/saynudge</code>) to track and auto-update directly from GitHub Releases, import the pre-configured <a class="inline-link" href="./obtainium.json" download="saynudge-obtainium.json">obtainium.json</a>, or download the latest APK directly from <a class="inline-link" href="https://github.com/tehcmanmax/saynudge/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>.</p>
+          <summary>How do I install and get updates?</summary>
+          <p>Use Obtainium for one-tap install and automatic updates, or download the APK from GitHub Releases.</p>
         </details>
       </div>
     </section>
@@ -650,15 +323,15 @@
     <!-- Bottom Install Callout -->
     <section class="cta-banner" aria-label="Install Saynudge">
       <div>
-        <h2>Ready to get a gentle nudge when it's time?</h2>
-        <p>ADHD-friendly, distraction-free, free forever, and open source under GPL-3.0. Install in seconds via Obtainium or direct APK.</p>
+        <h2>Ready for a gentle nudge?</h2>
+        <p>Free forever. Installs in seconds.</p>
       </div>
       <div class="cta-row" style="margin-bottom: 0;">
         <a class="btn btn-primary" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge">
-          Import in Obtainium
+          Get it on Obtainium
         </a>
         <a class="btn btn-secondary" href="https://github.com/tehcmanmax/saynudge/releases/latest" target="_blank" rel="noopener">
-          Download Latest APK
+          Download APK
         </a>
       </div>
     </section>
@@ -667,15 +340,13 @@
   <footer>
     <div class="container footer-row">
       <div>
-        <strong>Saynudge</strong> — ADHD-Friendly, Free &amp; Open-Source Android Voice Reminders (GPL-3.0-or-later)
+        <strong>Saynudge</strong> — free &amp; open-source voice reminders for Android (GPL-3.0-or-later)
       </div>
       <div class="footer-links">
-        <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge">Import in Obtainium</a>
         <a href="https://github.com/tehcmanmax/saynudge" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/tehcmanmax/saynudge/releases" target="_blank" rel="noopener">Releases / APK</a>
-        <a href="https://github.com/tehcmanmax/saynudge/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy Policy</a>
-        <a href="./llms.txt">llms.txt</a>
-        <a href="./sitemap.xml">Sitemap</a>
+        <a href="https://github.com/tehcmanmax/saynudge/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="./obtainium.json" download="saynudge-obtainium.json">Obtainium JSON</a>
+        <a href="https://github.com/tehcmanmax/saynudge/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy</a>
       </div>
     </div>
   </footer>
