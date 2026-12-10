@@ -223,6 +223,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             if (playingReminderId.value == reminderId) audioPlayer.stop()
             repository.deletePermanently(reminderId)
+            captureCoordinator.onReminderBinned(reminderId)
         }
     }
 

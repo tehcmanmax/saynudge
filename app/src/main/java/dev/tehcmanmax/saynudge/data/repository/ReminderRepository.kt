@@ -324,9 +324,11 @@ class ReminderRepository(
 
     suspend fun deletePermanently(reminderId: Long) {
         val existing = dao.getById(reminderId) ?: return
-        deleteAudioFileQuietly(existing.audioFilePath)
-        existing.calendarEventId?.let { calendarSyncManager.deleteCalendarEvent(it) }
         scheduler.cancelReminderAlarm(existing.id)
+        deleteAudioFileQuietly(existing.audioFilePath)
+        existing.calendarEventId?.let { eventId ->
+            runBestEffort { calendarSyncManager.deleteCalendarEvent(eventId) }
+        }
         dao.deleteById(existing.id)
         onRemindersChanged()
     }

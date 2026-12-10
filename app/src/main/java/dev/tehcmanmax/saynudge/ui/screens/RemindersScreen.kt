@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Mic
@@ -114,6 +115,14 @@ internal const val COPY_TRANSCRIPT_CONTENT_DESCRIPTION = "Copy transcript"
 internal const val COPY_TRANSCRIPT_ACTION_LABEL = "Copy"
 internal const val TRANSCRIPT_COPIED_NOTICE = "Transcript copied"
 private const val TRANSCRIPT_CLIP_LABEL = "Saynudge transcript"
+internal const val DELETE_FOREVER_CONTENT_DESCRIPTION = "Delete forever"
+internal const val DELETE_FOREVER_DIALOG_TITLE = "Delete forever?"
+internal const val DELETE_FOREVER_CONFIRM_LABEL = "Delete"
+
+/** Confirmation body for permanently deleting one active reminder (skips the Archive). */
+internal fun deleteForeverDialogMessage(reminder: ReminderEntity): String =
+    "\"${reminder.title.trim().ifEmpty { "This reminder" }}\" and its voice audio will be deleted " +
+        "permanently. It won't go to the Archive and can't be undone."
 
 /** Full transcribed text; falls back to the title when no raw transcript was stored. Empty means nothing to copy. */
 internal fun resolveTranscriptCopyText(reminder: ReminderEntity): String =
@@ -171,9 +180,11 @@ fun RemindersScreen(
     onShareIcs: (ReminderEntity) -> Unit,
     onMoveToBin: (Long) -> Unit,
     onClearAll: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDeleteForever: (Long) -> Unit = {}
 ) {
     val palette = SaynudgeThemeDefaults.palette
+    var pendingDelete by remember { mutableStateOf<ReminderEntity?>(null) }
     val sections = sectionReminders(reminders, sortOrder, todaySectionEndMillis(resetTime))
     val todayItems = sections.today
     val upcomingItems = sections.upcoming
@@ -271,6 +282,7 @@ fun RemindersScreen(
                             onShareReminder = { onShareReminder(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
                             onComplete = { onMoveToBin(reminder.id) },
+                            onDeleteForever = { pendingDelete = reminder },
                             modifier = Modifier.animateItem()
                         )
                     }
@@ -290,12 +302,37 @@ fun RemindersScreen(
                             onShareReminder = { onShareReminder(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
                             onComplete = { onMoveToBin(reminder.id) },
+                            onDeleteForever = { pendingDelete = reminder },
                             modifier = Modifier.animateItem()
                         )
                     }
                 }
             }
         }
+    }
+
+    // Hide the dialog if the reminder disappears meanwhile (swiped done, expired, cleared).
+    val deleteTarget = pendingDelete?.takeIf { target -> reminders.any { it.id == target.id } }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = palette.surface,
+            title = { Text(DELETE_FOREVER_DIALOG_TITLE, color = palette.textPrimary) },
+            text = { Text(deleteForeverDialogMessage(target), color = palette.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    onDeleteForever(target.id)
+                }) {
+                    Text(DELETE_FOREVER_CONFIRM_LABEL, color = palette.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
@@ -362,6 +399,7 @@ private fun ActiveReminderCard(
     onShareReminder: () -> Unit,
     onShareIcs: () -> Unit,
     onComplete: () -> Unit,
+    onDeleteForever: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
@@ -540,6 +578,14 @@ private fun ActiveReminderCard(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = "Edit reminder",
                                 tint = palette.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        IconButton(onClick = onDeleteForever, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteForever,
+                                contentDescription = DELETE_FOREVER_CONTENT_DESCRIPTION,
+                                tint = palette.danger,
                                 modifier = Modifier.size(17.dp)
                             )
                         }

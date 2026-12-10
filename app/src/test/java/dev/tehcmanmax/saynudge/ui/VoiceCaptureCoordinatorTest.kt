@@ -140,7 +140,7 @@ class VoiceCaptureCoordinatorTest {
                 beginStopForSave = {
                     if (claimed) null else {
                         claimed = true
-                        PendingStopSession(job = null, file = audioFile, durationMs = 1_500L)
+                        PendingStopSession(job = null, file = audioFile, durationMs = 2_500L)
                     }
                 },
                 awaitClip = { session ->
@@ -211,7 +211,7 @@ class VoiceCaptureCoordinatorTest {
                     val file = activeFile ?: return@VoiceCaptureCoordinator null
                     activeFile = null
                     recording = false
-                    PendingStopSession(job = null, file = file, durationMs = 1_800L)
+                    PendingStopSession(job = null, file = file, durationMs = 2_800L)
                 },
                 awaitClip = { session ->
                     val gate = clipGates[cycleIndex]
@@ -337,7 +337,7 @@ class VoiceCaptureCoordinatorTest {
                     val file = activeFile ?: return@VoiceCaptureCoordinator null
                     activeFile = null
                     recording = false
-                    PendingStopSession(job = null, file = file, durationMs = if (attempt == 0) 120L else 1_600L)
+                    PendingStopSession(job = null, file = file, durationMs = if (attempt == 0) 120L else 2_600L)
                 },
                 awaitClip = { session ->
                     if (attempt == 0) null else RecordedAudioClip(file = session.file, durationMs = session.durationMs)

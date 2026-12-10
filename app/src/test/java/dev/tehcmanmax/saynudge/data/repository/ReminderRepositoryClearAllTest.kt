@@ -467,6 +467,56 @@ class ReminderRepositoryClearAllTest {
     }
 
     @Test
+    fun deletePermanentlyRemovesActiveReminderWithoutArchivingIt() = runTest {
+        val audio = File.createTempFile("saynudge_delete_forever_", ".wav").apply { writeBytes(ByteArray(64) { 3 }) }
+        try {
+            val dao = InMemoryReminderDao()
+            dao.insert(sampleReminder(id = 1L, title = "Cancelled thought", audioFilePath = audio.absolutePath, calendarEventId = 501L))
+            dao.insert(sampleReminder(id = 2L, title = "Keep me"))
+            val scheduler = RecordingScheduler()
+            val calendar = FakeCalendarEventSync()
+            var widgetRefreshes = 0
+            val repository = ReminderRepository(
+                dao = dao,
+                settingsRepository = FakeSettingsProvider(AppSettings()),
+                scheduler = scheduler,
+                calendarSyncManager = calendar,
+                onRemindersChanged = { widgetRefreshes++ }
+            )
+
+            repository.deletePermanently(1L)
+
+            assertNull(dao.getById(1L))
+            assertTrue("Must not be archived", dao.getAllBinned().isEmpty())
+            assertEquals(listOf(2L), dao.getAllActive().map { it.id })
+            assertEquals(listOf(1L), scheduler.cancelledIds)
+            assertEquals(listOf(501L), calendar.deletedEventIds)
+            assertTrue("Audio file must be removed", !audio.exists())
+            assertEquals(1, widgetRefreshes)
+        } finally {
+            audio.delete()
+        }
+    }
+
+    @Test
+    fun deletePermanentlyStillDeletesWhenCalendarDeleteThrows() = runTest {
+        val dao = InMemoryReminderDao()
+        dao.insert(sampleReminder(id = 1L, title = "Synced", calendarEventId = 77L))
+        val scheduler = RecordingScheduler()
+        val repository = ReminderRepository(
+            dao = dao,
+            settingsRepository = FakeSettingsProvider(AppSettings()),
+            scheduler = scheduler,
+            calendarSyncManager = FakeCalendarEventSync(throwOnDelete = SecurityException("revoked"))
+        )
+
+        repository.deletePermanently(1L)
+
+        assertNull(dao.getById(1L))
+        assertEquals(listOf(1L), scheduler.cancelledIds)
+    }
+
+    @Test
     fun clearAllAndUndoPerformZeroNetworkRequestsInOfflineMode() = runTest {
         val offlineGate = OfflineModeGate(initialOffline = true)
         val dao = InMemoryReminderDao()

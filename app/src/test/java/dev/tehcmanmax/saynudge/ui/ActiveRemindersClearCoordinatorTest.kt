@@ -174,7 +174,7 @@ class ActiveRemindersClearCoordinatorTest {
                 beginStopForSave = {
                     if (claimed) null else {
                         claimed = true
-                        PendingStopSession(job = null, file = audioFile, durationMs = 1_200L)
+                        PendingStopSession(job = null, file = audioFile, durationMs = 2_200L)
                     }
                 },
                 awaitClip = { session -> RecordedAudioClip(session.file, session.durationMs) },
