@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -48,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,6 +311,7 @@ private fun CapturedConfirmationCard(
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val reminder = banner.reminder
+    val copyTranscript = rememberCopyTranscriptAction()
     Card(
         colors = CardDefaults.cardColors(containerColor = palette.surface),
         shape = RoundedCornerShape(20.dp),
@@ -328,6 +332,20 @@ private fun CapturedConfirmationCard(
                     color = palette.success
                 )
                 Spacer(modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = { copyTranscript(reminder) },
+                    contentPadding = COMPACT_ACTION_PADDING,
+                    modifier = Modifier.semantics { contentDescription = COPY_TRANSCRIPT_CONTENT_DESCRIPTION }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = COPY_TRANSCRIPT_ACTION_LABEL, color = palette.accent)
+                }
                 if (onRedo != null) {
                     TextButton(onClick = onRedo, contentPadding = COMPACT_ACTION_PADDING) {
                         Icon(
