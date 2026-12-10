@@ -34,6 +34,13 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.7.1",
+            newItems = emptyList(),
+            fixedItems = listOf(
+                "Saving after you leave the app uses less battery"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.7.0",
             newItems = listOf(
                 "Sort reminders: due soonest, newest, oldest or A–Z",

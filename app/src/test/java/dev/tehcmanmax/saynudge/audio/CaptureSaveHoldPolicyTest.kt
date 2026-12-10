@@ -7,8 +7,8 @@ import org.junit.Test
 class CaptureSaveHoldPolicyTest {
 
     @Test
-    fun minimumBackgroundHoldIsAtLeastTenSeconds() {
-        assertEquals(true, CaptureSaveHoldPolicy.MIN_BACKGROUND_HOLD_MS >= 10_000L)
+    fun graceAfterSaveIsShortToSaveBattery() {
+        assertEquals(true, CaptureSaveHoldPolicy.POST_SAVE_GRACE_MS in 1L..2_000L)
     }
 
     @Test
@@ -17,9 +17,9 @@ class CaptureSaveHoldPolicyTest {
     }
 
     @Test
-    fun waitsOutTheRemainingHoldAfterAQuickSave() {
-        // Save started at t=1000 and finished at t=4000 → keep alive until t=11000.
-        assertEquals(7_000L, CaptureSaveHoldPolicy.stopDelayMs(activeSaves = 0, holdUntilElapsedMs = 11_000L, nowElapsedMs = 4_000L))
+    fun waitsOutTheShortGraceAfterTheSave() {
+        // Save finished at t=4000 with a 1 s grace → keep alive until t=5000.
+        assertEquals(1_000L, CaptureSaveHoldPolicy.stopDelayMs(activeSaves = 0, holdUntilElapsedMs = 5_000L, nowElapsedMs = 4_000L))
     }
 
     @Test
