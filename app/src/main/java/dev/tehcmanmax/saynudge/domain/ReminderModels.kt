@@ -49,6 +49,33 @@ enum class AppThemePreset(
         displayName = "Daylight Lavender",
         subtitle = "Clean light surface & royal purple",
         isLight = true
+    ),
+    OCEAN_DEPTHS(
+        displayName = "Ocean Depths",
+        subtitle = "Abyssal navy & glowing aqua"
+    ),
+    SUNSET_EMBER(
+        displayName = "Sunset Ember",
+        subtitle = "Warm charcoal & glowing amber"
+    ),
+    CYBER_LIME(
+        displayName = "Cyber Lime",
+        subtitle = "Graphite night & electric lime"
+    ),
+    ARCTIC_DAY(
+        displayName = "Arctic Day",
+        subtitle = "Crisp frost white & glacier blue",
+        isLight = true
+    ),
+    SAKURA_BLUSH(
+        displayName = "Sakura Blush",
+        subtitle = "Soft petal pink & deep rose",
+        isLight = true
+    ),
+    MINT_BREEZE(
+        displayName = "Mint Breeze",
+        subtitle = "Airy mint cream & deep teal",
+        isLight = true
     )
 }
 
