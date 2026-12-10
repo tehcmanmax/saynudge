@@ -20,13 +20,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * When to let the keep-alive service stop: never while a save is still running, and never
- * before [minHoldMs] has passed since the most recent save began.
+ * When to let the keep-alive service stop: never while a save is still running, then after a
+ * short grace ([POST_SAVE_GRACE_MS]) so follow-up work such as the widget refresh can finish.
+ * Everything else (DB row, alarm, calendar event) is already done when the save releases its hold.
  *
  * @return `null` while a save is still in flight, `0` to stop now, or the delay to wait.
  */
 internal object CaptureSaveHoldPolicy {
-    const val MIN_BACKGROUND_HOLD_MS = 10_000L
+    const val POST_SAVE_GRACE_MS = 1_000L
 
     fun stopDelayMs(activeSaves: Int, holdUntilElapsedMs: Long, nowElapsedMs: Long): Long? = when {
         activeSaves > 0 -> null
@@ -38,8 +39,8 @@ internal object CaptureSaveHoldPolicy {
 /**
  * Short-lived foreground service that keeps the process alive after the user exits the app
  * (Home, Back, swipe-away, auto-close) so the recording can finish transcribing and be saved.
- * It stays up for at least [CaptureSaveHoldPolicy.MIN_BACKGROUND_HOLD_MS] and until every
- * in-flight save has released its hold, then removes its notification and stops.
+ * It stops [CaptureSaveHoldPolicy.POST_SAVE_GRACE_MS] after the last in-flight save is done.
+ * Its notification uses the default deferred behaviour, so quick saves never show it.
  */
 class CaptureSaveService : Service() {
 
@@ -67,12 +68,6 @@ class CaptureSaveService : Service() {
         fun begin(context: Context): () -> Unit {
             val appContext = context.applicationContext
             activeSaves.incrementAndGet()
-            synchronized(this) {
-                holdUntilElapsedMs = maxOf(
-                    holdUntilElapsedMs,
-                    SystemClock.elapsedRealtime() + CaptureSaveHoldPolicy.MIN_BACKGROUND_HOLD_MS
-                )
-            }
             // Starting a foreground service can be refused (e.g. from the background on
             // Android 12+); the partial wake lock still covers the save in that case.
             runCatching {
@@ -84,6 +79,12 @@ class CaptureSaveService : Service() {
             val released = AtomicBoolean(false)
             return {
                 if (released.compareAndSet(false, true)) {
+                    synchronized(this) {
+                        holdUntilElapsedMs = maxOf(
+                            holdUntilElapsedMs,
+                            SystemClock.elapsedRealtime() + CaptureSaveHoldPolicy.POST_SAVE_GRACE_MS
+                        )
+                    }
                     activeSaves.updateAndGet { (it - 1).coerceAtLeast(0) }
                     mainHandler.post { running?.scheduleStopCheck() }
                 }
@@ -173,7 +174,7 @@ class CaptureSaveService : Service() {
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
             .build()
     }
 }

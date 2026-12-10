@@ -123,7 +123,7 @@ class VoiceCaptureCoordinator(
                     )
                 },
                 acquireSaveWakeLock = {
-                    // Keep the process alive (>= 10 s, until saved) even if the user exits now.
+                    // Keep the process alive until saved (+1 s grace) even if the user exits now.
                     val releaseKeepAlive = CaptureSaveService.begin(appContext)
                     val releaseWakeLock = acquirePartialWakeLock(appContext)
                     ({
