@@ -79,6 +79,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.BorderStroke
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
@@ -471,6 +473,10 @@ private fun ActiveReminderCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (isPlaying) palette.accentSoft else palette.surfaceVariant)
@@ -498,6 +504,18 @@ private fun ActiveReminderCard(
                                 modifier = Modifier.size(13.dp)
                             )
                         }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = formatRecordedAt(reminder.createdAtMillis),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .semantics { contentDescription = "Recorded ${formatRecordedAt(reminder.createdAtMillis)}" }
+                    )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {

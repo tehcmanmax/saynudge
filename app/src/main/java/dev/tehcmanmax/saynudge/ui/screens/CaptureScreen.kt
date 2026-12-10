@@ -491,6 +491,18 @@ private fun RowScope.CompactCardAction(
 private val SHORT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 private val SHORT_DAY_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
 
+/** Compact exact recording timestamp, e.g. "10 Dec 14:32"; adds the year only for other years. */
+fun formatRecordedAt(
+    createdAtMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone),
+    locale: Locale = Locale.getDefault()
+): String {
+    val recorded = Instant.ofEpochMilli(createdAtMillis).atZone(zone)
+    val pattern = if (recorded.year == today.year) "d MMM HH:mm" else "d MMM yyyy HH:mm"
+    return DateTimeFormatter.ofPattern(pattern, locale).format(recorded)
+}
+
 fun formatDuration(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
     val mins = totalSeconds / 60L

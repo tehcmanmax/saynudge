@@ -162,7 +162,7 @@ fun BinScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${daysLeft}d left • ${formatDuration(reminder.audioDurationMs)}",
+                                        text = "${daysLeft}d left • ${formatDuration(reminder.audioDurationMs)} • ${formatRecordedAt(reminder.createdAtMillis)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = palette.textSecondary
                                     )
