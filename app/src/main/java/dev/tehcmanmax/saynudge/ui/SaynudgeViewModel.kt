@@ -291,7 +291,11 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setReminderSortOrder(order: ReminderSortOrder) {
-        viewModelScope.launch { settingsRepo.setReminderSortOrder(order) }
+        viewModelScope.launch {
+            settingsRepo.setReminderSortOrder(order)
+            // The widget lists reminders in the same order, so re-render it right away.
+            TasksWidgetProvider.refreshAll(app)
+        }
     }
 
     fun setDailyResetTime(hour: Int, minute: Int) {

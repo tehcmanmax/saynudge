@@ -11,6 +11,8 @@ import dev.tehcmanmax.saynudge.R
 import dev.tehcmanmax.saynudge.SaynudgeApplication
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.AppSettings
+import dev.tehcmanmax.saynudge.domain.sectionReminders
+import dev.tehcmanmax.saynudge.domain.todaySectionEndMillis
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
@@ -64,13 +66,14 @@ private class TasksWidgetViewsFactory(
                 app.container.database.reminderDao()
                     .getAllActive()
                     .filter { it.expiresAtMillis > now }
-                    .sortedWith(
-                        compareBy<ReminderEntity>(
-                            { it.notifyAtMillis ?: Long.MAX_VALUE },
-                            { it.expiresAtMillis },
-                            { it.createdAtMillis }
-                        )
-                    )
+                    .let { active ->
+                        // Same order as the Reminders tab: the user's chosen sort, Today before Upcoming.
+                        sectionReminders(
+                            reminders = active,
+                            order = settings.reminderSortOrder,
+                            todayEndMillis = todaySectionEndMillis(settings.resetTime)
+                        ).inDisplayOrder
+                    }
             }.getOrDefault(emptyList())
         }
     }
