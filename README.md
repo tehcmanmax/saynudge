@@ -39,6 +39,7 @@ Saynudge is a free, open-source Android voice reminder app built for ADHD brains
 1. **Pick how speech is turned into text** in **Settings → Connection**:
    - Online: paste a free key from [Groq](https://console.groq.com/keys) (no credit card) or [Google AI Studio](https://aistudio.google.com/apikey).
    - Offline: download a model (Moonshine v2 Tiny, ~29 MB, is a good start) and select **Offline**.
+   - Already use [Parakeetype](https://github.com/theScrabi/Parakeetype)? Turn on **Use Parakeetype app** (Android 13+) and Saynudge transcribes with the model Parakeetype already has loaded, so no second copy sits in RAM.
 2. **Turn on the volume-key shortcut** in **Settings → Lock-Screen Trigger**. It uses an Accessibility Service that Android blocks from reading your screen.
 3. **Try it:** squeeze both volume keys and say *"Take the laundry out in 20 minutes, nudge."*
 
@@ -77,4 +78,4 @@ The APK lands in `app/build/outputs/apk/debug/`.
 
 ## License
 
-[GPL-3.0-or-later](./LICENSE). The built-in "nudge" keyword model and the [`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) engine are by k2-fsa under Apache 2.0 — see [`NOTICE.txt`](./app/src/main/assets/kws/NOTICE.txt).
+[GPL-3.0-or-later](./LICENSE). The built-in "nudge" keyword model and the [`sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) engine are by k2-fsa under Apache 2.0 — see [`NOTICE.txt`](./app/src/main/assets/kws/NOTICE.txt). The optional Parakeetype recognizer is the separate [Parakeetype](https://github.com/theScrabi/Parakeetype) app by [Christian Schabesberger (theScrabi)](https://github.com/theScrabi); Saynudge only talks to it when it's installed and you turn it on.

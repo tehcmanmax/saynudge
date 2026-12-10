@@ -93,6 +93,9 @@ import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 
+/** Parakeetype by Christian Schabesberger (theScrabi), the voice-typing app Saynudge can hand audio to. */
+private const val PARAKEETYPE_GITHUB_URL = "https://github.com/theScrabi/Parakeetype"
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -614,6 +617,14 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary
                         )
+                        TextButton(
+                            onClick = { onOpenUrl(PARAKEETYPE_GITHUB_URL) },
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                        ) {
+                            Text("Learn more about Parakeetype")
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(15.dp))
+                        }
                     }
                     Switch(
                         checked = settings.useParakeetype && parakeetypeUsable,
