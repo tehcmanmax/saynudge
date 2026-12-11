@@ -55,6 +55,15 @@
 -keep class com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.OnlineNeMoCtcModelConfig { *; }
 -keep class com.k2fsa.sherpa.onnx.OnlineToneCtcModelConfig { *; }
+# Silero VAD: "finish when I stop talking" (silence auto-stop) and silence trimming before offline
+# speech-to-text. The JNI reads every config field by name and builds SpeechSegment through its
+# constructor, so R8 must keep these classes and members intact; without them the native loader
+# aborts the whole process (NoSuchFieldError -> "JNI DETECTED ERROR") as soon as recording starts.
+-keep class com.k2fsa.sherpa.onnx.Vad { *; }
+-keep class com.k2fsa.sherpa.onnx.VadModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.SileroVadModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.TenVadModelConfig { *; }
+-keep class com.k2fsa.sherpa.onnx.SpeechSegment { *; }
 -dontwarn com.k2fsa.sherpa.onnx.**
 
 # Keep Apache Commons Compress quiet on optional Java modules
