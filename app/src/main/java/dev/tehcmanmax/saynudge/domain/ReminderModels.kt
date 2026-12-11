@@ -198,14 +198,21 @@ enum class OfflineModelOption(
     }
 }
 
+/** Speech engines in the order Settings lists them: the private on-device engine comes first. */
 enum class AiProviderType(
     val displayName: String,
     val subtitle: String,
     val defaultSttModel: String,
     val defaultLlmModel: String
 ) {
+    OFFLINE_ONLY(
+        displayName = "On-Device Offline (Default)",
+        subtitle = "Moonshine v2, Parakeet, Whisper or SenseVoice on your phone • 0 bytes sent",
+        defaultSttModel = "on-device",
+        defaultLlmModel = "local-nlp"
+    ),
     GROQ_FREE(
-        displayName = "Groq Free Tier (Recommended)",
+        displayName = "Groq Free Tier",
         subtitle = "Whisper Large v3 Turbo + Llama 3.3 • 8 hrs audio/day free, no credit card",
         defaultSttModel = "whisper-large-v3-turbo",
         defaultLlmModel = "llama-3.3-70b-versatile"
@@ -221,13 +228,20 @@ enum class AiProviderType(
         subtitle = "Connect your own Whisper / Ollama / LocalAI server",
         defaultSttModel = "whisper-1",
         defaultLlmModel = "llama3.2"
-    ),
-    OFFLINE_ONLY(
-        displayName = "On-Device Offline Engine",
-        subtitle = "Local Moonshine v2, NVIDIA Parakeet, OpenAI Whisper, or SenseVoice • 0 bytes sent",
-        defaultSttModel = "on-device",
-        defaultLlmModel = "local-nlp"
-    )
+    );
+
+    companion object {
+        val DEFAULT: AiProviderType = OFFLINE_ONLY
+
+        /**
+         * Engine for a stored preference. Nothing stored means the user never picked one: they get
+         * the on-device default, unless they already saved a Groq key back when Groq was the
+         * implicit default, so an update never silently drops their working cloud setup.
+         */
+        fun resolveStored(storedName: String?, hasGroqKey: Boolean): AiProviderType =
+            storedName?.let { name -> entries.firstOrNull { it.name == name } }
+                ?: if (hasGroqKey) GROQ_FREE else DEFAULT
+    }
 }
 
 data class TranscriptionResult(
@@ -248,7 +262,7 @@ data class AppSettings(
     val widgetSizePreset: WidgetSizePreset = WidgetSizePreset.NORMAL,
     val resetHour: Int = ReminderLifecyclePolicy.RESET_HOUR,
     val resetMinute: Int = ReminderLifecyclePolicy.RESET_MINUTE,
-    val aiProvider: AiProviderType = AiProviderType.GROQ_FREE,
+    val aiProvider: AiProviderType = AiProviderType.DEFAULT,
     val groqApiKey: String = "",
     val geminiApiKey: String = "",
     val geminiModel: String = "",
