@@ -28,7 +28,11 @@ import dev.tehcmanmax.saynudge.share.ReminderShareContract
 import dev.tehcmanmax.saynudge.triggers.HardwareTriggerBus
 import dev.tehcmanmax.saynudge.widget.QuickRecordWidgetProvider
 import dev.tehcmanmax.saynudge.widget.TasksWidgetProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,13 +71,24 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         initialValue = AppSettings()
     )
 
-    val activeReminders: StateFlow<List<ReminderEntity>> = repository.activeReminders.stateIn(
+    /** Reminders deleted forever whose Undo window is still open: hidden now, removed when it closes. */
+    private val pendingDeleteIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val pendingDeleteJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    private var deleteUndoSequence = 0L
+    private val _deleteUndoEvent = MutableStateFlow<DeleteUndoEvent?>(null)
+    val deleteUndoEvent: StateFlow<DeleteUndoEvent?> = _deleteUndoEvent.asStateFlow()
+
+    val activeReminders: StateFlow<List<ReminderEntity>> = repository.activeReminders
+        .combine(pendingDeleteIds) { list, pending -> list.filterNot { it.id in pending } }
+        .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
 
-    val binnedReminders: StateFlow<List<ReminderEntity>> = repository.binnedReminders.stateIn(
+    val binnedReminders: StateFlow<List<ReminderEntity>> = repository.binnedReminders
+        .combine(pendingDeleteIds) { list, pending -> list.filterNot { it.id in pending } }
+        .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
@@ -219,12 +234,29 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * Deletes a reminder forever without a confirmation dialog. The card disappears at once and an
+     * Undo snackbar is offered; the row and its audio are only removed when the Undo window closes.
+     * The commit runs on the app scope so it still happens if this screen goes away.
+     */
     fun deleteForever(reminderId: Long) {
-        viewModelScope.launch {
-            if (playingReminderId.value == reminderId) audioPlayer.stop()
+        if (playingReminderId.value == reminderId) audioPlayer.stop()
+        pendingDeleteIds.update { it + reminderId }
+        captureCoordinator.onReminderBinned(reminderId)
+        pendingDeleteJobs.remove(reminderId)?.cancel()
+        pendingDeleteJobs[reminderId] = container.appScope.launch {
+            delay(DELETE_UNDO_WINDOW_MS)
+            pendingDeleteJobs.remove(reminderId)
             repository.deletePermanently(reminderId)
-            captureCoordinator.onReminderBinned(reminderId)
+            pendingDeleteIds.update { it - reminderId }
         }
+        _deleteUndoEvent.value = DeleteUndoEvent(eventId = ++deleteUndoSequence, reminderId = reminderId)
+    }
+
+    fun undoDeleteForever(reminderId: Long) {
+        val job = pendingDeleteJobs.remove(reminderId) ?: return
+        job.cancel()
+        pendingDeleteIds.update { it - reminderId }
     }
 
     fun emptyBin() {
@@ -470,3 +502,13 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
             "$resetLabel reset check: $movedToArchiveCount moved to Archive, $permanentlyPurgedCount permanently purged."
     }
 }
+
+data class DeleteUndoEvent(val eventId: Long, val reminderId: Long) {
+    val message: String get() = DELETE_UNDO_MESSAGE
+    val actionLabel: String get() = DELETE_UNDO_ACTION_LABEL
+}
+
+internal const val DELETE_UNDO_MESSAGE = "Deleted forever"
+internal const val DELETE_UNDO_ACTION_LABEL = "Undo"
+/** Longer than SnackbarDuration.Short (4 s) so Undo is always tappable while the snackbar shows. */
+internal const val DELETE_UNDO_WINDOW_MS = 5_000L

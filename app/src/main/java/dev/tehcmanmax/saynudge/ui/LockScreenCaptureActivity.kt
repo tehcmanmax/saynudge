@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,6 +119,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
     private fun LockScreenCaptureContent() {
         val settings by viewModel.settings.collectAsStateWithLifecycle()
         val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
+        val deleteUndo by viewModel.deleteUndoEvent.collectAsStateWithLifecycle()
         val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
         val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
         val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
@@ -145,6 +148,19 @@ class LockScreenCaptureActivity : ComponentActivity() {
             val savedAtMs = SystemClock.elapsedRealtime()
             delay(PostCaptureAutoClosePolicy.AUTO_CLOSE_DELAY_MS)
             autoCloseAfterSave(event, savedAtMs)
+        }
+        LaunchedEffect(deleteUndo?.eventId) {
+            deleteUndo?.let { event ->
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = event.message,
+                    actionLabel = event.actionLabel,
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    viewModel.undoDeleteForever(event.reminderId)
+                }
+            }
         }
         LaunchedEffect(statusMsg) {
             statusMsg?.let {
