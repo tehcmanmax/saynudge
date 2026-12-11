@@ -168,219 +168,128 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(SETTINGS_CARD_SPACING)
     ) {
         item(key = "header") {
             Text(
                 text = "Settings",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = palette.textPrimary
             )
         }
 
-        // 1. Appearance & Multi-Theme Picker (Default: Amethyst Purple)
-        item(key = "theme") {
-            SectionCard(
-                title = "Appearance & Theme",
-                icon = Icons.Rounded.Palette,
-                accent = palette.accent
-            ) {
-            Text(
-                text = "Choose your preferred color palette. Amethyst Purple is the default. The app icon switches to match when you leave the app.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.textSecondary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            val presets = AppThemePreset.entries
-            presets.chunked(2).forEach { rowPresets ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowPresets.forEach { preset ->
-                        val preview = paletteForPreset(preset)
-                        val selected = settings.themePreset == preset
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (selected) palette.accentSoft else palette.surfaceVariant
-                                )
-                                .border(
-                                    width = if (selected) 1.8.dp else 1.dp,
-                                    color = if (selected) palette.accent else palette.border,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable { onSelectThemePreset(preset) }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(preview.background)
-                                    .border(2.dp, preview.accent, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(preview.accent)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = preset.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = palette.textPrimary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    if (rowPresets.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-            }
-        }
-
-        // 2. Customizable Daily Reset Time
-        item(key = "reset_time") {
-            SectionCard(
-                title = "Daily Reset Time",
-                icon = Icons.Rounded.Schedule,
-                accent = palette.secondary
+        // 1. Core trigger: without it there is nothing to capture. Badge highlights until enabled.
+        item(key = "volume_trigger") {
+            ExpandableSectionCard(
+                title = "Lock-Screen Trigger",
+                icon = Icons.Rounded.Lock,
+                accent = palette.secondary,
+                statusBadge = if (isVolumeShortcutEnabled) "Enabled ✓" else "Set up",
+                needsAttention = !isVolumeShortcutEnabled
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Moves expired reminders to Archive at $resetLabel",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = "New logical day begins at $resetLabel. Set any custom time below.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Button(
-                    onClick = { showResetTimePicker = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
-                ) {
-                    Text(resetLabel, color = palette.onAccent, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val quickPresets = listOf(0 to 0, 2 to 0, 4 to 0, 6 to 0, 23 to 0)
-                val isPresetTime = quickPresets.any { (h, m) ->
-                    settings.resetHour == h && settings.resetMinute == m
-                }
-                quickPresets.forEach { (h, m) ->
-                    val label = "%02d:%02d".format(h, m)
-                    ThemedFilterChip(
-                        label = label,
-                        selected = settings.resetHour == h && settings.resetMinute == m,
-                        onClick = { onSetDailyResetTime(h, m) }
-                    )
-                }
-                ThemedFilterChip(
-                    label = if (isPresetTime) "Custom…" else "Custom · $resetLabel",
-                    selected = !isPresetTime,
-                    onClick = { showResetTimePicker = true }
+                Text(
+                    text = "Lock-Screen Hardware Shortcut",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = if (isVolumeShortcutEnabled) "Enabled ✓" else "Not enabled",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isVolumeShortcutEnabled) palette.success else palette.accent
                 )
             }
-            }
-        }
-
-        // 3. Connection Mode (Online default / Offline — shared animated theme styling)
-        item(key = "connection") {
-            SectionCard(
-                title = "Connection",
-                icon = Icons.Rounded.WifiOff,
-                accent = palette.accent
-            ) {
-            val isOnline = !settings.offlineMode
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.surfaceVariant)
-                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AnimatedModeSegment(
-                        label = "Online",
-                        selected = isOnline,
-                        onClick = { if (!isOnline) onToggleOfflineMode(false) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    AnimatedModeSegment(
-                        label = "Offline",
-                        selected = !isOnline,
-                        onClick = { if (isOnline) onToggleOfflineMode(true) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = if (settings.offlineMode) {
-                    "Offline: all outbound HTTP requests are strictly blocked; transcription runs locally on-device."
-                } else {
-                    "Online (default): allows requests to your chosen AI speech provider."
-                },
+                text = "Press Volume Up + Volume Down together to record over the lock screen, even with the screen off (skipped while media plays). Press both again, or tap ×, to stop. The shortcut cannot read screen content.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
 
-            if (blockedOfflineRequests > 0) {
-                Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(
-                    text = "Blocked $blockedOfflineRequests outbound attempt(s) in this session.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary
+                    text = if (isVolumeShortcutEnabled) "Manage Volume Shortcut in Accessibility" else "Enable Volume Shortcut in Accessibility",
+                    color = palette.onAccent
                 )
             }
             }
         }
 
-        // 4. Free & Generous AI Speech Recognition Provider (Collapsible to reduce visual noise)
+        // 2. Reminders must actually fire. Badge highlights until every check passes.
+        item(key = "reminder_delivery") {
+            val allReady = canPostNotifications && canScheduleExactAlarms && isBatteryUnrestricted
+            ExpandableSectionCard(
+                title = "Reminder Delivery",
+                icon = Icons.Rounded.NotificationsActive,
+                accent = palette.accent,
+                statusBadge = if (allReady) "Ready ✓" else "Check",
+                needsAttention = !allReady
+            ) {
+                Text(
+                    text = "Saynudge uses native Android exact alarms so reminders wake the phone on time without Google Play Services or a persistent background app.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ReliabilityStatusRow(
+                    label = "Notifications",
+                    ready = canPostNotifications,
+                    actionLabel = "Allow",
+                    onAction = onOpenNotificationSettings
+                )
+                ReliabilityStatusRow(
+                    label = "Exact Alarms",
+                    ready = canScheduleExactAlarms,
+                    actionLabel = "Enable",
+                    onAction = onOpenExactAlarmSettings
+                )
+                ReliabilityStatusRow(
+                    label = "Unrestricted Battery (Doze)",
+                    ready = isBatteryUnrestricted,
+                    actionLabel = "Allow",
+                    onAction = onRequestBatteryUnrestricted
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onSendTestReminder,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Send Test Reminder (fires in 5s)")
+                }
+            }
+        }
+
+        // 3. Speech engine: on-device is the default and listed first.
         item(key = "ai_provider") {
             val aiBadge = when (settings.aiProvider) {
+                AiProviderType.OFFLINE_ONLY -> "On-device"
                 AiProviderType.GROQ_FREE -> if (settings.groqApiKey.isNotBlank()) "Groq ✓" else "Groq"
                 AiProviderType.GEMINI_FREE -> if (settings.geminiApiKey.isNotBlank()) "Gemini ✓" else "Gemini"
                 AiProviderType.CUSTOM_OPENAI -> "Custom"
-                AiProviderType.OFFLINE_ONLY -> "Offline"
             }
             ExpandableSectionCard(
-                title = "Speech AI Provider",
+                title = "Speech Recognition",
                 icon = Icons.Rounded.PrivacyTip,
                 accent = palette.accent,
                 statusBadge = aiBadge,
-                initiallyExpanded = false
             ) {
             AiProviderType.entries.forEach { provider ->
                 val selected = settings.aiProvider == provider
@@ -389,7 +298,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSelectAiProvider(provider) }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RadioButton(
@@ -584,7 +493,7 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Offline Speech Recognition Models (Unified Sherpa-ONNX Neural ASR)
+        // 4. Models for the on-device engine.
         item(key = "offline_models") {
             val installedCount = installedOfflineModelIds.size
             val offlineBadge = if (installedCount > 0) "$installedCount ready ✓" else "Download"
@@ -593,7 +502,6 @@ fun SettingsScreen(
                 icon = Icons.Rounded.RecordVoiceOver,
                 accent = palette.success,
                 statusBadge = offlineBadge,
-                initiallyExpanded = false
             ) {
                 Text(
                     text = "Download a modern neural model once for 100% offline transcription with punctuation and zero Google Services. Start with Moonshine v2 Tiny (~29 MB) for instant English or Whisper / Parakeet v3 for multilingual.",
@@ -658,60 +566,13 @@ fun SettingsScreen(
             }
         }
 
-        // 5b. De-Googled Reminder Delivery & Reliability
-        item(key = "reminder_delivery") {
-            val allReady = canPostNotifications && canScheduleExactAlarms && isBatteryUnrestricted
-            ExpandableSectionCard(
-                title = "Reminder Delivery",
-                icon = Icons.Rounded.NotificationsActive,
-                accent = palette.accent,
-                statusBadge = if (allReady) "Ready ✓" else "Check",
-                initiallyExpanded = !allReady
-            ) {
-                Text(
-                    text = "Saynudge uses native Android exact alarms so reminders wake the phone on time without Google Play Services or a persistent background app.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                ReliabilityStatusRow(
-                    label = "Notifications",
-                    ready = canPostNotifications,
-                    actionLabel = "Allow",
-                    onAction = onOpenNotificationSettings
-                )
-                ReliabilityStatusRow(
-                    label = "Exact Alarms",
-                    ready = canScheduleExactAlarms,
-                    actionLabel = "Enable",
-                    onAction = onOpenExactAlarmSettings
-                )
-                ReliabilityStatusRow(
-                    label = "Unrestricted Battery (Doze)",
-                    ready = isBatteryUnrestricted,
-                    actionLabel = "Allow",
-                    onAction = onRequestBatteryUnrestricted
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onSendTestReminder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Send Test Reminder (fires in 5s)")
-                }
-            }
-        }
-
-        // 5c. Opt-in: finish the recording on its own after a pause
+        // 5. Opt-in: finish the recording on its own after a pause.
         item(key = "auto_stop_silence") {
-            SectionCard(
+            ExpandableSectionCard(
                 title = "Recording",
                 icon = Icons.Rounded.Mic,
-                accent = palette.secondary
+                accent = palette.secondary,
+                statusBadge = if (settings.autoStopOnSilence) "Auto-stop" else "Manual stop",
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -759,64 +620,68 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Hardware Volume Up + Volume Down Capture Trigger
-        item(key = "volume_trigger") {
+        // 6. Online / Offline network gate.
+        item(key = "connection") {
             ExpandableSectionCard(
-                title = "Lock-Screen Trigger",
-                icon = Icons.Rounded.Lock,
-                accent = palette.secondary,
-                statusBadge = if (isVolumeShortcutEnabled) "Enabled ✓" else "Setup",
-                initiallyExpanded = !isVolumeShortcutEnabled
+                title = "Connection",
+                icon = Icons.Rounded.WifiOff,
+                accent = palette.accent,
+                statusBadge = if (settings.offlineMode) "Offline" else "Online",
             ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Lock-Screen Hardware Shortcut",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary
-                )
-                Text(
-                    text = if (isVolumeShortcutEnabled) "Enabled ✓" else "Not enabled",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isVolumeShortcutEnabled) palette.success else palette.accent
-                )
-            }
+            val isOnline = !settings.offlineMode
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surfaceVariant)
+                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AnimatedModeSegment(
+                        label = "Online",
+                        selected = isOnline,
+                        onClick = { if (!isOnline) onToggleOfflineMode(false) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AnimatedModeSegment(
+                        label = "Offline",
+                        selected = !isOnline,
+                        onClick = { if (isOnline) onToggleOfflineMode(true) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Press Volume Up + Volume Down together to start recording directly over your lock screen—or even wake the screen when locked and turned off (automatically yielding while music or media is playing). Press Volume Up + Volume Down again (or tap ×) to stop and transcribe.\n\nPrivacy note: Saynudge Volume Shortcut declares canRetrieveWindowContent=\"false\" so Android strictly prevents it from reading screen content.",
+                text = if (settings.offlineMode) {
+                    "Offline: all outbound HTTP requests are strictly blocked; transcription runs locally on-device."
+                } else {
+                    "Online (default): allows requests to your chosen AI speech provider."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.textSecondary
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onOpenAccessibilitySettings,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            if (blockedOfflineRequests > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (isVolumeShortcutEnabled) "Manage Volume Shortcut in Accessibility" else "Enable Volume Shortcut in Accessibility",
-                    color = palette.onAccent
+                    text = "Blocked $blockedOfflineRequests outbound attempt(s) in this session.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary
                 )
             }
             }
         }
 
-        // 7. Optional Calendar & DAVx5 Sync
+        // 7. Optional Calendar & DAVx5 sync.
         item(key = "calendar_sync") {
             ExpandableSectionCard(
                 title = "Calendar & DAVx5",
                 icon = Icons.Rounded.CalendarMonth,
                 accent = palette.success,
                 statusBadge = if (settings.calendarSyncEnabled) "On ✓" else "Off",
-                initiallyExpanded = false
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -931,14 +796,149 @@ fun SettingsScreen(
             }
         }
 
-        // 8. Daily Reset & Privacy Audit
+        // 8. Appearance (Default: Amethyst Purple).
+        item(key = "theme") {
+            ExpandableSectionCard(
+                title = "Appearance & Theme",
+                icon = Icons.Rounded.Palette,
+                accent = palette.accent,
+                statusBadge = settings.themePreset.displayName,
+            ) {
+            Text(
+                text = "Choose your preferred color palette. Amethyst Purple is the default. The app icon switches to match when you leave the app.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val presets = AppThemePreset.entries
+            presets.chunked(2).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowPresets.forEach { preset ->
+                        val preview = paletteForPreset(preset)
+                        val selected = settings.themePreset == preset
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) palette.accentSoft else palette.surfaceVariant
+                                )
+                                .border(
+                                    width = if (selected) 1.8.dp else 1.dp,
+                                    color = if (selected) palette.accent else palette.border,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable { onSelectThemePreset(preset) }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(preview.background)
+                                    .border(2.dp, preview.accent, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(preview.accent)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = preset.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = palette.textPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (rowPresets.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            }
+        }
+
+        // 9. Daily reset time.
+        item(key = "reset_time") {
+            ExpandableSectionCard(
+                title = "Daily Reset Time",
+                icon = Icons.Rounded.Schedule,
+                accent = palette.secondary,
+                statusBadge = resetLabel,
+            ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Moves expired reminders to Archive at $resetLabel",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = "New logical day begins at $resetLabel. Set any custom time below.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Button(
+                    onClick = { showResetTimePicker = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
+                ) {
+                    Text(resetLabel, color = palette.onAccent, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val quickPresets = listOf(0 to 0, 2 to 0, 4 to 0, 6 to 0, 23 to 0)
+                val isPresetTime = quickPresets.any { (h, m) ->
+                    settings.resetHour == h && settings.resetMinute == m
+                }
+                quickPresets.forEach { (h, m) ->
+                    val label = "%02d:%02d".format(h, m)
+                    ThemedFilterChip(
+                        label = label,
+                        selected = settings.resetHour == h && settings.resetMinute == m,
+                        onClick = { onSetDailyResetTime(h, m) }
+                    )
+                }
+                ThemedFilterChip(
+                    label = if (isPresetTime) "Custom…" else "Custom · $resetLabel",
+                    selected = !isPresetTime,
+                    onClick = { showResetTimePicker = true }
+                )
+            }
+            }
+        }
+
+        // 10. Privacy facts & manual reset check.
         item(key = "privacy_audit") {
             ExpandableSectionCard(
                 title = "Privacy & Reset",
                 icon = Icons.Rounded.Security,
                 accent = palette.secondary,
                 statusBadge = "GPL-3.0",
-                initiallyExpanded = false
             ) {
             PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Archive.")
             PrivacyBullet("Items in Archive are permanently deleted (text + audio files) after 30 days.")
@@ -974,7 +974,7 @@ fun SettingsScreen(
             }
         }
 
-        // 9. Author credit: the last thing in Settings, a quiet footer rather than another card.
+        // 11. Author credit: the last thing in Settings, a quiet footer rather than another card.
         item(key = "author_credit") {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1063,11 +1063,12 @@ private fun ExpandableSectionCard(
     icon: ImageVector,
     accent: Color,
     statusBadge: String,
-    initiallyExpanded: Boolean,
+    needsAttention: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    // Every section starts as one compact line; a highlighted badge flags what still needs setup.
+    var expanded by remember { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = tween(durationMillis = 200),
@@ -1076,12 +1077,12 @@ private fun ExpandableSectionCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = palette.surface),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(20.dp))
+            .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -1106,7 +1107,12 @@ private fun ExpandableSectionCard(
                 Text(
                     text = statusBadge,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (statusBadge.contains("✓")) palette.success else palette.textSecondary
+                    color = when {
+                        needsAttention -> palette.accent
+                        statusBadge.contains("✓") -> palette.success
+                        else -> palette.textSecondary
+                    },
+                    fontWeight = if (needsAttention) FontWeight.Bold else FontWeight.Normal
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
@@ -1125,46 +1131,10 @@ private fun ExpandableSectionCard(
                 exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
             ) {
                 Column {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     content()
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SectionCard(
-    title: String,
-    icon: ImageVector,
-    accent: Color,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
-) {
-    val palette = SaynudgeThemeDefaults.palette
-    Card(
-        colors = CardDefaults.cardColors(containerColor = palette.surface),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.border, RoundedCornerShape(20.dp))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            content()
         }
     }
 }
@@ -1401,6 +1371,9 @@ private fun PrivacyBullet(text: String) {
         )
     }
 }
+
+/** Gap between Settings cards; kept tight so the collapsed list fits on one screen. */
+internal val SETTINGS_CARD_SPACING = 8.dp
 
 internal const val AUTO_STOP_SILENCE_TITLE = "Finish when I stop talking"
 internal const val AUTO_STOP_SILENCE_DESCRIPTION =

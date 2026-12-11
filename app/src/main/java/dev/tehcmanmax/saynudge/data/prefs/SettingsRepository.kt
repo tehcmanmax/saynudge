@@ -75,9 +75,10 @@ class SettingsRepository(
                 ?: WidgetSizePreset.NORMAL,
             resetHour = (prefs[Keys.RESET_HOUR] ?: ReminderLifecyclePolicy.RESET_HOUR).coerceIn(0, 23),
             resetMinute = (prefs[Keys.RESET_MINUTE] ?: ReminderLifecyclePolicy.RESET_MINUTE).coerceIn(0, 59),
-            aiProvider = prefs[Keys.AI_PROVIDER]
-                ?.let { runCatching { AiProviderType.valueOf(it) }.getOrNull() }
-                ?: AiProviderType.GROQ_FREE,
+            aiProvider = AiProviderType.resolveStored(
+                storedName = prefs[Keys.AI_PROVIDER],
+                hasGroqKey = !prefs[Keys.GROQ_API_KEY].isNullOrBlank()
+            ),
             groqApiKey = prefs[Keys.GROQ_API_KEY] ?: "",
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             geminiModel = prefs[Keys.GEMINI_MODEL] ?: "",

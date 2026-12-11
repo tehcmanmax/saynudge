@@ -34,6 +34,16 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.14.0",
+            newItems = listOf(
+                "On-device speech recognition is now the default",
+                "Compact Settings, most important first"
+            ),
+            fixedItems = listOf(
+                "Archive button on the Saved card shows its full name"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.13.1",
             newItems = emptyList(),
             fixedItems = listOf(

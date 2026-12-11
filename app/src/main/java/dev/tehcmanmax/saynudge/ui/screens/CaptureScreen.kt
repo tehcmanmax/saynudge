@@ -457,8 +457,9 @@ private fun CapturedConfirmationCard(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            // Compact Play/Stop · Share · Edit · Archive row: tight padding + weight(fill = false) keeps all
-            // four actions on one line (ellipsizing labels if needed) on narrow 360dp screens.
+            // Compact Play/Stop · Share · Edit · Archive row: tight padding keeps all actions on one line
+            // on narrow 360dp screens. Archive never shrinks, so it always reads in full; the other
+            // labels ellipsize first if space still runs out.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
@@ -475,7 +476,8 @@ private fun CapturedConfirmationCard(
                     icon = Icons.Rounded.DeleteOutline,
                     label = CAPTURE_ARCHIVE_ACTION_LABEL,
                     onClick = onMoveToBin,
-                    tint = palette.danger
+                    tint = palette.danger,
+                    shrinkable = CAPTURE_ARCHIVE_ACTION_SHRINKABLE
                 )
                 if (onDeleteForever != null) {
                     IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(32.dp)) {
@@ -520,24 +522,28 @@ internal const val CAPTURED_AT_PREFIX = "Captured"
 internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
 internal const val CAPTURE_ARCHIVE_ACTION_LABEL = "Archive"
 
+/** The Archive action keeps its full label on the Capture card; only the other actions may ellipsize. */
+internal const val CAPTURE_ARCHIVE_ACTION_SHRINKABLE = false
+
 /** Discards (archives) the just-saved take and starts recording it again. */
 internal const val CAPTURE_REDO_ACTION_LABEL = "Redo"
 
 internal fun captureHeaderSubtitle(isLockScreenMode: Boolean): String? =
     if (isLockScreenMode) "Lock screen" else null
-private val COMPACT_ACTION_PADDING = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+private val COMPACT_ACTION_PADDING = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
 
 @Composable
 private fun RowScope.CompactCardAction(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    tint: Color = Color.Unspecified
+    tint: Color = Color.Unspecified,
+    shrinkable: Boolean = true
 ) {
     TextButton(
         onClick = onClick,
         contentPadding = COMPACT_ACTION_PADDING,
-        modifier = Modifier.weight(1f, fill = false)
+        modifier = if (shrinkable) Modifier.weight(1f, fill = false) else Modifier
     ) {
         Icon(
             imageVector = icon,
@@ -545,7 +551,7 @@ private fun RowScope.CompactCardAction(
             tint = if (tint == Color.Unspecified) LocalContentColor.current else tint,
             modifier = Modifier.size(15.dp)
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(3.dp))
         Text(
             text = label,
             color = tint,
