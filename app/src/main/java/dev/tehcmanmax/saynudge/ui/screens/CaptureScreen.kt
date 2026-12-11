@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -400,33 +402,32 @@ private fun CapturedConfirmationCard(
                 }
             }
 
+            var titleExpanded by remember(reminder.id) { mutableStateOf(false) }
             Text(
                 text = reminder.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
+                maxLines = if (titleExpanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                // A long note is cut at three lines; tap it to read the rest.
+                modifier = Modifier.clickable(
+                    onClickLabel = if (titleExpanded) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL
+                ) { titleExpanded = !titleExpanded }
             )
 
-            val timingText = formatCompactReminderTiming(reminder)
-            if (timingText != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Schedule,
-                        contentDescription = null,
-                        tint = palette.secondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = timingText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary
-                    )
-                }
-            }
+            // When it is due, then when it was said: both dates of the fleeting note at a glance.
+            Spacer(modifier = Modifier.height(6.dp))
+            CapturedDateLine(
+                icon = Icons.Rounded.Schedule,
+                text = formatScheduledFor(reminder)?.let { "$SCHEDULED_FOR_PREFIX $it" } ?: NOT_SCHEDULED_LABEL,
+                tint = palette.secondary
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            CapturedDateLine(
+                icon = Icons.Rounded.Mic,
+                text = "$CAPTURED_AT_PREFIX ${formatRecordedAt(reminder.createdAtMillis)}",
+                tint = palette.textSecondary
+            )
 
             if (reminder.calendarEventId != null) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -491,6 +492,31 @@ private fun CapturedConfirmationCard(
     }
 }
 
+@Composable
+private fun CapturedDateLine(icon: ImageVector, text: String, tint: Color) {
+    val palette = SaynudgeThemeDefaults.palette
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+internal const val SCHEDULED_FOR_PREFIX = "Scheduled for"
+internal const val NOT_SCHEDULED_LABEL = "No date set"
+internal const val CAPTURED_AT_PREFIX = "Captured"
+
 internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
 internal const val CAPTURE_ARCHIVE_ACTION_LABEL = "Archive"
 
@@ -550,6 +576,29 @@ fun formatDuration(ms: Long): String {
     val mins = totalSeconds / 60L
     val secs = totalSeconds % 60L
     return String.format(Locale.US, "%02d:%02d", mins, secs)
+}
+
+/**
+ * Full due date of a reminder for the Capture card: "Fri 12 Dec, 20:00" (time when a
+ * notification is set, date only otherwise, year only when it is not this year). Null when the
+ * reminder has no date at all.
+ */
+fun formatScheduledFor(
+    reminder: ReminderEntity,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone),
+    locale: Locale = Locale.getDefault()
+): String? {
+    reminder.notifyAtMillis?.let { millis ->
+        val due = Instant.ofEpochMilli(millis).atZone(zone)
+        val pattern = if (due.year == today.year) "EEE d MMM, HH:mm" else "EEE d MMM yyyy, HH:mm"
+        return DateTimeFormatter.ofPattern(pattern, locale).format(due)
+    }
+    val date = reminder.scheduledDateIso
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?: return null
+    val pattern = if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy"
+    return DateTimeFormatter.ofPattern(pattern, locale).format(date)
 }
 
 fun formatCompactReminderTiming(

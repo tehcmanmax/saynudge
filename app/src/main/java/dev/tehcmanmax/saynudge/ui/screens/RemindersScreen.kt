@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -127,6 +130,21 @@ internal fun deleteForeverDialogMessage(reminder: ReminderEntity): String =
 /** Full transcribed text; falls back to the title when no raw transcript was stored. Empty means nothing to copy. */
 internal fun resolveTranscriptCopyText(reminder: ReminderEntity): String =
     reminder.rawTranscript.trim().ifEmpty { reminder.title.trim() }
+
+internal const val SHOW_FULL_NOTE_LABEL = "Show full note"
+internal const val HIDE_FULL_NOTE_LABEL = "Hide full note"
+internal const val FULL_NOTE_HEADING = "Full note"
+
+/**
+ * The whole note as it was said, for the tap-to-expand Reminders card. Null when it would only
+ * repeat the reminder text (same words, ignoring case, spacing and punctuation), so a tap
+ * only expands cards that hide something.
+ */
+internal fun fullNoteTextOrNull(reminder: ReminderEntity): String? {
+    val full = reminder.rawTranscript.trim().takeIf { it.isNotEmpty() } ?: return null
+    fun key(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+    return full.takeIf { key(it) != key(reminder.title) }
+}
 
 /** Copies a reminder's transcript to the clipboard. Android 13+ shows its own confirmation, so toast only below. */
 @Composable
@@ -408,6 +426,8 @@ private fun ActiveReminderCard(
     val copyTranscript = rememberCopyTranscriptAction()
     val currentOnComplete by rememberUpdatedState(onComplete)
     val timingText = formatCompactReminderTiming(reminder)
+    val fullNote = fullNoteTextOrNull(reminder)
+    var showFullNote by remember(reminder.id) { mutableStateOf(false) }
 
     var hasCompleted by remember(reminder.id) { mutableStateOf(false) }
     val dismissState = remember(reminder.id, density) {
@@ -453,6 +473,12 @@ private fun ActiveReminderCard(
                     }
                 }
                 .border(1.dp, palette.border.copy(alpha = 0.65f), CARD_SHAPE)
+                .clip(CARD_SHAPE)
+                // Tap the card to read the whole note inline; tap again to fold it.
+                .clickable(
+                    enabled = fullNote != null,
+                    onClickLabel = if (showFullNote) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL
+                ) { showFullNote = !showFullNote }
                 .semantics {
                     customActions = listOf(
                         CustomAccessibilityAction(label = "Mark done") {
@@ -466,7 +492,11 @@ private fun ActiveReminderCard(
                     )
                 }
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Column(
+                modifier = Modifier
+                    .animateContentSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top
@@ -477,6 +507,17 @@ private fun ActiveReminderCard(
                         color = palette.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
+
+                    if (fullNote != null) {
+                        Icon(
+                            imageVector = if (showFullNote) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier
+                                .padding(start = 4.dp, top = 2.dp)
+                                .size(18.dp)
+                        )
+                    }
 
                     if (timingText != null) {
                         Spacer(modifier = Modifier.width(8.dp))
@@ -490,6 +531,30 @@ private fun ActiveReminderCard(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(palette.accentSoft)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                if (showFullNote && fullNote != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = FULL_NOTE_HEADING,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = fullNote,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textPrimary
                         )
                     }
                 }

@@ -1,1 +1,4 @@
 ▁ N U D GE :4.0 #0.02 @NUDGE
+▁NOT CH :3.0 #0.03 @NUDGE
+▁NO D GE :3.0 #0.03 @NUDGE
+▁NA D GE :3.0 #0.03 @NUDGE

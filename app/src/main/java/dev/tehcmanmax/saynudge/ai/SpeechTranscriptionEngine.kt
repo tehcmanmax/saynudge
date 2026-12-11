@@ -76,6 +76,8 @@ object ExtractionJsonHelper {
             appendLine("- scheduledTime must always be the speaker's exact local wall-clock time in 24-hour HH:mm format (e.g., '5 p.m.' -> '17:00', '9:30 a.m.' -> '09:30'); NEVER convert to UTC or add/subtract any timezone offset.")
             appendLine("- If no date is mentioned, set scheduledDate=null and hasExplicitDate=false.")
             appendLine("- Preserve the speaker's original language in rawTranscript and reminderText.")
+            appendLine("- reminderText is only the task: leave out the date and time words (e.g. 'tomorrow at 8 p.m.'), they belong in scheduledDate and scheduledTime.")
+            appendLine("- Write times with a lowercase 'a.m.' / 'p.m.' (e.g. '8 p.m.'), never 'P.M.' or 'PM'.")
             if (endsWithStopKeyword) {
                 appendLine("- The speaker ended the recording by saying the stop word \"nudge\" as the very last word; it is a command, not part of the reminder, so leave it out of rawTranscript and reminderText.")
             }
@@ -125,8 +127,14 @@ object ExtractionJsonHelper {
             payload?.scheduledDate == null && localFallback.hasExplicitDate -> true
             else -> payload?.hasExplicitDate ?: (parsedDate != null || localFallback.hasExplicitDate)
         }
-        val title = payload?.reminderText?.takeIf { it.isNotBlank() }
-            ?: localFallback.cleanedText.ifBlank { raw }
+        val llmTitle = payload?.reminderText?.takeIf { it.isNotBlank() }
+        val title = when {
+            // The model may still echo the date in its task text; the schedule has its own fields.
+            llmTitle != null && (parsedDate != null || parsedTime != null) ->
+                NaturalDateParser.parse(llmTitle, now, resetTime).cleanedText.ifBlank { llmTitle }
+            llmTitle != null -> llmTitle
+            else -> localFallback.cleanedText.ifBlank { raw }
+        }
 
         return TranscriptionResult(
             rawTranscript = raw,

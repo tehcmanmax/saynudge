@@ -215,16 +215,45 @@ object NaturalDateParser {
         var detectedTime: LocalTime? = null
         var explicitDate = false
 
+        // Where in [trimmed] the date / time were said, so those words can be dropped from the
+        // reminder text: the schedule already lives in its own fields (date + time chips).
+        var dateSpan: IntRange? = null
+        var timeSpan: IntRange? = null
+        var lastMatch: IntRange? = null
+
+        fun Regex.recordIn(text: String): Boolean {
+            val match = find(text) ?: return false
+            lastMatch = match.range
+            return true
+        }
+
+        /**
+         * "morning" / "afternoon" / "evening" set a default time, but are only removed from the
+         * text when said as a schedule ("in the evening", "tomorrow evening"), never inside a
+         * task ("prepare the morning routine slides").
+         */
+        fun Regex.recordPartOfDayIn(text: String): Boolean {
+            val match = find(text) ?: return false
+            val date = dateSpan
+            val followsDate = date != null && match.range.first > date.last &&
+                text.substring(date.last + 1, match.range.first).isBlank()
+            if (match.value.any { it.isWhitespace() } || followsDate) lastMatch = match.range
+            return true
+        }
+
         // 1. Relative durations: "in half an hour", "in 30 minutes", "in 2 hours", "in 3 days", "in 1 week"
-        if (halfHourDurationRegex.containsMatchIn(trimmed)) {
+        if (halfHourDurationRegex.recordIn(trimmed)) {
+            dateSpan = lastMatch
             val target = now.plusMinutes(30L)
             detectedDate = target.toLocalDate()
             detectedTime = target.toLocalTime().withNano(0)
             explicitDate = true
         }
 
+        lastMatch = null
         if (detectedDate == null) {
             relativeDurationRegex.find(trimmed)?.let { match ->
+                lastMatch = match.range
                 val amount = parseNumberWord(match.groupValues[1])
                 val unit = match.groupValues[2].lowercase()
                 if (amount != null && amount > 0) {
@@ -253,10 +282,13 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
         // 2. Explicit ISO / Month-Day / Day-Month / Slash dates
+        lastMatch = null
         if (detectedDate == null) {
             isoDateRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val y = m.groupValues[1].toIntOrNull()
                 val mo = m.groupValues[2].toIntOrNull()
                 val d = m.groupValues[3].toIntOrNull()
@@ -268,9 +300,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
+        lastMatch = null
         if (detectedDate == null) {
             monthDayRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val month = parseMonth(m.groupValues[1])
                 val day = m.groupValues[2].toIntOrNull()
                 val year = m.groupValues[3].toIntOrNull()
@@ -280,9 +315,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
+        lastMatch = null
         if (detectedDate == null) {
             dayMonthRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val day = m.groupValues[1].toIntOrNull()
                 val month = parseMonth(m.groupValues[2])
                 val year = m.groupValues[3].toIntOrNull()
@@ -292,9 +330,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
+        lastMatch = null
         if (detectedDate == null) {
             slashDateRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val first = m.groupValues[1].toIntOrNull()
                 val second = m.groupValues[2].toIntOrNull()
                 val rawYear = m.groupValues[3].toIntOrNull()
@@ -317,32 +358,37 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
         // 3. Relative named days: "day after tomorrow", "tomorrow", "tonight", "today"
+        lastMatch = null
         if (detectedDate == null) {
             when {
-                Regex("""\bday\s+after\s+tomorrow\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
+                Regex("""\bday\s+after\s+tomorrow\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) -> {
                     detectedDate = logicalToday.plusDays(2)
                     explicitDate = true
                 }
-                Regex("""\btomorrow\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
+                Regex("""\btomorrow\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) -> {
                     detectedDate = logicalToday.plusDays(1)
                     explicitDate = true
                 }
-                Regex("""\btonight\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
+                Regex("""\btonight\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) -> {
                     detectedDate = calendarToday
                     explicitDate = true
                 }
-                Regex("""\btoday\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
+                Regex("""\btoday\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) -> {
                     detectedDate = calendarToday
                     explicitDate = true
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
         // 4. Weekdays: "next Friday", "on Monday", "Tuesday"
+        lastMatch = null
         if (detectedDate == null) {
             weekdayRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val modifier = m.groupValues[1].lowercase()
                 val dow = parseDayOfWeek(m.groupValues[2])
                 if (dow != null) {
@@ -359,22 +405,31 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedDate != null && dateSpan == null) dateSpan = lastMatch
 
         // 5. Explicit & spoken clock times (AM/PM, 24h colon, EU Uhr/h/dot/hours/1700/hundred, half/quarter, o'clock, at <hour>, bare date+24h)
+        lastMatch = null
         if (detectedTime == null) {
             explicitTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 detectedTime = parseDigitMeridiemMatch(m)
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             wordExplicitTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 detectedTime = parseWordMeridiemMatch(m)
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             time24hRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 val min = m.groupValues[2].toIntOrNull()
                 if (h != null && min != null) {
@@ -382,9 +437,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             uhrTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 val min = m.groupValues[2].toIntOrNull() ?: 0
                 if (h != null && h in 0..23 && min in 0..59) {
@@ -392,9 +450,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             hNotationTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 val min = m.groupValues[2].toIntOrNull() ?: 0
                 if (h != null && h in 0..23 && min in 0..59) {
@@ -402,36 +463,48 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             hoursNotationWithAtRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = parseNumberWord(m.groupValues[1])
                 if (h != null && h in 0..23) {
                     detectedTime = resolveAmbiguousHour(h, 0, trimmed, now, detectedDate, logicalToday)
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             bare24hHoursNotationRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = parseNumberWord(m.groupValues[1])
                 if (h != null && h in 0..23) {
                     detectedTime = LocalTime.of(h, 0)
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             hundredTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = parseNumberWord(m.groupValues[1])
                 if (h != null && h in 0..23 && (h == 0 || h >= 13 || m.value.lowercase().startsWith("at ") || m.value.lowercase().contains("hour") || m.value.lowercase().contains("hr"))) {
                     detectedTime = resolveAmbiguousHour(h, 0, trimmed, now, detectedDate, logicalToday)
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             militaryFourDigitWithContextRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull()
                 val min = (m.groupValues[2].ifEmpty { m.groupValues[4] }).toIntOrNull()
                 if (h != null && min != null && h in 0..23 && min in 0..59) {
@@ -439,9 +512,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             bareMilitaryFourDigitRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 val min = m.groupValues[2].toIntOrNull()
                 if (h != null && min != null && h in 0..23 && min in 0..59) {
@@ -449,9 +525,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             dotTimeWithAtRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 val min = m.groupValues[2].toIntOrNull()
                 if (h != null && min != null && h in 0..23 && min in 0..59) {
@@ -459,9 +538,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             bare24hDotTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 val min = m.groupValues[2].toIntOrNull()
                 if (h != null && min != null && h in 0..23 && min in 0..59) {
@@ -469,9 +551,12 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             halfPastRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 detectedTime = parseRelativePastOrToMatch(
                     hourToken = m.groupValues[1],
                     meridiemToken = m.groupValues[2],
@@ -483,9 +568,12 @@ object NaturalDateParser {
                 )
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             quarterPastRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 detectedTime = parseRelativePastOrToMatch(
                     hourToken = m.groupValues[1],
                     meridiemToken = m.groupValues[2],
@@ -497,9 +585,12 @@ object NaturalDateParser {
                 )
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             quarterToRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 detectedTime = parseRelativePastOrToMatch(
                     hourToken = m.groupValues[1],
                     meridiemToken = m.groupValues[2],
@@ -511,27 +602,36 @@ object NaturalDateParser {
                 )
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             oClockTimeRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = parseNumberWord(m.groupValues[1])
                 if (h != null && h in 0..23) {
                     detectedTime = resolveAmbiguousHour(h, 0, trimmed, now, detectedDate, logicalToday)
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             timeHourOnlyWithAtRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = m.groupValues[1].toIntOrNull()
                 if (h != null && h in 0..23) {
                     detectedTime = resolveAmbiguousHour(h, 0, trimmed, now, detectedDate, logicalToday)
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             wordHourWithAtRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = parseNumberWord(m.groupValues[1])
                 val min = m.groupValues[2].takeIf { it.isNotBlank() }?.let(::parseMinuteWord) ?: 0
                 if (h != null && h in 0..23 && min in 0..59) {
@@ -539,34 +639,40 @@ object NaturalDateParser {
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             bareDateFollowedBy24HourRegex.find(trimmed)?.let { m ->
+                lastMatch = m.range
                 val h = parseNumberWord(m.groupValues[1])
                 if (h != null && h in 13..23) {
                     detectedTime = LocalTime.of(h, 0)
                 }
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
+        lastMatch = null
         if (detectedTime == null) {
             when {
-                Regex("""\bnoon\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+                Regex("""\bnoon\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) ->
                     detectedTime = LocalTime.of(12, 0)
-                Regex("""\bmidnight\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+                Regex("""\bmidnight\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) ->
                     detectedTime = LocalTime.of(0, 0)
-                Regex("""\b(?:in\s+the\s+)?morning\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+                Regex("""\b(?:in\s+the\s+)?morning\b""", RegexOption.IGNORE_CASE).recordPartOfDayIn(trimmed) ->
                     detectedTime = LocalTime.of(9, 0)
-                Regex("""\b(?:in\s+the\s+)?afternoon\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+                Regex("""\b(?:in\s+the\s+)?afternoon\b""", RegexOption.IGNORE_CASE).recordPartOfDayIn(trimmed) ->
                     detectedTime = LocalTime.of(14, 0)
-                Regex("""\b(?:in\s+the\s+)?evening\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+                Regex("""\b(?:in\s+the\s+)?evening\b""", RegexOption.IGNORE_CASE).recordPartOfDayIn(trimmed) ->
                     detectedTime = LocalTime.of(18, 0)
-                Regex("""\btonight\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+                Regex("""\btonight\b""", RegexOption.IGNORE_CASE).recordIn(trimmed) ->
                     detectedTime = LocalTime.of(20, 0)
             }
         }
+        if (detectedTime != null && timeSpan == null) timeSpan = lastMatch
 
-        val cleaned = cleanReminderTitle(trimmed)
+        val cleaned = cleanReminderTitle(removeSpans(trimmed, listOfNotNull(dateSpan, timeSpan)))
 
         return ParsedDateResult(
             cleanedText = cleaned.ifBlank { trimmed },
@@ -879,6 +985,52 @@ object NaturalDateParser {
             }
         }
         return null
+    }
+
+    /** Words that only glue a removed date/time to the rest of the sentence ("call mom at"). */
+    private val danglingScheduleWordRegex = Regex(
+        """(?:^|\s)(?:on|at|by|for|this|next|around|until|till|the)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Cuts the spoken date / time [spans] out of [text] and tidies the seams: doubled spaces,
+     * space before punctuation, dangling "at" / "on" and stray commas. Returns [text] unchanged
+     * when nothing would be left (a reminder that is only a date keeps its words).
+     */
+    internal fun removeSpans(text: String, spans: List<IntRange>): String {
+        if (spans.isEmpty()) return text
+        val keep = BooleanArray(text.length) { true }
+        spans.forEach { span ->
+            for (i in span.first.coerceAtLeast(0)..span.last.coerceAtMost(text.length - 1)) keep[i] = false
+        }
+        // Each kept piece, and whether a removed date/time came right after it.
+        val pieces = mutableListOf<Pair<String, Boolean>>()
+        val current = StringBuilder()
+        text.forEachIndexed { index, ch ->
+            if (keep[index]) {
+                current.append(ch)
+            } else if (current.isNotEmpty()) {
+                pieces += current.toString() to true
+                current.clear()
+            }
+        }
+        if (current.isNotEmpty()) pieces += current.toString() to false
+        val joined = pieces.joinToString(" ") { (piece, beforeRemoved) ->
+            if (!beforeRemoved) return@joinToString piece
+            // "call mom at [8 p.m.]" -> "call mom"; at most two glue words ("in the").
+            var p = piece.trimEnd()
+            repeat(2) { p = danglingScheduleWordRegex.replace(p, "").trimEnd() }
+            p
+        }
+        val tidy = joined
+            .replace(Regex("""\s+"""), " ")
+            .replace(Regex("""\s+([,.;:!?])"""), "$1")
+            .replace(Regex("""([,;:])(?:\s*[,;:])+"""), "$1")
+            .trim()
+            .trimStart { it in ",;:-–—" || it.isWhitespace() }
+            .trimEnd { it in ",;:-–—" || it.isWhitespace() }
+        return if (tidy.any { it.isLetterOrDigit() }) tidy else text
     }
 
     fun cleanReminderTitle(raw: String): String {

@@ -22,7 +22,7 @@ object NudgeKeywordModel {
     const val JOINER_FILE = "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
     const val TOKENS_FILE = "tokens.txt"
 
-    /** Our own keywords definition (one line, [KEYWORDS_FILE_LINE]); not part of the k2-fsa archive. */
+    /** Our own keywords definition ([KEYWORDS_FILE_CONTENT]); not part of the k2-fsa archive. */
     const val KEYWORDS_FILE = "nudge_keywords.txt"
 
     /**
@@ -47,8 +47,29 @@ object NudgeKeywordModel {
     const val KEYWORD_BOOST = 4.0f
     const val KEYWORD_THRESHOLD = 0.02f
 
-    val KEYWORDS_FILE_LINE: String =
-        "${KEYWORD_TOKENS.joinToString(" ")} :$KEYWORD_BOOST #$KEYWORD_THRESHOLD @NUDGE"
+    /** Boost / threshold of the soundalike lines: a little stricter than the real word. */
+    const val SOUNDALIKE_BOOST = 3.0f
+    const val SOUNDALIKE_THRESHOLD = 0.03f
+
+    /**
+     * Every way the spotter may hear the keyword, each as its exact bpe.model encoding. The small
+     * gigaspeech model often decodes a quick "nudge" as "notch" (▁NOT CH) or with a flattened
+     * vowel ("nodge", "nadge"), so those also fire the same @NUDGE stop. Mid-sentence false hits
+     * ("…a notch higher…") are still rejected by [dev.tehcmanmax.saynudge.domain.NudgeStopDecider],
+     * which discards any hit that is followed by more speech.
+     */
+    val KEYWORD_VARIANTS: List<KeywordVariant> = listOf(
+        KeywordVariant("nudge", KEYWORD_TOKENS, KEYWORD_BOOST, KEYWORD_THRESHOLD),
+        KeywordVariant("notch", listOf("▁NOT", "CH"), SOUNDALIKE_BOOST, SOUNDALIKE_THRESHOLD),
+        KeywordVariant("nodge", listOf("▁NO", "D", "GE"), SOUNDALIKE_BOOST, SOUNDALIKE_THRESHOLD),
+        KeywordVariant("nadge", listOf("▁NA", "D", "GE"), SOUNDALIKE_BOOST, SOUNDALIKE_THRESHOLD)
+    )
+
+    /** The primary "nudge" line. */
+    val KEYWORDS_FILE_LINE: String = KEYWORD_VARIANTS.first().fileLine
+
+    /** Exact content of [KEYWORDS_FILE]: one line per [KEYWORD_VARIANTS] entry, all `@NUDGE`. */
+    val KEYWORDS_FILE_CONTENT: String = KEYWORD_VARIANTS.joinToString("\n") { it.fileLine }
 
     /** Asset-relative path (as sherpa-onnx's AssetManager loader expects it) of [fileName]. */
     fun assetPath(fileName: String): String = "$ASSET_DIR/$fileName"
@@ -61,7 +82,7 @@ object NudgeKeywordModel {
         val vocabulary = tokensFileLines
             .mapNotNull { line -> line.trim().substringBeforeLast(' ', "").takeIf { it.isNotEmpty() } }
             .toSet()
-        return KEYWORD_TOKENS.all { it in vocabulary }
+        return KEYWORD_VARIANTS.all { variant -> variant.tokens.all { it in vocabulary } }
     }
 
     /**
@@ -82,10 +103,20 @@ object NudgeKeywordModel {
         val tokens = assets.readText(assetPath(TOKENS_FILE)) ?: return BundledKeywordModelStatus.MISSING_FILE
         if (!keywordTokensSupported(tokens.lines())) return BundledKeywordModelStatus.UNSUPPORTED_TOKENS
         val keywords = assets.readText(assetPath(KEYWORDS_FILE)) ?: return BundledKeywordModelStatus.MISSING_FILE
-        // The native spotter reads this asset; it must be exactly our validated keyword line.
-        if (keywords.trim() != KEYWORDS_FILE_LINE) return BundledKeywordModelStatus.KEYWORDS_MISMATCH
+        // The native spotter reads this asset; it must be exactly our validated keyword lines.
+        if (keywords.trim() != KEYWORDS_FILE_CONTENT) return BundledKeywordModelStatus.KEYWORDS_MISMATCH
         return BundledKeywordModelStatus.READY
     }
+}
+
+/** One spotter line: a spoken form of the keyword as BPE [tokens], reported as `@NUDGE`. */
+data class KeywordVariant(
+    val spoken: String,
+    val tokens: List<String>,
+    val boost: Float,
+    val threshold: Float
+) {
+    val fileLine: String get() = "${tokens.joinToString(" ")} :$boost #$threshold @NUDGE"
 }
 
 /** Result of [NudgeKeywordModel.checkBundledModel]. Only [READY] may reach native code. */
