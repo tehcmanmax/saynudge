@@ -52,13 +52,14 @@ class BundledNudgeKeywordModelTest {
     }
 
     @Test
-    fun keywordsAssetIsExactlyTheValidatedNudgeLine() {
+    fun keywordsAssetIsExactlyTheValidatedNudgeLines() {
         val text = BundledAssetsOnDisk.file(NudgeKeywordModel.KEYWORDS_FILE).readText(Charsets.UTF_8)
-        assertEquals(NudgeKeywordModel.KEYWORDS_FILE_LINE + "\n", text)
+        assertEquals(NudgeKeywordModel.KEYWORDS_FILE_CONTENT + "\n", text)
         assertEquals(
             listOf("NUDGE", "4.0", "0.02"),
-            listOf("@", ":", "#").map { marker -> text.trim().split(' ').first { it.startsWith(marker) }.drop(1) }
+            listOf("@", ":", "#").map { marker -> text.lines().first().split(' ').first { it.startsWith(marker) }.drop(1) }
         )
+        assertTrue(text.trim().lines().all { it.endsWith(" @NUDGE") })
     }
 
     @Test
@@ -104,8 +105,12 @@ class BundledNudgeKeywordModelTest {
             }
         }
 
-        val line = NudgeKeywordModel.KEYWORDS_FILE_LINE
+        val line = NudgeKeywordModel.KEYWORDS_FILE_CONTENT
         assertEquals(BundledKeywordModelStatus.READY, NudgeKeywordModel.checkBundledModel(fake(goodTokens, "$line\n")))
+        assertEquals(
+            BundledKeywordModelStatus.KEYWORDS_MISMATCH,
+            NudgeKeywordModel.checkBundledModel(fake(goodTokens, NudgeKeywordModel.KEYWORDS_FILE_LINE))
+        )
         assertEquals(
             BundledKeywordModelStatus.UNSUPPORTED_TOKENS,
             NudgeKeywordModel.checkBundledModel(fake(goodTokens.lines().filterNot { it.startsWith("GE ") }.joinToString("\n"), line))

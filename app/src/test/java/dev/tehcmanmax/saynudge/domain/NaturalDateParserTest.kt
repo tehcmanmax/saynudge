@@ -30,7 +30,7 @@ class NaturalDateParserTest {
         assertTrue(parsed.hasExplicitDate)
         assertEquals(LocalDate.of(2026, 12, 8), parsed.scheduledDate)
         assertEquals(LocalTime.of(15, 30), parsed.scheduledTime)
-        assertEquals("Call dentist tomorrow at 3:30 pm", parsed.cleanedText)
+        assertEquals("Call dentist", parsed.cleanedText)
     }
 
     @Test

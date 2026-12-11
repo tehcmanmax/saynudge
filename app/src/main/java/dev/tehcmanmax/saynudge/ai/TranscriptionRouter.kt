@@ -4,6 +4,7 @@ import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
 import dev.tehcmanmax.saynudge.domain.stripTrailingNudge
+import dev.tehcmanmax.saynudge.domain.withLowercaseMeridiem
 import dev.tehcmanmax.saynudge.network.OfflineModeBlockedException
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import okhttp3.OkHttpClient
@@ -29,6 +30,15 @@ class TranscriptionRouter(
         settings: AppSettings,
         now: ZonedDateTime,
         stripTrailingKeyword: Boolean = false
+    ): TranscriptionResult =
+        // Every engine's text is shown the same way: "8 p.m.", never "8 P.M." / "8 PM".
+        processAudioWithEngine(audioFile, settings, now, stripTrailingKeyword).withLowercaseMeridiem()
+
+    private suspend fun processAudioWithEngine(
+        audioFile: File,
+        settings: AppSettings,
+        now: ZonedDateTime,
+        stripTrailingKeyword: Boolean
     ): TranscriptionResult {
         offlineModeGate.setOffline(settings.offlineMode)
         if (offlineEngine is OnDeviceOfflineEngine) {

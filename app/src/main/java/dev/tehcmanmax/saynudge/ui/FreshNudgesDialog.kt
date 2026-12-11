@@ -34,6 +34,19 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.13.0",
+            newItems = listOf(
+                "Tap a reminder to read the whole note",
+                "Saved card shows when it was captured and when it's due",
+                "Settings ends with a link to the author's GitHub"
+            ),
+            fixedItems = listOf(
+                "Saying \"nudge\" stops recording more reliably",
+                "Times read \"8 p.m.\", not \"8 P.M.\"",
+                "Date and time no longer repeated in the note text"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.12.1",
             newItems = emptyList(),
             fixedItems = listOf(

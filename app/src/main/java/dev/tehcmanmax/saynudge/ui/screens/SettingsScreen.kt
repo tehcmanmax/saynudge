@@ -78,6 +78,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -97,6 +99,10 @@ import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
 
 /** Parakeetype by Christian Schabesberger (theScrabi), the voice-typing app Saynudge can hand audio to. */
 private const val PARAKEETYPE_GITHUB_URL = "https://github.com/theScrabi/Parakeetype"
+
+/** The author's GitHub profile, linked from the footer at the very end of Settings. */
+internal const val AUTHOR_GITHUB_URL = "https://github.com/tehcmanmax"
+internal const val AUTHOR_CREDIT_LABEL = "Made by tehcmanmax"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -965,6 +971,41 @@ fun SettingsScreen(
             ) {
                 Text("Visit Saynudge Landing Page")
             }
+            }
+        }
+
+        // 9. Author credit: the last thing in Settings, a quiet footer rather than another card.
+        item(key = "author_credit") {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) {
+                TextButton(
+                    onClick = { onOpenUrl(AUTHOR_GITHUB_URL) },
+                    modifier = Modifier.semantics {
+                        contentDescription = "$AUTHOR_CREDIT_LABEL, opens GitHub"
+                    }
+                ) {
+                    Text(
+                        text = AUTHOR_CREDIT_LABEL,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.textSecondary
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.OpenInNew,
+                        null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = "github.com/tehcmanmax",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary.copy(alpha = 0.7f)
+                )
             }
         }
 
