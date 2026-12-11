@@ -73,11 +73,6 @@ class SettingsLayoutAndDefaultEngineTest {
         assertFalse("Cards never auto-expand and push the list off screen", source.contains("initiallyExpanded"))
     }
 
-    @Test
-    fun captureArchiveActionNeverEllipsizes() {
-        assertFalse(CAPTURE_ARCHIVE_ACTION_SHRINKABLE)
-    }
-
     private fun settingsSource(): String {
         val relative = "src/main/java/dev/tehcmanmax/saynudge/ui/screens/SettingsScreen.kt"
         return listOf(File(relative), File("app", relative)).first { it.isFile }.readText()

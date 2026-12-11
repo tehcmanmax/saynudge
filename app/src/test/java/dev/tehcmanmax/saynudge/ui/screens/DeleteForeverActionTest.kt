@@ -2,6 +2,7 @@ package dev.tehcmanmax.saynudge.ui.screens
 
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -9,7 +10,7 @@ class DeleteForeverActionTest {
 
     @Test
     fun actionCopyIsExplicit() {
-        assertEquals("Delete forever", DELETE_FOREVER_CONTENT_DESCRIPTION)
+        assertEquals("Delete forever", SWIPE_DELETE_FOREVER_LABEL)
         assertEquals("Delete forever?", DELETE_FOREVER_DIALOG_TITLE)
         assertEquals("Delete", DELETE_FOREVER_CONFIRM_LABEL)
     }
@@ -20,6 +21,15 @@ class DeleteForeverActionTest {
         assertTrue(message.contains("\"Call dentist\""))
         assertTrue(message.contains("permanently"))
         assertTrue(message.contains("won't go to the Archive"))
+    }
+
+    @Test
+    fun archivedDialogDoesNotMentionSkippingTheArchive() {
+        val message = deleteForeverDialogMessage(reminder("Call dentist"), isArchived = true)
+        assertTrue(message.contains("\"Call dentist\""))
+        assertTrue(message.contains("permanently"))
+        assertTrue(message.contains("can't be undone"))
+        assertFalse(message.contains("won't go to the Archive"))
     }
 
     @Test
