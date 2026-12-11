@@ -12,15 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoDelete
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -44,11 +41,14 @@ import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalTime
 
+private val ARCHIVE_CARD_SHAPE = RoundedCornerShape(18.dp)
+
 internal const val ARCHIVE_SCREEN_TITLE = "Archive"
 internal const val ARCHIVE_SCREEN_SUBTITLE = "Auto-clears after 30 days"
 internal const val ARCHIVE_EMPTY_ACTION_LABEL = "Empty Archive"
 internal const val ARCHIVE_EMPTY_TITLE = "Archive is empty"
 internal const val ARCHIVE_EMPTY_DESCRIPTION = "Expired or completed reminders remain restorable here for 30 days."
+internal const val ARCHIVE_SWIPE_HINT = "Swipe left to restore, right to delete forever"
 internal const val ARCHIVE_EMPTY_DIALOG_TITLE = "Empty Archive Permanently?"
 internal const val ARCHIVE_EMPTY_DIALOG_BODY =
     "This immediately deletes all archived reminders and wipes their voice audio files from storage."
@@ -91,6 +91,13 @@ fun BinScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textSecondary
                 )
+                if (binnedReminders.isNotEmpty()) {
+                    Text(
+                        text = ARCHIVE_SWIPE_HINT,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
             }
 
             if (binnedReminders.isNotEmpty()) {
@@ -140,68 +147,49 @@ fun BinScreen(
                         ReminderLifecyclePolicy.daysUntilPurge(nowInstant, it)
                     } ?: ReminderLifecyclePolicy.BIN_RETENTION_DAYS
 
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = palette.surface),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .animateItem()
-                            .fillMaxWidth()
-                            .border(1.dp, palette.border, RoundedCornerShape(18.dp))
+                    // Swipe right-to-left restores, left-to-right deletes forever (see SwipeActionCard).
+                    SwipeActionCard(
+                        reminder = reminder,
+                        isArchived = true,
+                        shape = ARCHIVE_CARD_SHAPE,
+                        onArchiveOrRestore = { onRestore(reminder.id) },
+                        onDeleteForever = { onDeleteForever(reminder.id) },
+                        modifier = Modifier.animateItem()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = reminder.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = palette.textPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "${daysLeft}d left • ${formatDuration(reminder.audioDurationMs)} • ${formatRecordedAt(reminder.createdAtMillis)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.textSecondary
-                                    )
-                                }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = palette.surface),
+                            shape = ARCHIVE_CARD_SHAPE,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, palette.border, ARCHIVE_CARD_SHAPE)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = reminder.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = palette.textPrimary
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "${daysLeft}d left • ${formatDuration(reminder.audioDurationMs)} • ${formatRecordedAt(reminder.createdAtMillis)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = palette.textSecondary
+                                        )
+                                    }
 
-                                IconButton(onClick = { onPlayToggle(reminder) }) {
-                                    Icon(
-                                        imageVector = if (playingReminderId == reminder.id) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play audio",
-                                        tint = palette.secondary
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(onClick = { onRestore(reminder.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Restore,
-                                        contentDescription = null,
-                                        tint = palette.success,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Restore", color = palette.success)
-                                }
-                                TextButton(onClick = { onDeleteForever(reminder.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteForever,
-                                        contentDescription = null,
-                                        tint = palette.danger,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Delete Forever", color = palette.danger)
+                                    IconButton(onClick = { onPlayToggle(reminder) }) {
+                                        Icon(
+                                            imageVector = if (playingReminderId == reminder.id) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play audio",
+                                            tint = palette.secondary
+                                        )
+                                    }
                                 }
                             }
                         }

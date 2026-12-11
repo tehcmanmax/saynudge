@@ -11,7 +11,7 @@ import dev.tehcmanmax.saynudge.ui.screens.ARCHIVE_EMPTY_DIALOG_TITLE
 import dev.tehcmanmax.saynudge.ui.screens.ARCHIVE_EMPTY_TITLE
 import dev.tehcmanmax.saynudge.ui.screens.ARCHIVE_SCREEN_SUBTITLE
 import dev.tehcmanmax.saynudge.ui.screens.ARCHIVE_SCREEN_TITLE
-import dev.tehcmanmax.saynudge.ui.screens.CAPTURE_ARCHIVE_ACTION_LABEL
+import dev.tehcmanmax.saynudge.ui.screens.SWIPE_ARCHIVE_LABEL
 import dev.tehcmanmax.saynudge.ui.screens.captureHeaderSubtitle
 import dev.tehcmanmax.saynudge.ui.screens.formatCompactReminderTiming
 import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
@@ -128,7 +128,7 @@ class UiPolishAndArchiveCopyTest {
             "This immediately deletes all archived reminders and wipes their voice audio files from storage.",
             ARCHIVE_EMPTY_DIALOG_BODY
         )
-        assertEquals("Archive", CAPTURE_ARCHIVE_ACTION_LABEL)
+        assertEquals("Archive", SWIPE_ARCHIVE_LABEL)
         assertEquals("Reminder restored from Archive.", SaynudgeViewModel.RESTORED_FROM_ARCHIVE_MESSAGE)
         assertEquals(
             "04:00 reset check: 2 moved to Archive, 1 permanently purged.",
@@ -144,7 +144,7 @@ class UiPolishAndArchiveCopyTest {
             ARCHIVE_EMPTY_DESCRIPTION,
             ARCHIVE_EMPTY_DIALOG_TITLE,
             ARCHIVE_EMPTY_DIALOG_BODY,
-            CAPTURE_ARCHIVE_ACTION_LABEL,
+            SWIPE_ARCHIVE_LABEL,
             SaynudgeViewModel.RESTORED_FROM_ARCHIVE_MESSAGE
         )
         operationalArchiveStrings.forEach { text ->

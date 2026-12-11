@@ -29,8 +29,6 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -39,7 +37,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Card
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,7 +69,6 @@ import dev.tehcmanmax.saynudge.ui.components.VolumeTriggerStatusIndicator
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -324,170 +320,140 @@ private fun CapturedConfirmationCard(
     val palette = SaynudgeThemeDefaults.palette
     val reminder = banner.reminder
     val copyTranscript = rememberCopyTranscriptAction()
-    var confirmDelete by remember(reminder.id) { mutableStateOf(false) }
-    if (confirmDelete && onDeleteForever != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            containerColor = palette.surface,
-            title = { Text(DELETE_FOREVER_DIALOG_TITLE, color = palette.textPrimary) },
-            text = { Text(deleteForeverDialogMessage(reminder), color = palette.textSecondary) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDeleteForever()
-                }) {
-                    Text(DELETE_FOREVER_CONFIRM_LABEL, color = palette.danger)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
-                    Text("Cancel", color = palette.textSecondary)
-                }
-            }
-        )
-    }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = palette.surface),
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+    // Swipe right-to-left archives the take, left-to-right deletes it forever (see SwipeActionCard).
+    SwipeActionCard(
+        reminder = reminder,
+        isArchived = false,
+        shape = CAPTURED_CARD_SHAPE,
+        onArchiveOrRestore = onMoveToBin,
+        onDeleteForever = onDeleteForever
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Saved ✓",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.success
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = { copyTranscript(reminder) },
-                    contentPadding = COMPACT_ACTION_PADDING,
-                    modifier = Modifier.semantics { contentDescription = COPY_TRANSCRIPT_CONTENT_DESCRIPTION }
+        Card(
+            colors = CardDefaults.cardColors(containerColor = palette.surface),
+            shape = CAPTURED_CARD_SHAPE,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, palette.accent.copy(alpha = 0.55f), CAPTURED_CARD_SHAPE)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(15.dp)
+                    Text(
+                        text = "Saved ✓",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.success
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = COPY_TRANSCRIPT_ACTION_LABEL, color = palette.accent)
-                }
-                if (onRedo != null) {
-                    TextButton(onClick = onRedo, contentPadding = COMPACT_ACTION_PADDING) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = { copyTranscript(reminder) },
+                        contentPadding = COMPACT_ACTION_PADDING,
+                        modifier = Modifier.semantics { contentDescription = COPY_TRANSCRIPT_CONTENT_DESCRIPTION }
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Replay,
+                            imageVector = Icons.Rounded.ContentCopy,
                             contentDescription = null,
                             tint = palette.accent,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = CAPTURE_REDO_ACTION_LABEL, color = palette.accent)
+                        Text(text = COPY_TRANSCRIPT_ACTION_LABEL, color = palette.accent)
                     }
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            var titleExpanded by remember(reminder.id) { mutableStateOf(false) }
-            Text(
-                text = reminder.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = palette.textPrimary,
-                maxLines = if (titleExpanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis,
-                // A long note is cut at three lines; tap it to read the rest.
-                modifier = Modifier.clickable(
-                    onClickLabel = if (titleExpanded) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL
-                ) { titleExpanded = !titleExpanded }
-            )
-
-            // When it is due, then when it was said: both dates of the fleeting note at a glance.
-            Spacer(modifier = Modifier.height(6.dp))
-            CapturedDateLine(
-                icon = Icons.Rounded.Schedule,
-                text = formatScheduledFor(reminder)?.let { "$SCHEDULED_FOR_PREFIX $it" } ?: NOT_SCHEDULED_LABEL,
-                tint = palette.secondary
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            CapturedDateLine(
-                icon = Icons.Rounded.Mic,
-                text = "$CAPTURED_AT_PREFIX ${formatRecordedAt(reminder.createdAtMillis)}",
-                tint = palette.textSecondary
-            )
-
-            if (reminder.calendarEventId != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.CalendarMonth,
-                        contentDescription = null,
-                        tint = palette.success,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Synced to Calendar / DAVx5",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.success
-                    )
-                }
-            }
-
-            banner.warningMessage?.let { warning ->
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = warning,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.secondary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            // Compact Play/Stop · Share · Edit · Archive row: tight padding keeps all actions on one line
-            // on narrow 360dp screens. Archive never shrinks, so it always reads in full; the other
-            // labels ellipsize first if space still runs out.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CompactCardAction(
-                    icon = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    label = if (isPlaying) "Stop" else "Play",
-                    onClick = onPlay
-                )
-                CompactCardAction(icon = Icons.Rounded.Share, label = CAPTURE_SHARE_ACTION_LABEL, onClick = onShare)
-                CompactCardAction(icon = Icons.Rounded.Edit, label = "Edit", onClick = onEdit)
-                CompactCardAction(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = CAPTURE_ARCHIVE_ACTION_LABEL,
-                    onClick = onMoveToBin,
-                    tint = palette.danger,
-                    shrinkable = CAPTURE_ARCHIVE_ACTION_SHRINKABLE
-                )
-                if (onDeleteForever != null) {
-                    IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(32.dp)) {
+                    if (onRedo != null) {
+                        TextButton(onClick = onRedo, contentPadding = COMPACT_ACTION_PADDING) {
+                            Icon(
+                                imageVector = Icons.Rounded.Replay,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = CAPTURE_REDO_ACTION_LABEL, color = palette.accent)
+                        }
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteForever,
-                            contentDescription = DELETE_FOREVER_CONTENT_DESCRIPTION,
-                            tint = palette.danger,
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+
+                var titleExpanded by remember(reminder.id) { mutableStateOf(false) }
+                Text(
+                    text = reminder.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                    maxLines = if (titleExpanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    // A long note is cut at three lines; tap it to read the rest.
+                    modifier = Modifier.clickable(
+                        onClickLabel = if (titleExpanded) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL
+                    ) { titleExpanded = !titleExpanded }
+                )
+
+                // When it is due, then when it was said: both dates of the fleeting note at a glance.
+                Spacer(modifier = Modifier.height(6.dp))
+                CapturedDateLine(
+                    icon = Icons.Rounded.Schedule,
+                    text = formatScheduledFor(reminder)?.let { "$SCHEDULED_FOR_PREFIX $it" } ?: NOT_SCHEDULED_LABEL,
+                    tint = palette.secondary
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                CapturedDateLine(
+                    icon = Icons.Rounded.Mic,
+                    text = "$CAPTURED_AT_PREFIX ${formatRecordedAt(reminder.createdAtMillis)}",
+                    tint = palette.textSecondary
+                )
+
+                if (reminder.calendarEventId != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = palette.success,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Synced to Calendar / DAVx5",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.success
+                        )
+                    }
+                }
+
+                banner.warningMessage?.let { warning ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = warning,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.secondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                // Compact Play/Stop · Share · Edit row: tight padding keeps all actions on one line on
+                // narrow 360dp screens; labels ellipsize if space still runs out.
+                // Archive and delete forever are swipes, not buttons.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactCardAction(
+                        icon = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        label = if (isPlaying) "Stop" else "Play",
+                        onClick = onPlay
+                    )
+                    CompactCardAction(icon = Icons.Rounded.Share, label = CAPTURE_SHARE_ACTION_LABEL, onClick = onShare)
+                    CompactCardAction(icon = Icons.Rounded.Edit, label = "Edit", onClick = onEdit)
                 }
             }
         }
@@ -520,10 +486,7 @@ internal const val NOT_SCHEDULED_LABEL = "No date set"
 internal const val CAPTURED_AT_PREFIX = "Captured"
 
 internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
-internal const val CAPTURE_ARCHIVE_ACTION_LABEL = "Archive"
-
-/** The Archive action keeps its full label on the Capture card; only the other actions may ellipsize. */
-internal const val CAPTURE_ARCHIVE_ACTION_SHRINKABLE = false
+private val CAPTURED_CARD_SHAPE = RoundedCornerShape(20.dp)
 
 /** Discards (archives) the just-saved take and starts recording it again. */
 internal const val CAPTURE_REDO_ACTION_LABEL = "Redo"

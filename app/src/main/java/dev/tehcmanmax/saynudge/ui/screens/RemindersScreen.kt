@@ -3,12 +3,7 @@ package dev.tehcmanmax.saynudge.ui.screens
 import android.content.ClipData
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +28,6 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -55,14 +49,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,15 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,7 +81,6 @@ import dev.tehcmanmax.saynudge.domain.VoiceEditApplyResult
 import dev.tehcmanmax.saynudge.domain.VoiceEditDraft
 import dev.tehcmanmax.saynudge.domain.VoiceEditTarget
 import dev.tehcmanmax.saynudge.ui.VoiceEditUiState
-import dev.tehcmanmax.saynudge.ui.buzzHardwareConfirmation
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgePalette
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import java.time.Instant
@@ -104,13 +88,10 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 private val EDIT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
-private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.35f
-private const val SWIPE_FADE_START_FRACTION = 0.65f
 internal const val CLEAR_ALL_BUTTON_LABEL = "Clear All"
 internal const val SHARE_AUDIO_AND_TEXT_CONTENT_DESCRIPTION = "Share audio and text"
 internal const val EXPORT_ICS_CONTENT_DESCRIPTION = "Export .ics"
@@ -118,14 +99,16 @@ internal const val COPY_TRANSCRIPT_CONTENT_DESCRIPTION = "Copy transcript"
 internal const val COPY_TRANSCRIPT_ACTION_LABEL = "Copy"
 internal const val TRANSCRIPT_COPIED_NOTICE = "Transcript copied"
 private const val TRANSCRIPT_CLIP_LABEL = "Saynudge transcript"
-internal const val DELETE_FOREVER_CONTENT_DESCRIPTION = "Delete forever"
 internal const val DELETE_FOREVER_DIALOG_TITLE = "Delete forever?"
 internal const val DELETE_FOREVER_CONFIRM_LABEL = "Delete"
 
-/** Confirmation body for permanently deleting one active reminder (skips the Archive). */
-internal fun deleteForeverDialogMessage(reminder: ReminderEntity): String =
+/**
+ * Confirmation body for permanently deleting one reminder. Active ones skip the Archive;
+ * archived ones leave it for good.
+ */
+internal fun deleteForeverDialogMessage(reminder: ReminderEntity, isArchived: Boolean = false): String =
     "\"${reminder.title.trim().ifEmpty { "This reminder" }}\" and its voice audio will be deleted " +
-        "permanently. It won't go to the Archive and can't be undone."
+        if (isArchived) "permanently. This can't be undone." else "permanently. It won't go to the Archive and can't be undone."
 
 /** Full transcribed text; falls back to the title when no raw transcript was stored. Empty means nothing to copy. */
 internal fun resolveTranscriptCopyText(reminder: ReminderEntity): String =
@@ -173,18 +156,6 @@ internal fun shouldShowClearAllAction(reminders: List<ReminderEntity>): Boolean 
 internal fun clearAllButtonContentColor(palette: SaynudgePalette): Color =
     palette.accent
 
-internal fun isSwipeToFinishValue(value: SwipeToDismissBoxValue): Boolean =
-    value == SwipeToDismissBoxValue.EndToStart
-
-internal fun swipeCardAlpha(swipeFraction: Float): Float {
-    val clamped = swipeFraction.coerceIn(0f, 1f)
-    return if (clamped > SWIPE_FADE_START_FRACTION) {
-        ((1f - clamped) / (1f - SWIPE_FADE_START_FRACTION)).coerceIn(0f, 1f)
-    } else {
-        1f
-    }
-}
-
 @Composable
 fun RemindersScreen(
     reminders: List<ReminderEntity>,
@@ -202,7 +173,6 @@ fun RemindersScreen(
     onDeleteForever: (Long) -> Unit = {}
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    var pendingDelete by remember { mutableStateOf<ReminderEntity?>(null) }
     val sections = sectionReminders(reminders, sortOrder, todaySectionEndMillis(resetTime))
     val todayItems = sections.today
     val upcomingItems = sections.upcoming
@@ -300,7 +270,7 @@ fun RemindersScreen(
                             onShareReminder = { onShareReminder(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
                             onComplete = { onMoveToBin(reminder.id) },
-                            onDeleteForever = { pendingDelete = reminder },
+                            onDeleteForever = { onDeleteForever(reminder.id) },
                             modifier = Modifier.animateItem()
                         )
                     }
@@ -320,37 +290,13 @@ fun RemindersScreen(
                             onShareReminder = { onShareReminder(reminder) },
                             onShareIcs = { onShareIcs(reminder) },
                             onComplete = { onMoveToBin(reminder.id) },
-                            onDeleteForever = { pendingDelete = reminder },
+                            onDeleteForever = { onDeleteForever(reminder.id) },
                             modifier = Modifier.animateItem()
                         )
                     }
                 }
             }
         }
-    }
-
-    // Hide the dialog if the reminder disappears meanwhile (swiped done, expired, cleared).
-    val deleteTarget = pendingDelete?.takeIf { target -> reminders.any { it.id == target.id } }
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            containerColor = palette.surface,
-            title = { Text(DELETE_FOREVER_DIALOG_TITLE, color = palette.textPrimary) },
-            text = { Text(deleteForeverDialogMessage(target), color = palette.textSecondary) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDelete = null
-                    onDeleteForever(target.id)
-                }) {
-                    Text(DELETE_FOREVER_CONFIRM_LABEL, color = palette.danger)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }
 
@@ -421,57 +367,25 @@ private fun ActiveReminderCard(
     modifier: Modifier = Modifier
 ) {
     val palette = SaynudgeThemeDefaults.palette
-    val context = LocalContext.current
-    val density = LocalDensity.current
     val copyTranscript = rememberCopyTranscriptAction()
-    val currentOnComplete by rememberUpdatedState(onComplete)
     val timingText = formatCompactReminderTiming(reminder)
     val fullNote = fullNoteTextOrNull(reminder)
     var showFullNote by remember(reminder.id) { mutableStateOf(false) }
 
-    var hasCompleted by remember(reminder.id) { mutableStateOf(false) }
-    val dismissState = remember(reminder.id, density) {
-        SwipeToDismissBoxState(
-            initialValue = SwipeToDismissBoxValue.Settled,
-            density = density,
-            confirmValueChange = ::isSwipeToFinishValue,
-            positionalThreshold = { totalDistance -> totalDistance * SWIPE_DISMISS_THRESHOLD_FRACTION }
-        )
-    }
-
-    LaunchedEffect(dismissState.currentValue) {
-        if (isSwipeToFinishValue(dismissState.currentValue) && !hasCompleted) {
-            hasCompleted = true
-            context.buzzHardwareConfirmation()
-            currentOnComplete()
-        }
-    }
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
-        gesturesEnabled = !hasCompleted,
-        modifier = modifier.fillMaxWidth(),
-        backgroundContent = {
-            SwipeDoneBackground(dismissState = dismissState)
-        }
+    // Swipe right-to-left archives, left-to-right deletes forever (see SwipeActionCard).
+    SwipeActionCard(
+        reminder = reminder,
+        isArchived = false,
+        shape = CARD_SHAPE,
+        onArchiveOrRestore = onComplete,
+        onDeleteForever = onDeleteForever,
+        modifier = modifier
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = palette.surface),
             shape = CARD_SHAPE,
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = when {
-                        isSwipeToFinishValue(dismissState.currentValue) -> 0f
-                        isSwipeToFinishValue(dismissState.dismissDirection) && size.width > 0f -> {
-                            val fraction = (abs(dismissState.requireOffset()) / size.width).coerceIn(0f, 1f)
-                            swipeCardAlpha(fraction)
-                        }
-                        else -> 1f
-                    }
-                }
                 .border(1.dp, palette.border.copy(alpha = 0.65f), CARD_SHAPE)
                 .clip(CARD_SHAPE)
                 // Tap the card to read the whole note inline; tap again to fold it.
@@ -479,18 +393,6 @@ private fun ActiveReminderCard(
                     enabled = fullNote != null,
                     onClickLabel = if (showFullNote) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL
                 ) { showFullNote = !showFullNote }
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(label = "Mark done") {
-                            if (!hasCompleted) {
-                                hasCompleted = true
-                                context.buzzHardwareConfirmation()
-                                currentOnComplete()
-                            }
-                            true
-                        }
-                    )
-                }
         ) {
             Column(
                 modifier = Modifier
@@ -646,79 +548,8 @@ private fun ActiveReminderCard(
                                 modifier = Modifier.size(17.dp)
                             )
                         }
-                        IconButton(onClick = onDeleteForever, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteForever,
-                                contentDescription = DELETE_FOREVER_CONTENT_DESCRIPTION,
-                                tint = palette.danger,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SwipeDoneBackground(dismissState: SwipeToDismissBoxState) {
-    val palette = SaynudgeThemeDefaults.palette
-    val isSwipingLeft = isSwipeToFinishValue(dismissState.dismissDirection) ||
-        isSwipeToFinishValue(dismissState.currentValue)
-    val isPastThreshold = isSwipeToFinishValue(dismissState.targetValue) ||
-        isSwipeToFinishValue(dismissState.currentValue)
-
-    val backgroundColor by animateColorAsState(
-        targetValue = when {
-            !isSwipingLeft -> Color.Transparent
-            isPastThreshold -> palette.accent
-            else -> palette.accentSoft
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "swipeDoneBg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isPastThreshold) palette.onAccent else palette.accent,
-        animationSpec = tween(durationMillis = 160),
-        label = "swipeDoneFg"
-    )
-    val checkScale by animateFloatAsState(
-        targetValue = if (isPastThreshold) 1.15f else 0.92f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "swipeDoneCheckScale"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(CARD_SHAPE)
-            .background(backgroundColor)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        if (isSwipingLeft) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Done",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .scale(checkScale)
-                )
             }
         }
     }
