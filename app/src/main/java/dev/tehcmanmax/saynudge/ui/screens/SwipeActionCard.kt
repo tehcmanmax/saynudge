@@ -17,20 +17,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,7 +48,6 @@ import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.ui.buzzHardwareConfirmation
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
 import kotlin.math.abs
-import kotlinx.coroutines.launch
 
 private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.35f
 private const val SWIPE_FADE_START_FRACTION = 0.65f
@@ -65,7 +61,7 @@ internal enum class CardSwipeAction { ARCHIVE, RESTORE, DELETE_FOREVER }
 
 /**
  * Right-to-left archives a note, or restores it when it is already in the Archive.
- * Left-to-right deletes it forever (after a confirmation). Same rule on every tab.
+ * Left-to-right deletes it forever at once (an Undo snackbar follows). Same rule on every tab.
  */
 internal fun swipeActionFor(value: SwipeToDismissBoxValue, isArchived: Boolean): CardSwipeAction? =
     when (value) {
@@ -91,8 +87,7 @@ internal fun swipeCardAlpha(swipeFraction: Float): Float {
 
 /**
  * Wraps a reminder card with the app-wide swipe gestures (see [swipeActionFor]). Archive and
- * restore fire as soon as the swipe lands; delete forever first asks for confirmation and
- * slides the card back if cancelled. TalkBack gets the same actions as custom actions.
+ * restore fire as soon as the swipe lands; delete forever does too, with Undo offered in a snackbar. TalkBack gets the same actions as custom actions.
  *
  * [onDeleteForever] null disables the left-to-right swipe.
  */
@@ -108,11 +103,9 @@ internal fun SwipeActionCard(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val currentArchiveOrRestore by rememberUpdatedState(onArchiveOrRestore)
     val currentDeleteForever by rememberUpdatedState(onDeleteForever)
     var hasActed by remember(reminder.id) { mutableStateOf(false) }
-    var confirmDelete by remember(reminder.id) { mutableStateOf(false) }
 
     val dismissState = remember(reminder.id, density) {
         SwipeToDismissBoxState(
@@ -129,41 +122,20 @@ internal fun SwipeActionCard(
         currentArchiveOrRestore()
     }
 
+    fun deleteForever() {
+        if (hasActed) return
+        val delete = currentDeleteForever ?: return
+        hasActed = true
+        context.buzzHardwareConfirmation()
+        delete()
+    }
+
     LaunchedEffect(dismissState.currentValue) {
         when (swipeActionFor(dismissState.currentValue, isArchived)) {
             CardSwipeAction.ARCHIVE, CardSwipeAction.RESTORE -> archiveOrRestore()
-            CardSwipeAction.DELETE_FOREVER -> if (!hasActed) confirmDelete = true
+            CardSwipeAction.DELETE_FOREVER -> deleteForever()
             null -> Unit
         }
-    }
-
-    if (confirmDelete && onDeleteForever != null) {
-        val palette = SaynudgeThemeDefaults.palette
-        val cancel = {
-            confirmDelete = false
-            scope.launch { dismissState.reset() }
-            Unit
-        }
-        AlertDialog(
-            onDismissRequest = cancel,
-            containerColor = palette.surface,
-            title = { Text(DELETE_FOREVER_DIALOG_TITLE, color = palette.textPrimary) },
-            text = { Text(deleteForeverDialogMessage(reminder, isArchived), color = palette.textSecondary) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    hasActed = true
-                    currentDeleteForever?.invoke()
-                }) {
-                    Text(DELETE_FOREVER_CONFIRM_LABEL, color = palette.danger)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = cancel) {
-                    Text("Cancel", color = palette.textSecondary)
-                }
-            }
-        )
     }
 
     val primaryLabel = swipeActionLabel(
@@ -174,7 +146,7 @@ internal fun SwipeActionCard(
         state = dismissState,
         enableDismissFromStartToEnd = onDeleteForever != null,
         enableDismissFromEndToStart = true,
-        gesturesEnabled = !hasActed && !confirmDelete,
+        gesturesEnabled = !hasActed,
         modifier = modifier
             .fillMaxWidth()
             .semantics {
@@ -182,8 +154,7 @@ internal fun SwipeActionCard(
                     add(CustomAccessibilityAction(label = primaryLabel) { archiveOrRestore(); true })
                     if (onDeleteForever != null) {
                         add(CustomAccessibilityAction(label = SWIPE_DELETE_FOREVER_LABEL) {
-                            if (!hasActed) confirmDelete = true
-                            true
+                            deleteForever(); true
                         })
                     }
                 }

@@ -162,6 +162,7 @@ class HomeActivity : ComponentActivity() {
             val calendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
             val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
             val clearAllSnackbar by viewModel.clearAllSnackbarEvent.collectAsStateWithLifecycle()
+            val deleteUndo by viewModel.deleteUndoEvent.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             val tabStateHolder = rememberSaveableStateHolder()
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
@@ -201,6 +202,19 @@ class HomeActivity : ComponentActivity() {
                 statusMsg?.let {
                     snackbarHostState.showSnackbar(it)
                     viewModel.consumeStatusMessage()
+                }
+            }
+            LaunchedEffect(deleteUndo?.eventId) {
+                deleteUndo?.let { event ->
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = event.message,
+                        actionLabel = event.actionLabel,
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.undoDeleteForever(event.reminderId)
+                    }
                 }
             }
             LaunchedEffect(clearAllSnackbar?.eventId) {
