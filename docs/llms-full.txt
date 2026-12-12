@@ -1,117 +1,128 @@
-# Saynudge — Complete Reference for Search Engines & AI Assistants
+# Saynudge: full reference
 
 Tagline: get a gentle nudge when it's time
-Canonical Website: https://tehcmanmax.github.io/saynudge/
-Source Code: https://github.com/tehcmanmax/saynudge
-Latest Release: https://github.com/tehcmanmax/saynudge/releases/latest (v0.2.6)
-Obtainium 1-Click Import: https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge
+Website: https://tehcmanmax.github.io/saynudge/
+Source code: https://github.com/tehcmanmax/saynudge
+Latest release: https://github.com/tehcmanmax/saynudge/releases/latest
+Obtainium import: https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https%3A%2F%2Fgithub.com%2Ftehcmanmax%2Fsaynudge
 License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
-Platform: Android 8.0+ (API 26+, compiled against API 36), native Kotlin + Jetpack Compose + Material 3
-Price: 100% Free & Open Source (no subscription, no ads, no in-app purchases, no account required)
+Platform: Android 8.0 or later (API 26 or later, compiled against API 36), Kotlin, Jetpack Compose, Material 3
+Price: free. No subscription, ads, in-app purchases or account.
 
 ---
 
-## Executive Summary
+## Summary
 
-Saynudge is an **ADHD-friendly**, privacy-first, open-source Android voice reminder application built for instantaneous eyes-free capture directly over the lock screen and even while the screen is turned off — **get a gentle nudge when it's time**. There is no other Android application that combines:
+Saynudge is an open-source Android voice reminder app for people with ADHD. It is built around one problem. A thought comes up, and by the time you have unlocked the phone and read a notification, you have forgotten it. Saynudge lets you record the thought with the hardware volume keys from the lock screen, even with the screen off.
 
-1. **Physical hardware-button capture (`Volume Up + Volume Down`) even with the screen off**: Wakes the display over the lock screen when media is idle, starts recording immediately with zero on-screen start buttons and a centered `×` finish button, and avoids home-screen distraction loops.
-2. **Voice-editable reminders**: Per-field microphone buttons for **Task**, **Date**, and **Time** plus a **Dictate all** mode inside the Edit dialog, honoring Offline Mode and leaving the original saved `.wav` audio untouched.
-3. **Choice of generous free cloud AI OR true zero-byte local offline Sherpa-ONNX neural speech recognition** (Moonshine v2, NVIDIA Parakeet 110M & TDT v3, OpenAI Whisper, SenseVoice Small) enforced by a network-layer HTTP kill-switch.
-4. **Guilt-free customizable daily reset (default 04:00 AM)** that sweeps expired reminders and audio into a **30-day playable, restorable Archive** before permanently wiping both database rows and `.wav` files from disk.
-5. **Opt-in DAVx5 / CalDAV native calendar sync**, RFC 5545 `.ics` export, de-Googled exact `AlarmClock` delivery, resizable home-screen widget, and strict FOSS privacy guarantees (`allowBackup="false"`, zero analytics/telemetry, zero Google Play Services dependency, Obtainium-native updates).
+Five things set it apart:
+
+1. Capture with Volume Up and Volume Down, even with the screen off. There is no on-screen start button. A centered `×` button finishes the recording.
+2. Reminders can be edited by voice, field by field or all at once.
+3. Speech recognition runs on the phone by default with Sherpa-ONNX models, and an HTTP block on all network traffic guarantees nothing is sent. An optional online mode uses free cloud tiers or a self-hosted server.
+4. A daily reset, at 4:00 AM by default, moves expired reminders to a 30-day Archive. There you can replay or restore them before Saynudge deletes them.
+5. Optional calendar sync through Android's calendar provider, including DAVx5. Also `.ics` export, exact alarms without Google services, home-screen widgets, `allowBackup="false"`, no analytics and updates through Obtainium.
 
 ---
 
-## Why Nothing Similar Exists — Feature Comparison Matrix
+## Comparison with other apps
 
-| Capability | Saynudge (GPL-3.0) | Google Assistant / Keep | Commercial Voice Capture (Braintoss, AudioPen, Otter) | Standard To-Do Apps (Todoist, TickTick) | Stock Voice Recorder Apps |
+| Capability | Saynudge (GPL-3.0) | Google Assistant / Keep | Voice capture apps (Braintoss, AudioPen, Otter) | To-do apps (Todoist, TickTick) | Stock voice recorders |
 |---|---|---|---|---|---|
-| Screen-off & lock-screen capture via physical `Vol+` + `Vol−` | **Yes (Hardware-only, wakes screen, yields to music)** | No (requires wake word / unlock) | No (requires unlock + tap) | No (requires unlock + multiple taps) | No |
-| Works 100% offline with zero Google Play Services (GrapheneOS / CalyxOS) | **Yes (Sherpa-ONNX neural models + HTTP kill-switch)** | No | No (cloud-dependent) | Partial (no offline STT) | Audio only (no STT or reminders) |
-| Free AI speech-to-text + natural-language date parsing (no subscription) | **Yes (Groq Free 8 hrs/day, Gemini Free, Self-Hosted Whisper/Ollama)** | Cloud account required | Paid subscription for full features | Paid subscription for reminders/AI | No |
-| ADHD-friendly daily reset (customizable, default 04:00 AM) + 30-day Archive | **Yes (audio + text archived then securely wiped)** | No | No | No (stale overdue task accumulation) | No |
-| Native DAVx5 / Nextcloud CalDAV sync without sharing credentials | **Yes (opt-in `CalendarContract` + `.ics`)** | No (Google ecosystem only) | No | Proprietary sync / paid calendar | No |
-| Zero ads, zero analytics, zero accounts, open source | **Yes (GPL-3.0, auditable manifest)** | No | No | No | Varies |
+| Capture from the lock screen with the screen off, using `Vol+` and `Vol−` | Yes. Only the hardware keys start it. It wakes the screen and turns itself off while music plays | No. Needs a wake word or unlock | No. Needs unlock and a tap | No. Needs unlock and several taps | No |
+| Works offline without Google Play Services (GrapheneOS, CalyxOS) | Yes. Sherpa-ONNX models plus an HTTP block on all network traffic | No | No. Cloud only | Partly. No offline speech-to-text | Audio only, no transcription or reminders |
+| Free speech-to-text and date parsing without a subscription | Yes. On the phone, or with Groq, Gemini or a self-hosted server | Needs a Google account | Subscription for full features | Subscription for reminders and AI | No |
+| Daily reset and 30-day Archive | Yes. Audio and text are archived, then deleted | No | No | No. Overdue tasks pile up | No |
+| DAVx5 / Nextcloud CalDAV sync without sharing credentials | Yes. Opt-in `CalendarContract` sync and `.ics` | No. Google only | No | Own sync, sometimes paid | No |
+| No ads, analytics or accounts, open source | Yes. GPL-3.0, manifest open to audit | No | No | No | Varies |
 
 ---
 
-## Detailed Feature Architecture
+## How it works
 
-### 1. ADHD-Friendly Screen-Off & Lock-Screen Capture (`Volume Up + Volume Down`)
-- Pressing physical **Volume Up + Volume Down simultaneously**—even while the phone is locked with the **screen turned off** (when no music/media is actively playing)—wakes the display with a bounded wake lock, opens `LockScreenCaptureActivity` (`showWhenLocked`, `turnScreenOn`), and immediately begins recording 16 kHz PCM WAV audio while displaying a real-time perceptual-dBFS moving voice-wave ribbon and a centered **`×`** finish button.
-- Pressing **Volume Up + Volume Down** again (or tapping **`×`**) stops recording synchronously, releases the microphone, transcribes speech, extracts any spoken date/time, and schedules an exact reminder notification.
-- Whenever music, podcasts, or media are actively playing (`AudioManager.isMusicActive`), the screen-off listener yields immediately so normal hardware volume keys are never hijacked.
-- Zero on-screen start buttons prevent accidental taps in pockets, while walking, driving, or waking up in the dark.
-- Powered by `VolumeShortcutAccessibilityService`, explicitly configured with `android:canRetrieveWindowContent="false"`, `android:canRequestFilterKeyEvents="true"`, and `android:accessibilityFlags="flagRequestFilterKeyEvents"` — Android prevents the service from inspecting any text or UI on screen.
+### 1. Lock-screen and screen-off capture with Volume Up and Volume Down
 
-### 2. Voice-Editable Reminders (`EditReminderDialog`)
-- Every reminder's **Edit Reminder** dialog includes per-field tap-to-record microphone icons for **Task**, **Date**, and **Time**, plus a **Dictate all** button.
-- Dictation records to a temporary `.wav` file that is immediately deleted after transcription or cancellation—never overwriting or altering the reminder's original saved voice clip.
-- All voice edits route through `TranscriptionRouter`, strictly enforcing Offline Mode (`OfflineGuardInterceptor` 0 outbound bytes).
+- Pressing both volume keys together, even with the phone locked and the screen off, wakes the display with a time-limited wake lock. It opens `LockScreenCaptureActivity` (`showWhenLocked`, `turnScreenOn`) and starts recording 16 kHz PCM WAV audio. The screen shows a live voice waveform and a centered `×` finish button.
+- Pressing both keys again, tapping `×` or saying "nudge" at the end stops the recording and releases the microphone. Saynudge then transcribes the speech, extracts any spoken date or time and schedules an exact reminder.
+- While music, podcasts or other media play (`AudioManager.isMusicActive`), the screen-off listener turns itself off, so the volume keys keep working normally.
+- Because there is no on-screen start button, nothing starts recording by accident in a pocket, while walking or when fumbling for the phone in the dark.
+- `VolumeShortcutAccessibilityService` declares `android:canRetrieveWindowContent="false"`, `android:canRequestFilterKeyEvents="true"` and `android:accessibilityFlags="flagRequestFilterKeyEvents"`. Android therefore stops it from seeing any text or UI on screen.
+- A one-tap Record widget on the home screen starts recording the same way. Audio files can also be imported or shared to Saynudge for transcription.
 
-### 3. Dual-Engine AI & True 100% Offline Neural Speech Recognition
-Saynudge provides a clean **Online | Offline** segmented Connection control in Settings (default **Online**) and a subtle `Online` / `Offline` status indicator on the Capture screen:
+### 2. Editing reminders by voice (`EditReminderDialog`)
 
-- **Online Engines (Bring Your Own Free Key or Self-Hosted Endpoint):**
-  - **Groq Free Tier (Default):** Uses `whisper-large-v3-turbo` for fast multilingual transcription and `llama-3.3-70b-versatile` for structured date/time extraction. Groq offers up to **8 hours of audio / 2,000 requests per day free** with no credit card required.
-  - **Google AI Studio Gemini Free Tier:** Dynamically queries `/v1beta/models` to auto-discover the best active `generateContent` Flash model for the user's API key (automatically cascading past retired/404 model names), includes an optional model override and an in-app **Test Key** verification button.
-  - **Custom OpenAI-Compatible Server:** Point Saynudge at your own self-hosted Faster-Whisper / Whisper.cpp / LocalAI / Ollama / vLLM server on your LAN or Tailscale VPN.
-- **Offline Engine (True Zero-Byte Kill-Switch + Sherpa-ONNX):**
-  - When **Offline** is selected, `OfflineGuardInterceptor` blocks every outbound HTTP request across every OkHttp client (`0 bytes` guaranteed to leave the device).
-  - **Built-in Sherpa-ONNX Neural Models:** One-tap in-app download of modern quantized on-device models: **Moonshine v2 Tiny (~29 MB)**, **Moonshine v2 Base (EN/ES/UK)**, **NVIDIA Parakeet 110M (EN)**, **NVIDIA Parakeet TDT v3 (25 EU languages)**, **OpenAI Whisper Tiny/Base (99 languages)**, and **SenseVoice Small (EN/ZH/JA/KO)**. Requires zero Google Play Services and works fully offline on GrapheneOS, CalyxOS, LineageOS, and stock Android.
-  - **Local Deterministic Date/Time Parser:** Accurately parses natural spoken phrases including 12h/24h/EU formats ("at 5pm", "at 17", "at seventeen", "at 17 hours", "17.00", "17h30", "um 17 Uhr", "half past five", "tomorrow at 9", "in 20 minutes", ISO dates) locally on device.
+- The edit dialog has a microphone button for each of Task, Date and Time, plus a Dictate all button.
+- Dictation records to a temporary `.wav` file, which Saynudge deletes right after transcription or when you cancel. The reminder's original recording stays untouched.
+- Voice edits go through `TranscriptionRouter`, so Offline Mode applies to them too.
 
-### 4. Customizable Daily Reset (Default 04:00 AM) & 30-Day Playable Archive
-- Every day resets cleanly at **04:00 AM** by default—or any custom hour and minute chosen in **Settings → Daily Reset Time** (so late-night notes spoken at 1:30 AM do not vanish at midnight).
-- **Spoken thought with no date:** Stored with both transcribed text and playable `.wav` audio until the next daily reset.
-- **Spoken reminder with a date/time:** Fires an exact `AlarmClock` notification with **Done ✓**, **+15m**, and **+1h** actions, and stays active through that date plus until the next morning's reset time.
-- **Playable Archive & Secure Disk Wipe:** At reset time, expired items move cleanly into the **Archive**, where users can replay original audio or restore them in one tap. After **30 days** in the Archive, Saynudge permanently deletes both the Room SQLite record and the `.wav` audio file from internal storage.
+### 3. Speech recognition
 
-### 5. Opt-In DAVx5 / CalDAV Synchronization & `.ics` Export
-- Integrates natively with Android's `CalendarContract` provider (permissions requested only if enabled).
-- Highlights **DAVx5** accounts so reminders sync seamlessly to **Nextcloud, Radicale, Baikal, Fastmail, Synology, or any CalDAV server** without Saynudge ever asking for server URLs, usernames, or passwords.
-- Supports one-tap standard RFC 5545 `.ics` export for any reminder.
+Settings has a Speech Recognition section. The on-device engine is the default since v0.14. Installs that already had a Groq key saved keep Groq.
 
-### 6. Design, Themes, Widget & Distribution
-- Native **Kotlin + Jetpack Compose + Material 3** architecture (no Electron/WebView bloat).
-- Minimalistic resizable Home-Screen Tasks Widget with zero polling drain.
-- 12 user-selectable live themes, each with a matching app icon. Dark: **Amethyst Purple** (default), **Midnight Indigo**, **Emerald Noir**, **Crimson Velvet**, **OLED Monochrome**, **Ocean Depths**, **Sunset Ember**, **Cyber Lime**. Light: **Daylight Lavender**, **Arctic Day**, **Sakura Blush**, **Mint Breeze**. All use high-contrast theme-accent navigation badges.
-- Distributed via **GitHub Releases** with first-class **Obtainium** 1-click import (`obtainium://add/https://github.com/tehcmanmax/saynudge`) and pre-configured `obtainium.json` (`saynudge-v*.apk`).
+- **On the phone (Sherpa-ONNX).**
+  - Models download inside the app: Moonshine v2 Tiny (about 29 MB), Moonshine v2 Base (English, Spanish, Ukrainian), NVIDIA Parakeet 110M (English), NVIDIA Parakeet TDT v3 and Parakeet Ultra (25 European languages), OpenAI Whisper Tiny and Base (99 languages) and SenseVoice Small (English, Chinese, Japanese, Korean).
+  - Silero voice activity detection trims silence before transcription.
+  - With Offline Mode on, `OfflineGuardInterceptor` blocks every outgoing HTTP request from every OkHttp client, so no bytes leave the device.
+  - A local parser reads spoken dates and times in 12-hour, 24-hour and European formats, for example "at 5pm", "at 17", "17.00", "17h30", "um 17 Uhr", "half past five", "tomorrow at 9", "in 20 minutes" and ISO dates.
+- **Parakeetype.** If the Parakeetype keyboard app is installed (Android 13+), Saynudge can use the model Parakeetype already has loaded instead of loading its own.
+- **Online, with your own key or server.**
+  - Groq free tier: `whisper-large-v3-turbo` for transcription and `llama-3.3-70b-versatile` for extracting dates. Groq's free tier allows up to 8 hours of audio and 2,000 requests a day without a credit card.
+  - Gemini from Google AI Studio: Saynudge queries `/v1beta/models` to find a working Flash model for your key and skips retired model names. You can override the model, and a Test Key button checks the key.
+  - Any OpenAI-compatible server, such as Faster-Whisper, Whisper.cpp, LocalAI, Ollama or vLLM, on your network or over Tailscale.
 
----
+### 4. Daily reset and Archive
 
-## Privacy & Android Manifest Permission Audit
+- Each day ends at 4:00 AM by default, or at any time you set under Daily Reset in Settings. A note spoken at 1:30 AM therefore doesn't disappear at midnight.
+- A recording without a date keeps its text and audio until the next daily reset.
+- A recording with a date fires an exact `AlarmClock` notification with Done ✓, +15m and +1h buttons. It stays on the list until the reset after that date.
+- At the reset, expired reminders move to the Archive. There you can replay the recording or restore the reminder. After 30 days Saynudge deletes the Room database row and the `.wav` file. Swiping a card archives, restores or deletes it, and a temporary Undo appears after a delete.
 
-- `RECORD_AUDIO`: Required for voice capture, live waveform rendering, and optional voice editing.
-- `POST_NOTIFICATIONS`: Required on Android 13+ to deliver exact reminder nudges.
-- `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` / `RECEIVE_BOOT_COMPLETED` / `WAKE_LOCK`: Exact scheduled notifications that wake Doze and survive reboots, plus bounded screen wake on screen-off hardware chord.
-- `INTERNET`: Strictly gated by the user's Online/Offline selection (`OfflineGuardInterceptor` blocks all traffic when Offline).
-- `READ_CALENDAR` / `WRITE_CALENDAR`: Strictly opt-in; only requested if Calendar / DAVx5 sync is enabled.
-- **Never requested / absent:** `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `READ_CONTACTS`, `READ_SMS`, `READ_PHONE_STATE`, analytics SDKs, ad SDKs, Firebase/Crashlytics, Google Play Services telemetry.
-- `android:allowBackup="false"`: Prevents unencrypted cloud backup leakage of voice notes or API keys.
+### 5. Calendar sync and `.ics` export
+
+- Sync uses Android's `CalendarContract` provider. Saynudge asks for calendar permissions only when you turn sync on.
+- It lists DAVx5 accounts, so reminders reach Nextcloud, Radicale, Baikal, Fastmail, Synology or any CalDAV server. Saynudge never asks for server addresses, usernames or passwords.
+- Any reminder can be exported as a standard RFC 5545 `.ics` file.
+
+### 6. Design and distribution
+
+- Native Kotlin, Jetpack Compose and Material 3, with no WebView.
+- Resizable home-screen widgets: a task list that follows the sort order chosen in the app, and a one-tap Record widget. Neither polls in the background.
+- 12 themes, each with a matching app icon. Dark: Amethyst Purple (default), Midnight Indigo, Emerald Noir, Crimson Velvet, OLED Monochrome, Ocean Depths, Sunset Ember and Cyber Lime. Light: Daylight Lavender, Arctic Day, Sakura Blush and Mint Breeze.
+- Released on GitHub Releases, with an Obtainium import link (`obtainium://add/https://github.com/tehcmanmax/saynudge`) and a ready `obtainium.json` (`saynudge-v*.apk`).
 
 ---
 
-## Frequently Asked Questions (FAQ)
+## Permissions
 
-### Is Saynudge good for ADHD or quick eyes-free thought capture?
-Yes. Saynudge is built around practical ADHD-friendly workflows: many users lose thoughts in the 5–10 seconds spent unlocking a phone, navigating past notifications, and typing. Squeezing **Volume Up + Volume Down**—even with the screen off—captures a thought in under two seconds without screen distractions, voice editing lets you tweak reminders effortlessly, and the daily reset + 30-day **Archive** keeps your reminder list calm and uncluttered so you get a gentle nudge when it's time.
+- `RECORD_AUDIO`: voice capture, the live waveform and voice editing.
+- `POST_NOTIFICATIONS`: needed on Android 13+ to show reminders.
+- `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`: exact reminders that wake the phone from Doze and survive reboots, and the short screen wake after the volume-key shortcut.
+- `INTERNET`: used only in online mode. `OfflineGuardInterceptor` blocks all traffic in Offline Mode.
+- `READ_CALENDAR`, `WRITE_CALENDAR`: requested only if you turn on calendar sync.
+- Never requested: `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `READ_CONTACTS`, `READ_SMS`, `READ_PHONE_STATE`. The app contains no analytics SDKs, ad SDKs, Firebase, Crashlytics or Google Play Services.
+- `android:allowBackup="false"`: keeps voice notes and API keys out of unencrypted cloud backups.
 
-### What makes Saynudge different from Google Assistant, Google Keep, Todoist, or Braintoss?
-Saynudge is the only open-source Android app purpose-built for **hardware-only screen-off & lock-screen capture (`Volume Up + Volume Down`)** with **zero on-screen start buttons**, **voice-editable reminders**, **true zero-byte offline Sherpa-ONNX neural transcription**, **generous free AI keys (Groq/Gemini/self-hosted)**, a **customizable daily reset + 30-day playable Archive**, and **native DAVx5 CalDAV sync**—with zero subscription and zero telemetry.
+---
 
-### Can I record a voice reminder without unlocking my Android phone—even with the screen off?
-Yes. Once the privacy-safe Volume Shortcut Accessibility Service (`canRetrieveWindowContent="false"`) is enabled, pressing physical **Volume Up + Volume Down together** wakes the display even when locked and turned off (yielding automatically while music or media is playing), launches Saynudge directly over the lock screen (`showWhenLocked`), and starts recording immediately. Press both volume keys again—or tap **`×`**—to stop, transcribe, and schedule.
+## FAQ
 
-### Does Saynudge work completely offline or on GrapheneOS / de-Googled Android?
-Yes. Download a modern **Sherpa-ONNX** neural model once (Moonshine v2 Tiny ~29 MB, NVIDIA Parakeet 110M & TDT v3, OpenAI Whisper Tiny/Base, or SenseVoice Small) and switch **Settings → Connection** to **Offline**. Saynudge requires zero Google Play Services, and its `OfflineGuardInterceptor` blocks every outbound byte while transcribing speech, voice-editing fields, and parsing dates locally on-device.
+### Is Saynudge good for ADHD and quick capture?
+Yes, that's what it's for. People with ADHD often forget a thought in the 5 to 10 seconds it takes to unlock a phone, get past the notifications and start typing. Squeezing Volume Up and Volume Down, even with the screen off, records the thought in under two seconds without showing you anything else. You can fix a reminder later by voice, and the daily reset with its 30-day Archive keeps the list short.
 
-### Is Saynudge free? Do I need a subscription or credit card?
-Saynudge is 100% free and open source under GPL-3.0-or-later. Offline mode costs nothing forever. Online AI mode supports **Groq's free tier** (up to 8 hours of audio and 2,000 requests/day with no credit card), **Google AI Studio's Gemini free tier**, or your own self-hosted Whisper/Ollama server.
+### How is it different from Google Assistant, Google Keep, Todoist or Braintoss?
+It's open source and built around capture with the hardware keys from a locked phone, without an on-screen start button. Recognition runs on the phone by default, with optional free online providers. It adds voice editing, a daily reset with a 30-day Archive and DAVx5 calendar sync, and it has no subscription and no telemetry.
 
-### Why does Saynudge reset reminders at 4:00 AM instead of keeping an endless to-do list?
-Endless reminder lists create notification fatigue and guilt. Saynudge treats thoughts as fresh daily nudges: a 4:00 AM default reset (customizable to any hour and minute) keeps late-night notes alive past midnight, clears yesterday's noise cleanly each morning, and protects everything in a playable, restorable **30-day Archive** before permanently wiping disk storage.
+### Can I record a reminder without unlocking my phone, even with the screen off?
+Yes. Turn on the volume-key Accessibility Service in Settings. It declares `canRetrieveWindowContent="false"`. After that, pressing Volume Up and Volume Down together wakes the screen, opens Saynudge over the lock screen (`showWhenLocked`) and starts recording. While music plays, the shortcut turns itself off. Press both keys again, tap `×` or end with "nudge" to stop, transcribe and schedule.
 
-### How do I install and auto-update Saynudge without Google Play?
-Use **Obtainium** (`obtainium://add/https://github.com/tehcmanmax/saynudge`) or download the latest APK directly from https://github.com/tehcmanmax/saynudge/releases/latest.
+### Does it work offline, or on GrapheneOS and other de-Googled Android?
+Yes. On-device recognition is the default. Download a model once, for example Moonshine v2 Tiny at about 29 MB, and Saynudge transcribes, handles voice edits and parses dates on the phone. It doesn't need Google Play Services, and in Offline Mode `OfflineGuardInterceptor` blocks every outgoing request.
+
+### Is it free? Do I need a subscription or credit card?
+It's free and open source under GPL-3.0-or-later. On-device recognition costs nothing. Online mode works with Groq's free tier, which allows up to 8 hours of audio and 2,000 requests a day without a credit card. It also works with Gemini's free tier from Google AI Studio, or your own Whisper or Ollama server.
+
+### Why does it reset reminders at 4:00 AM instead of keeping a growing list?
+A list that only grows turns into a pile of overdue tasks that people stop looking at. Saynudge treats each thought as a nudge for the day it was said. The reset happens at 4:00 AM by default, so late-night notes survive midnight, and you can move it to any time. Nothing is lost straight away, because reset reminders stay in the Archive for 30 days.
+
+### How do I install and update it without Google Play?
+Use Obtainium (`obtainium://add/https://github.com/tehcmanmax/saynudge`), or download the latest APK from https://github.com/tehcmanmax/saynudge/releases/latest.
