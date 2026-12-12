@@ -300,7 +300,10 @@ fun SaynudgeTheme(
             onSurfaceVariant = palette.textSecondary,
             outline = palette.border,
             error = palette.danger,
-            onError = Color.White
+            onError = Color.White,
+            inverseSurface = palette.surfaceVariant,
+            inverseOnSurface = palette.textPrimary,
+            inversePrimary = palette.accent
         )
     } else {
         darkColorScheme(
@@ -319,7 +322,10 @@ fun SaynudgeTheme(
             onSurfaceVariant = palette.textSecondary,
             outline = palette.border,
             error = palette.danger,
-            onError = Color.White
+            onError = Color.White,
+            inverseSurface = palette.surfaceVariant,
+            inverseOnSurface = palette.textPrimary,
+            inversePrimary = palette.accent
         )
     }
 
