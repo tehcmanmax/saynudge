@@ -192,11 +192,12 @@ class ReminderRepository(
         onRemindersChanged()
     }
 
+    /** Archives one reminder and returns the row as it was before, so the caller can undo it. */
     suspend fun moveToBin(
         reminderId: Long,
         now: ZonedDateTime = ZonedDateTime.now()
-    ) {
-        val existing = dao.getById(reminderId) ?: return
+    ): ReminderEntity? {
+        val existing = dao.getById(reminderId) ?: return null
         val binnedAt = now.toInstant().toEpochMilli()
         val purgeAt = ReminderLifecyclePolicy.computePurgeAt(now).toInstant().toEpochMilli()
         dao.update(
@@ -208,6 +209,20 @@ class ReminderRepository(
         )
         scheduler.cancelReminderAlarm(reminderId)
         onRemindersChanged()
+        return existing
+    }
+
+    /**
+     * Undoes [moveToBin]: puts back the row exactly as [before] held it and re-arms its alarm.
+     * Does nothing if the reminder was restored, edited back to active or deleted in the meantime.
+     */
+    suspend fun undoMoveToBin(before: ReminderEntity): Boolean {
+        val current = dao.getById(before.id) ?: return false
+        if (current.status != ReminderStatus.BINNED) return false
+        dao.update(before)
+        scheduler.scheduleReminderAlarm(before)
+        onRemindersChanged()
+        return true
     }
 
     suspend fun restoreFromBin(

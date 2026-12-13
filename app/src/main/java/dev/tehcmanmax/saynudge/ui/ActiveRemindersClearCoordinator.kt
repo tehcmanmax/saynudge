@@ -24,9 +24,9 @@ data class ClearAllSnackbarEvent(
 
         fun formatMessage(clearedCount: Int): String =
             if (clearedCount == 1) {
-                "Moved 1 reminder to Archive."
+                "Moved 1 reminder to Settled."
             } else {
-                "Moved $clearedCount reminders to Archive."
+                "Moved $clearedCount reminders to Settled."
             }
     }
 }

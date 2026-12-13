@@ -108,7 +108,7 @@ internal const val DELETE_FOREVER_CONFIRM_LABEL = "Delete"
  */
 internal fun deleteForeverDialogMessage(reminder: ReminderEntity, isArchived: Boolean = false): String =
     "\"${reminder.title.trim().ifEmpty { "This reminder" }}\" and its voice audio will be deleted " +
-        if (isArchived) "permanently. This can't be undone." else "permanently. It won't go to the Archive and can't be undone."
+        if (isArchived) "permanently. This can't be undone." else "permanently. It won't go to Settled and can't be undone."
 
 /** Full transcribed text; falls back to the title when no raw transcript was stored. Empty means nothing to copy. */
 internal fun resolveTranscriptCopyText(reminder: ReminderEntity): String =

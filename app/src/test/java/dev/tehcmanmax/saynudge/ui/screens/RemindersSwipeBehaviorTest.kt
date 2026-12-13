@@ -26,7 +26,7 @@ class RemindersSwipeBehaviorTest {
 
     @Test
     fun swipeLabelsNameTheAction() {
-        assertEquals("Archive", swipeActionLabel(CardSwipeAction.ARCHIVE))
+        assertEquals("Settle", swipeActionLabel(CardSwipeAction.ARCHIVE))
         assertEquals("Restore", swipeActionLabel(CardSwipeAction.RESTORE))
         assertEquals("Delete forever", swipeActionLabel(CardSwipeAction.DELETE_FOREVER))
         assertEquals("Swipe left to restore, right to delete forever", ARCHIVE_SWIPE_HINT)

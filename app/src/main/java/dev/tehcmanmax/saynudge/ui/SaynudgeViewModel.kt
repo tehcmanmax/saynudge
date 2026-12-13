@@ -74,9 +74,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     /** Reminders deleted forever whose Undo window is still open: hidden now, removed when it closes. */
     private val pendingDeleteIds = MutableStateFlow<Set<Long>>(emptySet())
     private val pendingDeleteJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
-    private var deleteUndoSequence = 0L
-    private val _deleteUndoEvent = MutableStateFlow<DeleteUndoEvent?>(null)
-    val deleteUndoEvent: StateFlow<DeleteUndoEvent?> = _deleteUndoEvent.asStateFlow()
+    private var undoSequence = 0L
+    private val _undoEvent = MutableStateFlow<UndoEvent?>(null)
+    /** The latest single-reminder action (archive or delete forever) that the Undo snackbar can reverse. */
+    val undoEvent: StateFlow<UndoEvent?> = _undoEvent.asStateFlow()
 
     val activeReminders: StateFlow<List<ReminderEntity>> = repository.activeReminders
         .combine(pendingDeleteIds) { list, pending -> list.filterNot { it.id in pending } }
@@ -206,8 +207,9 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun moveToBin(reminderId: Long) {
         viewModelScope.launch {
             if (playingReminderId.value == reminderId) audioPlayer.stop()
-            repository.moveToBin(reminderId)
+            val before = repository.moveToBin(reminderId) ?: return@launch
             captureCoordinator.onReminderBinned(reminderId)
+            _undoEvent.value = UndoEvent.Archived(eventId = ++undoSequence, before = before)
         }
     }
 
@@ -250,10 +252,23 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
             repository.deletePermanently(reminderId)
             pendingDeleteIds.update { it - reminderId }
         }
-        _deleteUndoEvent.value = DeleteUndoEvent(eventId = ++deleteUndoSequence, reminderId = reminderId)
+        _undoEvent.value = UndoEvent.DeletedForever(eventId = ++undoSequence, reminderId = reminderId)
     }
 
-    fun undoDeleteForever(reminderId: Long) {
+    /** Clears a closed Undo snackbar so a config change does not show it again. */
+    fun consumeUndoEvent(eventId: Long) {
+        _undoEvent.update { if (it?.eventId == eventId) null else it }
+    }
+
+    /** Reverses the action behind an Undo snackbar tap. */
+    fun undo(event: UndoEvent) {
+        when (event) {
+            is UndoEvent.DeletedForever -> undoDeleteForever(event.reminderId)
+            is UndoEvent.Archived -> viewModelScope.launch { repository.undoMoveToBin(event.before) }
+        }
+    }
+
+    private fun undoDeleteForever(reminderId: Long) {
         val job = pendingDeleteJobs.remove(reminderId) ?: return
         job.cancel()
         pendingDeleteIds.update { it - reminderId }
@@ -492,23 +507,35 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     companion object {
-        internal const val RESTORED_FROM_ARCHIVE_MESSAGE = "Reminder restored from Archive."
+        internal const val RESTORED_FROM_ARCHIVE_MESSAGE = "Reminder restored from Settled."
 
         internal fun formatResetSweepStatus(
             resetLabel: String,
             movedToArchiveCount: Int,
             permanentlyPurgedCount: Int
         ): String =
-            "$resetLabel reset check: $movedToArchiveCount moved to Archive, $permanentlyPurgedCount permanently purged."
+            "$resetLabel reset check: $movedToArchiveCount moved to Settled, $permanentlyPurgedCount permanently purged."
     }
 }
 
-data class DeleteUndoEvent(val eventId: Long, val reminderId: Long) {
-    val message: String get() = DELETE_UNDO_MESSAGE
-    val actionLabel: String get() = DELETE_UNDO_ACTION_LABEL
+/** A single-reminder action that the Undo snackbar can reverse. */
+sealed interface UndoEvent {
+    val eventId: Long
+    val message: String
+    val actionLabel: String get() = UNDO_ACTION_LABEL
+
+    data class DeletedForever(override val eventId: Long, val reminderId: Long) : UndoEvent {
+        override val message: String get() = DELETE_UNDO_MESSAGE
+    }
+
+    /** [before] is the row as it was before archiving, so Undo puts it back unchanged. */
+    data class Archived(override val eventId: Long, val before: ReminderEntity) : UndoEvent {
+        override val message: String get() = ARCHIVE_UNDO_MESSAGE
+    }
 }
 
 internal const val DELETE_UNDO_MESSAGE = "Deleted forever"
-internal const val DELETE_UNDO_ACTION_LABEL = "Undo"
+internal const val ARCHIVE_UNDO_MESSAGE = "Moved to $ARCHIVE_TAB_LABEL"
+internal const val UNDO_ACTION_LABEL = "Undo"
 /** Longer than SnackbarDuration.Short (4 s) so Undo is always tappable while the snackbar shows. */
 internal const val DELETE_UNDO_WINDOW_MS = 5_000L

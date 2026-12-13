@@ -8,7 +8,7 @@ class DeleteUndoEventTest {
 
     @Test
     fun undoSnackbarCopy() {
-        val event = DeleteUndoEvent(eventId = 1, reminderId = 7)
+        val event = UndoEvent.DeletedForever(eventId = 1, reminderId = 7)
         assertEquals("Deleted forever", event.message)
         assertEquals("Undo", event.actionLabel)
     }

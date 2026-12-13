@@ -114,24 +114,24 @@ class UiPolishAndArchiveCopyTest {
 
     @Test
     fun userFacingArchiveLabelsContainZeroBinOrResetTimeStringsWhilePreservingRoomEnum() {
-        assertEquals("Archive", ARCHIVE_TAB_LABEL)
-        assertEquals("Archive", ARCHIVE_SCREEN_TITLE)
+        assertEquals("Settled", ARCHIVE_TAB_LABEL)
+        assertEquals("Settled", ARCHIVE_SCREEN_TITLE)
         assertEquals("Auto-clears after 30 days", ARCHIVE_SCREEN_SUBTITLE)
-        assertEquals("Empty Archive", ARCHIVE_EMPTY_ACTION_LABEL)
-        assertEquals("Archive is empty", ARCHIVE_EMPTY_TITLE)
+        assertEquals("Empty Settled", ARCHIVE_EMPTY_ACTION_LABEL)
+        assertEquals("Nothing settled yet", ARCHIVE_EMPTY_TITLE)
         assertEquals(
             "Expired or completed reminders remain restorable here for 30 days.",
             ARCHIVE_EMPTY_DESCRIPTION
         )
-        assertEquals("Empty Archive Permanently?", ARCHIVE_EMPTY_DIALOG_TITLE)
+        assertEquals("Empty Settled Permanently?", ARCHIVE_EMPTY_DIALOG_TITLE)
         assertEquals(
-            "This immediately deletes all archived reminders and wipes their voice audio files from storage.",
+            "This immediately deletes all settled reminders and wipes their voice audio files from storage.",
             ARCHIVE_EMPTY_DIALOG_BODY
         )
-        assertEquals("Archive", SWIPE_ARCHIVE_LABEL)
-        assertEquals("Reminder restored from Archive.", SaynudgeViewModel.RESTORED_FROM_ARCHIVE_MESSAGE)
+        assertEquals("Settle", SWIPE_ARCHIVE_LABEL)
+        assertEquals("Reminder restored from Settled.", SaynudgeViewModel.RESTORED_FROM_ARCHIVE_MESSAGE)
         assertEquals(
-            "04:00 reset check: 2 moved to Archive, 1 permanently purged.",
+            "04:00 reset check: 2 moved to Settled, 1 permanently purged.",
             SaynudgeViewModel.formatResetSweepStatus("04:00", 2, 1)
         )
 

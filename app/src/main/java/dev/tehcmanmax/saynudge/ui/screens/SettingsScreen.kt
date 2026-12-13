@@ -886,7 +886,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Moves expired reminders to Archive at $resetLabel",
+                        text = "Moves expired reminders to Settled at $resetLabel",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary
                     )
@@ -940,8 +940,8 @@ fun SettingsScreen(
                 accent = palette.secondary,
                 statusBadge = "GPL-3.0",
             ) {
-            PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Archive.")
-            PrivacyBullet("Items in Archive are permanently deleted (text + audio files) after 30 days.")
+            PrivacyBullet("New day starts at $resetLabel local time; expired reminders & voice clips move to Settled.")
+            PrivacyBullet("Items in Settled are permanently deleted (text + audio files) after 30 days.")
             PrivacyBullet("Zero analytics, zero telemetry, zero ads, no camera / location / contacts permissions.")
             PrivacyBullet("Open-source GPL-3.0-or-later software hosted on GitHub.")
 
@@ -1032,7 +1032,7 @@ fun SettingsScreen(
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "Expired reminders and voice clips move to Archive at this time every day.",
+                        text = "Expired reminders and voice clips move to Settled at this time every day.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary
                     )

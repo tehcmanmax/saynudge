@@ -43,15 +43,15 @@ import java.time.LocalTime
 
 private val ARCHIVE_CARD_SHAPE = RoundedCornerShape(18.dp)
 
-internal const val ARCHIVE_SCREEN_TITLE = "Archive"
+internal const val ARCHIVE_SCREEN_TITLE = "Settled"
 internal const val ARCHIVE_SCREEN_SUBTITLE = "Auto-clears after 30 days"
-internal const val ARCHIVE_EMPTY_ACTION_LABEL = "Empty Archive"
-internal const val ARCHIVE_EMPTY_TITLE = "Archive is empty"
+internal const val ARCHIVE_EMPTY_ACTION_LABEL = "Empty Settled"
+internal const val ARCHIVE_EMPTY_TITLE = "Nothing settled yet"
 internal const val ARCHIVE_EMPTY_DESCRIPTION = "Expired or completed reminders remain restorable here for 30 days."
 internal const val ARCHIVE_SWIPE_HINT = "Swipe left to restore, right to delete forever"
-internal const val ARCHIVE_EMPTY_DIALOG_TITLE = "Empty Archive Permanently?"
+internal const val ARCHIVE_EMPTY_DIALOG_TITLE = "Empty Settled Permanently?"
 internal const val ARCHIVE_EMPTY_DIALOG_BODY =
-    "This immediately deletes all archived reminders and wipes their voice audio files from storage."
+    "This immediately deletes all settled reminders and wipes their voice audio files from storage."
 
 @Composable
 fun BinScreen(
