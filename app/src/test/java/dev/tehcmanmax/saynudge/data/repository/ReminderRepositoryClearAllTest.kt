@@ -539,6 +539,50 @@ class ReminderRepositoryClearAllTest {
         assertEquals(0, offlineGate.blockedCount())
     }
 
+    @Test
+    fun undoMoveToBinPutsBackTheExactRowAndRearmsItsAlarm() = runTest {
+        val dao = InMemoryReminderDao()
+        val original = sampleReminder(id = 5L, title = "Call mom")
+        dao.insert(original)
+        val scheduler = RecordingScheduler()
+        val repository = ReminderRepository(
+            dao = dao,
+            settingsRepository = FakeSettingsProvider(AppSettings()),
+            scheduler = scheduler,
+            calendarSyncManager = FakeCalendarEventSync(),
+            onRemindersChanged = {}
+        )
+
+        val before = repository.moveToBin(5L, clearTime)
+        assertEquals(original, before)
+        assertEquals(ReminderStatus.BINNED, dao.getById(5L)?.status)
+
+        assertTrue(repository.undoMoveToBin(before!!))
+        assertEquals(original, dao.getById(5L))
+        assertEquals(listOf(original), scheduler.scheduledReminders)
+    }
+
+    @Test
+    fun undoMoveToBinIsNoOpWhenTheReminderIsNoLongerSettled() = runTest {
+        val dao = InMemoryReminderDao()
+        val original = sampleReminder(id = 6L, title = "Water plants")
+        dao.insert(original)
+        val repository = ReminderRepository(
+            dao = dao,
+            settingsRepository = FakeSettingsProvider(AppSettings()),
+            scheduler = RecordingScheduler(),
+            calendarSyncManager = FakeCalendarEventSync(),
+            onRemindersChanged = {}
+        )
+
+        val before = repository.moveToBin(6L, clearTime)!!
+        repository.restoreFromBin(6L, restoreSameDay)
+        val restored = dao.getById(6L)
+
+        assertEquals(false, repository.undoMoveToBin(before))
+        assertEquals(restored, dao.getById(6L))
+    }
+
     private fun sampleReminder(
         id: Long,
         title: String,

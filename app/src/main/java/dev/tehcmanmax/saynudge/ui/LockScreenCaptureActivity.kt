@@ -119,7 +119,7 @@ class LockScreenCaptureActivity : ComponentActivity() {
     private fun LockScreenCaptureContent() {
         val settings by viewModel.settings.collectAsStateWithLifecycle()
         val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
-        val deleteUndo by viewModel.deleteUndoEvent.collectAsStateWithLifecycle()
+        val undoEvent by viewModel.undoEvent.collectAsStateWithLifecycle()
         val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
         val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
         val voiceEditState by viewModel.voiceEditState.collectAsStateWithLifecycle()
@@ -149,8 +149,8 @@ class LockScreenCaptureActivity : ComponentActivity() {
             delay(PostCaptureAutoClosePolicy.AUTO_CLOSE_DELAY_MS)
             autoCloseAfterSave(event, savedAtMs)
         }
-        LaunchedEffect(deleteUndo?.eventId) {
-            deleteUndo?.let { event ->
+        LaunchedEffect(undoEvent?.eventId) {
+            undoEvent?.let { event ->
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val result = snackbarHostState.showSnackbar(
                     message = event.message,
@@ -158,8 +158,9 @@ class LockScreenCaptureActivity : ComponentActivity() {
                     duration = SnackbarDuration.Short
                 )
                 if (result == SnackbarResult.ActionPerformed) {
-                    viewModel.undoDeleteForever(event.reminderId)
+                    viewModel.undo(event)
                 }
+                viewModel.consumeUndoEvent(event.eventId)
             }
         }
         LaunchedEffect(statusMsg) {

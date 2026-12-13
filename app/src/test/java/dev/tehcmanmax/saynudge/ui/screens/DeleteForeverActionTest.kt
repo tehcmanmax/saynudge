@@ -20,7 +20,7 @@ class DeleteForeverActionTest {
         val message = deleteForeverDialogMessage(reminder("Call dentist"))
         assertTrue(message.contains("\"Call dentist\""))
         assertTrue(message.contains("permanently"))
-        assertTrue(message.contains("won't go to the Archive"))
+        assertTrue(message.contains("won't go to Settled"))
     }
 
     @Test
@@ -29,7 +29,7 @@ class DeleteForeverActionTest {
         assertTrue(message.contains("\"Call dentist\""))
         assertTrue(message.contains("permanently"))
         assertTrue(message.contains("can't be undone"))
-        assertFalse(message.contains("won't go to the Archive"))
+        assertFalse(message.contains("won't go to Settled"))
     }
 
     @Test

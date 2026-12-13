@@ -25,7 +25,7 @@ Saynudge is a free, open-source Android voice reminder app built for people with
 - **Capture in two seconds.** Volume Up and Volume Down works from the lock screen with the screen off. If you'd rather tap, put the one-tap Record widget on your home screen.
 - **Finish without touching the phone.** End with the word "nudge" and Saynudge stops recording.
 - **Say when.** *"Call mom in 30 minutes"* becomes the task "Call mom" with a reminder 30 minutes from now.
-- **No pile of overdue tasks.** Every morning at 4:00 AM, or a time you choose, old reminders move to a 30-day Archive, where you can still play and restore them.
+- **No pile of overdue tasks.** Every morning at 4:00 AM, or a time you choose, old reminders move to a 30-day Settled list, where you can still play and restore them.
 - **On your phone or with a free key.** Speech recognition runs on the phone by default, so nothing leaves it. You can also use a free Groq or Gemini key, or your own server.
 - **Private.** GPL-3.0, no ads, no accounts, no tracking, no Google Play Services. It runs on GrapheneOS.
 

@@ -258,7 +258,7 @@ class VoiceCaptureCoordinator(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Throwable) {
-            _statusMessage.value = "Could not archive the previous recording: ${error.message ?: "unknown error"}"
+            _statusMessage.value = "Could not settle the previous recording: ${error.message ?: "unknown error"}"
         }
     }
 

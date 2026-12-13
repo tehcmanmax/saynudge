@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
 import dev.tehcmanmax.saynudge.BuildConfig
 import dev.tehcmanmax.saynudge.SaynudgeApplication
 
-internal const val ARCHIVE_TAB_LABEL = "Archive"
+internal const val ARCHIVE_TAB_LABEL = "Settled"
 
 private enum class MainTab(val label: String) {
     CAPTURE("Capture"),
@@ -162,7 +162,7 @@ class HomeActivity : ComponentActivity() {
             val calendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
             val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
             val clearAllSnackbar by viewModel.clearAllSnackbarEvent.collectAsStateWithLifecycle()
-            val deleteUndo by viewModel.deleteUndoEvent.collectAsStateWithLifecycle()
+            val undoEvent by viewModel.undoEvent.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             val tabStateHolder = rememberSaveableStateHolder()
             var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
@@ -204,8 +204,8 @@ class HomeActivity : ComponentActivity() {
                     viewModel.consumeStatusMessage()
                 }
             }
-            LaunchedEffect(deleteUndo?.eventId) {
-                deleteUndo?.let { event ->
+            LaunchedEffect(undoEvent?.eventId) {
+                undoEvent?.let { event ->
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val result = snackbarHostState.showSnackbar(
                         message = event.message,
@@ -213,8 +213,9 @@ class HomeActivity : ComponentActivity() {
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.undoDeleteForever(event.reminderId)
+                        viewModel.undo(event)
                     }
+                    viewModel.consumeUndoEvent(event.eventId)
                 }
             }
             LaunchedEffect(clearAllSnackbar?.eventId) {

@@ -52,7 +52,7 @@ import kotlin.math.abs
 private const val SWIPE_DISMISS_THRESHOLD_FRACTION = 0.35f
 private const val SWIPE_FADE_START_FRACTION = 0.65f
 
-internal const val SWIPE_ARCHIVE_LABEL = "Archive"
+internal const val SWIPE_ARCHIVE_LABEL = "Settle"
 internal const val SWIPE_RESTORE_LABEL = "Restore"
 internal const val SWIPE_DELETE_FOREVER_LABEL = "Delete forever"
 

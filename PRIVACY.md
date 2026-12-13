@@ -12,8 +12,8 @@ Your voice reminders stay on your phone unless you choose an online speech provi
 ## Where your data lives
 
 - Recordings (`.wav`) and transcripts stay in Saynudge's private app storage, in `filesDir/voice_reminders` and a local Room (SQLite) database.
-- At the daily reset, which is 4:00 AM unless you change it, reminders whose date has passed move to the local Archive. Reminders without a date move there at the next reset.
-- Saynudge deletes Archive items for good after 30 days, both the database row and the audio file. **Delete forever** and **Empty Archive** delete them right away.
+- At the daily reset, which is 4:00 AM unless you change it, reminders whose date has passed move to the local Settled list. Reminders without a date move there at the next reset.
+- Saynudge deletes Settled items for good after 30 days, both the database row and the audio file. **Delete forever** and **Empty Settled** delete them right away.
 
 ## Network access
 
