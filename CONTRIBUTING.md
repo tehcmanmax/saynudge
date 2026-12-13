@@ -1,15 +1,17 @@
 # Contributing to Saynudge
 
-Contributions, bug reports, translations, and privacy audits are welcome!
+Bug reports, translations, privacy audits and code are all welcome.
 
-## Principles
-1. **Privacy first:** Never add telemetry, analytics, ads, or unnecessary Android permissions.
-2. **Offline parity:** Any feature using network APIs must fail gracefully and respect `OfflineModeGate` / `OfflineGuardInterceptor`.
-3. **Test lifecycle math:** Changes to the 04:00 AM logical day boundary, 30-day Bin purge, or natural-language date parser must include unit tests.
+## Rules
 
-## Local Workflow
+1. **Privacy first.** Don't add telemetry, analytics, ads or Android permissions the feature doesn't need.
+2. **Offline has to keep working.** Any feature that calls a network API must fail gracefully and go through `OfflineModeGate` and `OfflineGuardInterceptor`.
+3. **Test the date logic.** Changes to the daily reset (4:00 AM by default), the 30-day Archive purge or the spoken-date parser need unit tests.
+
+## Building
+
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Open a pull request against `main` on [github.com/tehcmanmax/saynudge](https://github.com/tehcmanmax/saynudge).
+Open pull requests against `main` on [github.com/tehcmanmax/saynudge](https://github.com/tehcmanmax/saynudge).
