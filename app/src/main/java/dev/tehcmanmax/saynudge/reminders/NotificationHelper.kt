@@ -11,10 +11,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.R
+import dev.tehcmanmax.saynudge.SaynudgeApplication
+import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.ui.HomeActivity
+import dev.tehcmanmax.saynudge.ui.theme.paletteForPreset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 object NotificationHelper {
     const val CHANNEL_REMINDERS = "saynudge_reminders"
@@ -46,6 +52,30 @@ object NotificationHelper {
         }
     }
 
+    private const val SETTINGS_READ_TIMEOUT_MS = 500L
+
+    /** Notification tint for the theme the user picked in Settings. */
+    fun accentColorFor(settings: AppSettings): Int =
+        paletteForPreset(settings.themePreset).accent.toArgb()
+
+    /**
+     * Reads the current theme so the notification icon and action text match the app.
+     * Falls back to the default theme if settings can't be read quickly.
+     */
+    suspend fun themeAccentColor(context: Context): Int {
+        val app = context.applicationContext as? SaynudgeApplication
+        val settings = withTimeoutOrNull(SETTINGS_READ_TIMEOUT_MS) {
+            try {
+                app?.container?.settingsRepository?.currentSettings()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+        } ?: AppSettings()
+        return accentColorFor(settings)
+    }
+
     fun canPostNotifications(context: Context): Boolean {
         val permissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -58,7 +88,7 @@ object NotificationHelper {
         return permissionGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    fun showReminderNotification(context: Context, reminder: ReminderEntity) {
+    suspend fun showReminderNotification(context: Context, reminder: ReminderEntity) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
 
@@ -108,6 +138,7 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_mic_tile)
+            .setColor(themeAccentColor(context))
             .setContentTitle(reminder.title)
             .setContentText("Tap to open & replay voice note")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -127,7 +158,7 @@ object NotificationHelper {
         }
     }
 
-    fun showTestReminderNotification(context: Context) {
+    suspend fun showTestReminderNotification(context: Context) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
 
@@ -143,6 +174,7 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_mic_tile)
+            .setColor(themeAccentColor(context))
             .setContentTitle("Saynudge Reminders Ready ✓")
             .setContentText("Exact AlarmManager delivery works without Google Services or background apps.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
