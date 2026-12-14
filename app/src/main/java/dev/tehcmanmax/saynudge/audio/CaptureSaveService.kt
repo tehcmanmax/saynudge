@@ -16,6 +16,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.R
+import dev.tehcmanmax.saynudge.SaynudgeApplication
+import dev.tehcmanmax.saynudge.reminders.NotificationHelper
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -92,6 +95,9 @@ class CaptureSaveService : Service() {
         }
     }
 
+    /** Main-thread only. False once [stopNow] removes the notification, so a late tint can't repost it. */
+    private var inForeground = false
+
     private val stopCheck = Runnable { scheduleStopCheck() }
     private val safetyStop = Runnable { stopNow() }
 
@@ -119,9 +125,11 @@ class CaptureSaveService : Service() {
             stopNow()
             return START_NOT_STICKY
         }
+        inForeground = true
         mainHandler.removeCallbacks(safetyStop)
         mainHandler.postDelayed(safetyStop, SAFETY_STOP_MS)
         scheduleStopCheck()
+        tintWithThemeAccent()
         return START_NOT_STICKY
     }
 
@@ -148,13 +156,32 @@ class CaptureSaveService : Service() {
     }
 
     private fun stopNow() {
+        inForeground = false
         mainHandler.removeCallbacks(stopCheck)
         mainHandler.removeCallbacks(safetyStop)
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
 
-    private fun buildNotification(): Notification {
+    /**
+     * Promotes first with no color, then re-posts the notification tinted with the theme accent.
+     * The notification is deferred, so the user sees only the tinted version.
+     */
+    private fun tintWithThemeAccent() {
+        val app = application as? SaynudgeApplication ?: return
+        app.container.appScope.launch {
+            val accent = NotificationHelper.themeAccentColor(applicationContext)
+            mainHandler.post {
+                if (!inForeground) return@post
+                runCatching {
+                    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    manager.notify(NOTIFICATION_ID, buildNotification(accent))
+                }
+            }
+        }
+    }
+
+    private fun buildNotification(accent: Int? = null): Notification {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(
@@ -175,6 +202,7 @@ class CaptureSaveService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFAULT)
+            .apply { if (accent != null) setColor(accent) }
             .build()
     }
 }
