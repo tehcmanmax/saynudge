@@ -298,18 +298,20 @@ class ReminderRepository(
         return@withLock true
     }
 
+    data class RestoreSnapshot(val settled: ReminderEntity, val active: ReminderEntity)
+
     suspend fun restoreFromBin(
         reminderId: Long,
         now: ZonedDateTime = ZonedDateTime.now()
-    ) = mutations.withLock {
-        val existing = dao.getById(reminderId) ?: return@withLock
+    ): RestoreSnapshot? = mutations.withLock {
+        val existing = dao.getById(reminderId) ?: return@withLock null
         val resetTime = settingsRepository.currentSettings().resetTime
         val restoredExpiresAt = ReminderLifecyclePolicy.computeRestoredExpiresAt(
             now = now,
             originalExpiresAtMillis = existing.expiresAtMillis,
             resetTime = resetTime
         )
-        if (existing.status != ReminderStatus.BINNED) return@withLock
+        if (existing.status != ReminderStatus.BINNED) return@withLock null
         val active = existing.copy(
             status = ReminderStatus.ACTIVE,
             expiresAtMillis = restoredExpiresAt.toInstant().toEpochMilli(),
@@ -321,6 +323,20 @@ class ReminderRepository(
         scheduler.scheduleReminderAlarm(updated)
         scheduler.scheduleNextDailyReset(now, resetTime)
         onRemindersChanged()
+        RestoreSnapshot(existing, updated)
+    }
+
+    suspend fun undoRestore(snapshot: RestoreSnapshot): Boolean = mutations.withLock {
+        if (dao.getById(snapshot.active.id) != snapshot.active) return@withLock false
+        val settled = snapshot.settled.copy(calendarEventId = snapshot.active.calendarEventId)
+        dao.update(settled)
+        scheduler.cancelReminderAlarm(settled.id)
+        // Only remove an event created by this restore. Keep its ID for retry if deletion fails.
+        if (snapshot.settled.calendarEventId == null && settled.calendarEventId != null) {
+            removeEvent(settled)
+        }
+        onRemindersChanged()
+        true
     }
 
     suspend fun moveAllActiveToBin(

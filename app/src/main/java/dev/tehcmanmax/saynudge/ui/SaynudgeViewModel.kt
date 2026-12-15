@@ -13,6 +13,7 @@ import dev.tehcmanmax.saynudge.audio.importer.ImportError
 import dev.tehcmanmax.saynudge.audio.importer.MediaCodecAudioDecoder
 import dev.tehcmanmax.saynudge.audio.VoiceRecorderController
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import dev.tehcmanmax.saynudge.data.repository.ReminderRepository.RestoreSnapshot
 import dev.tehcmanmax.saynudge.domain.ReminderSortOrder
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
@@ -76,7 +77,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     private val pendingDeleteJobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
     private var undoSequence = 0L
     private val _undoEvent = MutableStateFlow<UndoEvent?>(null)
-    /** The latest single-reminder action (archive or delete forever) that the Undo snackbar can reverse. */
+    /** The latest single-reminder action that the Undo snackbar can reverse. */
     val undoEvent: StateFlow<UndoEvent?> = _undoEvent.asStateFlow()
 
     val activeReminders: StateFlow<List<ReminderEntity>> = repository.activeReminders
@@ -231,8 +232,8 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
 
     fun restoreFromBin(reminderId: Long) {
         viewModelScope.launch {
-            repository.restoreFromBin(reminderId)
-            captureCoordinator.emitStatusMessage(RESTORED_FROM_ARCHIVE_MESSAGE)
+            val snapshot = repository.restoreFromBin(reminderId) ?: return@launch
+            _undoEvent.value = UndoEvent.Restored(++undoSequence, snapshot)
         }
     }
 
@@ -264,6 +265,13 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     fun undo(event: UndoEvent) {
         when (event) {
             is UndoEvent.DeletedForever -> undoDeleteForever(event.reminderId)
+            is UndoEvent.Restored -> viewModelScope.launch {
+                if (repository.undoRestore(event.snapshot)) {
+                    val id = event.snapshot.active.id
+                    if (playingReminderId.value == id) audioPlayer.stop()
+                    captureCoordinator.onReminderBinned(id)
+                }
+            }
             is UndoEvent.Archived -> viewModelScope.launch { repository.undoMoveToBin(event.before) }
         }
     }
@@ -527,6 +535,10 @@ sealed interface UndoEvent {
     val eventId: Long
     val message: String
     val actionLabel: String get() = UNDO_ACTION_LABEL
+
+    data class Restored(override val eventId: Long, val snapshot: RestoreSnapshot) : UndoEvent {
+        override val message: String get() = SaynudgeViewModel.RESTORED_FROM_ARCHIVE_MESSAGE
+    }
 
     data class DeletedForever(override val eventId: Long, val reminderId: Long) : UndoEvent {
         override val message: String get() = DELETE_UNDO_MESSAGE
