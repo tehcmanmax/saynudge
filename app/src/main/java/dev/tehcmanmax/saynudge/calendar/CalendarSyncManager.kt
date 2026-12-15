@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.database.Cursor
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
@@ -159,33 +160,30 @@ class CalendarSyncManager(private val context: Context) : CalendarEventSync {
         if (!hasCalendarPermissions()) return@withContext null
         val id = reminder.calendarEventId ?: return@withContext null
         val resolver = context.contentResolver
-        var owner = reminder.calendarId
         resolver.query(
             ContentUris.withAppendedId(Events.CONTENT_URI, id),
             arrayOf(Events.CALENDAR_ID, Events.DELETED, Events.ALL_DAY, Events.DESCRIPTION),
             null, null, null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val calendar = cursor.getLong(0)
-                if (reminder.calendarId != null && calendar != reminder.calendarId) return@withContext null
-                if (owner == null && !cursor.getString(3).orEmpty().endsWith("Captured with Saynudge")) {
-                    return@withContext null
-                }
-                if (cursor.getInt(1) == 0) {
-                    return@withContext EventState.Present(calendar, cursor.getInt(2) == 0)
-                }
-                owner = calendar
-            }
-        } ?: return@withContext null
+        )?.use { cursor -> inspectRow(cursor, reminder.calendarId) }
+    }
+
+    private fun inspectRow(cursor: Cursor, owner: Long?): EventState? {
         // Version 1 stored no calendar ID. Without even a deleted row we cannot verify the owner.
-        val calendar = owner ?: return@withContext null
-        resolver.query(
+        if (!cursor.moveToFirst()) return owner?.let { confirmDeletion(it) }
+        val calendar = cursor.getLong(0)
+        if (owner != null && calendar != owner) return null
+        if (owner == null && !cursor.getString(3).orEmpty().endsWith("Captured with Saynudge")) return null
+        if (cursor.getInt(1) != 0) return confirmDeletion(calendar)
+        return EventState.Present(calendar, cursor.getInt(2) == 0)
+    }
+
+    private fun confirmDeletion(calendar: Long): EventState? =
+        context.contentResolver.query(
             ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar),
             arrayOf(Calendars.SYNC_EVENTS), null, null, null
         )?.use { cursor ->
             if (cursor.moveToFirst() && cursor.getInt(0) == 1) EventState.Deleted else null
         }
-    }
 
     override suspend fun updateEvent(reminder: ReminderEntity, migrating: Boolean) = withContext(Dispatchers.IO) {
         val id = reminder.calendarEventId ?: return@withContext

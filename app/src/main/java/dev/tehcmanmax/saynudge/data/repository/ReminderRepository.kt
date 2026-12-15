@@ -215,21 +215,25 @@ class ReminderRepository(
             if (row.calendarEventId != null) removeEvent(row)
         }
         for (row in dao.getAllActive()) {
-            if (row.calendarEventId == null) continue
-            when (val state = runBestEffortOrNull { calendarSyncManager.inspect(row) }) {
-                EventState.Deleted -> {
-                    settle(row, now, deleteEvent = false)
-                    onRemindersChanged()
-                }
-                is EventState.Present -> if (row.calendarId == null) {
-                    val linked = row.copy(calendarId = state.calendarId)
-                    runBestEffort {
-                        if (state.timed) calendarSyncManager.updateEvent(linked, migrating = true)
-                        dao.update(linked)
-                    }
-                }
-                null -> Unit
+            if (row.calendarEventId != null) reconcileActiveEvent(row, now)
+        }
+    }
+
+    private suspend fun reconcileActiveEvent(row: ReminderEntity, now: ZonedDateTime) {
+        when (val state = runBestEffortOrNull { calendarSyncManager.inspect(row) }) {
+            EventState.Deleted -> {
+                settle(row, now, deleteEvent = false)
+                onRemindersChanged()
             }
+            is EventState.Present -> {
+                if (row.calendarId != null) return
+                val linked = row.copy(calendarId = state.calendarId)
+                runBestEffort {
+                    if (state.timed) calendarSyncManager.updateEvent(linked, migrating = true)
+                    dao.update(linked)
+                }
+            }
+            null -> Unit
         }
     }
 
