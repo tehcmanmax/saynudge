@@ -695,7 +695,7 @@ fun SettingsScreen(
                         color = palette.textPrimary
                     )
                     Text(
-                        text = "Opt-in only. Writes to Android's native Calendar Provider so DAVx5 syncs automatically via CalDAV.",
+                        text = "Reminders appear as all-day events. Settling a reminder removes its event. Deleting the event settles the reminder.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textSecondary
                     )

@@ -1,6 +1,8 @@
 package dev.tehcmanmax.saynudge.data.db
 
 import android.content.Context
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -18,8 +20,8 @@ class SaynudgeTypeConverters {
 }
 
 @Database(
-    entities = [ReminderEntity::class],
-    version = 1,
+    entities = [ReminderEntity::class, PendingCalendarDelete::class],
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(SaynudgeTypeConverters::class)
@@ -32,6 +34,11 @@ abstract class SaynudgeDatabase : RoomDatabase() {
                 context.applicationContext,
                 SaynudgeDatabase::class.java,
                 "saynudge_reminders.db"
-            ).build()
+            ).addMigrations(object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE pending_calendar_deletes (eventId INTEGER NOT NULL PRIMARY KEY, calendarId INTEGER)")
+                    db.execSQL("ALTER TABLE voice_reminders ADD COLUMN calendarId INTEGER")
+                }
+            }).build()
     }
 }

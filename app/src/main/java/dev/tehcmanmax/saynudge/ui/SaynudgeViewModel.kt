@@ -457,6 +457,10 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun reconcileCalendar() {
+        viewModelScope.launch { repository.reconcileCalendar() }
+    }
+
     fun refreshCalendars() {
         viewModelScope.launch {
             _deviceCalendars.value = calendarManager.loadWritableCalendars()
@@ -475,7 +479,7 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun buildIcsForReminder(reminder: ReminderEntity): String =
-        calendarManager.buildIcsExport(reminder)
+        dev.tehcmanmax.saynudge.calendar.buildIcsExport(reminder)
 
     fun hasCalendarPermissions(): Boolean = calendarManager.hasCalendarPermissions()
 

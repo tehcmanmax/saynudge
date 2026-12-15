@@ -32,6 +32,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.UUID
@@ -246,6 +249,14 @@ class SaynudgeApplication : Application() {
             container.offlineModeGate.setOffline(settings.offlineMode)
             // Reschedule all active reminder alarms (exact, Doze-safe)  and sweep expired items
             container.reminderRepository.rescheduleAllActiveAlarms()
+        }
+        container.appScope.launch(Dispatchers.IO) {
+            container.settingsRepository.settingsFlow.map { it.calendarSyncEnabled }
+                .distinctUntilChanged().collectLatest { enabled ->
+                    if (enabled) container.calendarSyncManager.changes().collect {
+                        container.reminderRepository.reconcileCalendar()
+                    }
+                }
         }
         // Independent job so a cleanup failure can never affect the warm-up above (and vice versa).
         container.appScope.launch(Dispatchers.IO) {

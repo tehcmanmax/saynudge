@@ -4,12 +4,30 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import dev.tehcmanmax.saynudge.domain.ReminderStatus
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ReminderDao {
+    @Transaction
+    suspend fun purge(rows: List<ReminderEntity>) {
+        rows.forEach { row ->
+            row.calendarEventId?.let { queueDelete(PendingCalendarDelete(it, row.calendarId)) }
+        }
+        deleteByIds(rows.map { it.id })
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun queueDelete(pending: PendingCalendarDelete)
+
+    @Query("SELECT * FROM pending_calendar_deletes")
+    suspend fun pendingDeletes(): List<PendingCalendarDelete>
+
+    @Query("DELETE FROM pending_calendar_deletes WHERE eventId = :eventId")
+    suspend fun finishDelete(eventId: Long)
+
 
     @Query(
         """

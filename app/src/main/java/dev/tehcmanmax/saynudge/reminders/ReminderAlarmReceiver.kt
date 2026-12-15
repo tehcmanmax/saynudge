@@ -48,6 +48,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     ACTION_FIRE_REMINDER -> {
                         val id = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
                         if (id > 0L) {
+                            app.container.reminderRepository.reconcileCalendar()
                             val reminder = app.container.reminderRepository.getById(id)
                             if (reminder != null && reminder.status == ReminderStatus.ACTIVE) {
                                 NotificationHelper.showReminderNotification(context, reminder)

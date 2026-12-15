@@ -62,7 +62,7 @@ Notifications have **Done ✓**, **+15m** and **+1h** buttons. To change a remin
 
 **Can the volume-key shortcut read my screen?** No. The service declares `canRetrieveWindowContent="false"`, and Android enforces that.
 
-**Can I sync to my calendar?** Yes, if you turn it on. Sync works with any calendar on your phone, including DAVx5 and Nextcloud, and you can export `.ics` files.
+**Can I sync to my calendar?** Yes, if you turn it on. Choose a writable Android calendar, including Google Calendar or DAVx5. Saynudge creates all-day events and keeps timed alerts in the app. Settling a reminder removes its event. Deleting the event settles the reminder once Android syncs and Saynudge runs. If an event disappeared before the upgrade and Android has no record of it, Saynudge keeps the reminder active. Exported `.ics` files are independent copies.
 
 More: [landing page](https://tehcmanmax.github.io/saynudge/) · [privacy](./PRIVACY.md) · [contributing](./CONTRIBUTING.md)
 
