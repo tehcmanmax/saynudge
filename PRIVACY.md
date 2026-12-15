@@ -23,4 +23,4 @@ Your voice reminders stay on your phone unless you choose an online speech provi
 ## Calendar and DAVx5 sync
 
 - The app asks for calendar permissions (`READ_CALENDAR`, `WRITE_CALENDAR`) only after you turn on calendar sync in Settings.
-- With sync on, Saynudge writes events only to the Android calendar you pick, for example your DAVx5 CalDAV calendar.
+- With sync on, Saynudge sends the title and transcript to the Android calendar you pick. It checks linked events for deletion and removes them when you settle reminders. Your calendar provider handles remote sync.

@@ -549,6 +549,7 @@ class HomeActivity : ComponentActivity() {
         super.onResume()
         HardwareTriggerBus.onHostResumed(hostToken)
         refreshPermissionStates()
+        if (hasCalendarPermissionState) viewModel.reconcileCalendar()
         val voiceEdit = viewModel.voiceEditState.value
         setKeepScreenOn(
             CaptureOverlayLifecyclePolicy.shouldKeepScreenOn(

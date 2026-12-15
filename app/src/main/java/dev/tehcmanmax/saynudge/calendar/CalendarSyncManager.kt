@@ -5,17 +5,24 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.database.Cursor
 import android.provider.CalendarContract
+import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
+import android.provider.CalendarContract.Reminders
 import androidx.core.content.ContextCompat
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.domain.DeviceCalendar
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
 
 /**
  * Strictly opt-in Calendar & DAVx5 synchronization manager.
@@ -25,8 +32,19 @@ import java.util.TimeZone
  */
 interface CalendarEventSync {
     suspend fun insertReminderEvent(calendarId: Long, reminder: ReminderEntity): Long?
-    suspend fun deleteCalendarEvent(eventId: Long)
+    suspend fun deleteCalendarEvent(eventId: Long, calendarId: Long?): Boolean
+    suspend fun inspect(reminder: ReminderEntity): EventState?
+    suspend fun updateEvent(reminder: ReminderEntity, migrating: Boolean = false)
 }
+
+sealed interface EventState {
+    data object Deleted : EventState
+    data class Present(val calendarId: Long, val timed: Boolean) : EventState
+}
+
+internal fun ReminderEntity.calendarDay(zone: ZoneId = ZoneId.systemDefault()) =
+    Instant.ofEpochMilli(notifyAtMillis ?: createdAtMillis).atZone(zone).toLocalDate()
+
 
 class CalendarSyncManager(private val context: Context) : CalendarEventSync {
 
@@ -111,83 +129,124 @@ class CalendarSyncManager(private val context: Context) : CalendarEventSync {
     ): Long? = withContext(Dispatchers.IO) {
         if (!hasCalendarPermissions()) return@withContext null
 
-        val startMillis = reminder.notifyAtMillis ?: reminder.createdAtMillis
-        val endMillis = startMillis + 30L * 60L * 1000L // 30-minute default block
-        val description = buildString {
-            appendLine(reminder.rawTranscript.ifBlank { reminder.title })
-            appendLine()
-            append("Captured with Saynudge")
-        }
-
-        val values = ContentValues().apply {
-            put(CalendarContract.Events.CALENDAR_ID, calendarId)
-            put(CalendarContract.Events.TITLE, reminder.title)
-            put(CalendarContract.Events.DESCRIPTION, description)
-            put(CalendarContract.Events.DTSTART, startMillis)
-            put(CalendarContract.Events.DTEND, endMillis)
-            put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
-            put(CalendarContract.Events.HAS_ALARM, 1)
-        }
-
+        val values = eventValues(reminder).apply { put(Events.CALENDAR_ID, calendarId) }
         runCatching {
-            val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
-            val eventId = uri?.let { ContentUris.parseId(it) } ?: return@runCatching null
-
-            val alarmValues = ContentValues().apply {
-                put(CalendarContract.Reminders.EVENT_ID, eventId)
-                put(CalendarContract.Reminders.MINUTES, 0)
-                put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
-            }
-            context.contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, alarmValues)
-            eventId
+            context.contentResolver.insert(Events.CONTENT_URI, values)?.let(ContentUris::parseId)
         }.getOrNull()
     }
 
-    override suspend fun deleteCalendarEvent(eventId: Long) {
-        withContext(Dispatchers.IO) {
-            if (!hasCalendarPermissions()) return@withContext
-            runCatching {
-                val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-                context.contentResolver.delete(deleteUri, null, null)
-            }
-        }
+    private fun eventValues(reminder: ReminderEntity) = ContentValues().apply {
+        val day = reminder.calendarDay()
+        put(Events.TITLE, reminder.title)
+        put(Events.DESCRIPTION, reminder.rawTranscript.ifBlank { reminder.title } + "\n\nCaptured with Saynudge")
+        put(Events.ALL_DAY, 1)
+        put(Events.EVENT_TIMEZONE, "UTC")
+        put(Events.DTSTART, day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        put(Events.DTEND, day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     }
 
-    /**
-     * Generates a standards-compliant RFC 5545 iCalendar (.ics) block for sharing
-     * directly with DAVx5, Nextcloud, or any CalDAV client.
-     */
-    fun buildIcsExport(reminder: ReminderEntity): String {
-        val formatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
-        val start = Instant.ofEpochMilli(reminder.notifyAtMillis ?: reminder.createdAtMillis)
-            .atOffset(ZoneOffset.UTC)
-        val end = start.plusMinutes(30)
-        val nowUtc = Instant.now().atOffset(ZoneOffset.UTC)
-
-        fun escapeIcs(text: String): String =
-            text.replace("\\", "\\\\")
-                .replace(";", "\\;")
-                .replace(",", "\\,")
-                .replace("\n", "\\n")
-
-        return buildString {
-            appendLine("BEGIN:VCALENDAR")
-            appendLine("VERSION:2.0")
-            appendLine("PRODID:-//Saynudge//Voice Reminders//EN")
-            appendLine("BEGIN:VEVENT")
-            appendLine("UID:saynudge-${reminder.id}@saynudge.local")
-            appendLine("DTSTAMP:${formatter.format(nowUtc)}")
-            appendLine("DTSTART:${formatter.format(start)}")
-            appendLine("DTEND:${formatter.format(end)}")
-            appendLine("SUMMARY:${escapeIcs(reminder.title)}")
-            appendLine("DESCRIPTION:${escapeIcs(reminder.rawTranscript.ifBlank { reminder.title })}")
-            appendLine("BEGIN:VALARM")
-            appendLine("ACTION:DISPLAY")
-            appendLine("DESCRIPTION:${escapeIcs(reminder.title)}")
-            appendLine("TRIGGER:PT0M")
-            appendLine("END:VALARM")
-            appendLine("END:VEVENT")
-            appendLine("END:VCALENDAR")
+    fun changes() = callbackFlow {
+        val observer = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) { trySend(Unit) }
         }
+        val resolver = context.contentResolver
+        runCatching { resolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer) }
+        trySend(Unit)
+        awaitClose { resolver.unregisterContentObserver(observer) }
+    }.conflate()
+
+    // A missing event is meaningful only while its original calendar is still available.
+    override suspend fun inspect(reminder: ReminderEntity): EventState? = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermissions()) return@withContext null
+        val id = reminder.calendarEventId ?: return@withContext null
+        val resolver = context.contentResolver
+        resolver.query(
+            ContentUris.withAppendedId(Events.CONTENT_URI, id),
+            arrayOf(Events.CALENDAR_ID, Events.DELETED, Events.ALL_DAY, Events.DESCRIPTION),
+            null, null, null
+        )?.use { cursor -> inspectRow(cursor, reminder.calendarId) }
+    }
+
+    private fun inspectRow(cursor: Cursor, owner: Long?): EventState? {
+        // Version 1 stored no calendar ID. Without even a deleted row we cannot verify the owner.
+        if (!cursor.moveToFirst()) return owner?.let { confirmDeletion(it) }
+        val calendar = cursor.getLong(0)
+        if (owner != null && calendar != owner) return null
+        if (owner == null && !cursor.getString(3).orEmpty().endsWith("Captured with Saynudge")) return null
+        if (cursor.getInt(1) != 0) return confirmDeletion(calendar)
+        return EventState.Present(calendar, cursor.getInt(2) == 0)
+    }
+
+    private fun confirmDeletion(calendar: Long): EventState? =
+        context.contentResolver.query(
+            ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar),
+            arrayOf(Calendars.SYNC_EVENTS), null, null, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst() && cursor.getInt(0) == 1) EventState.Deleted else null
+        }
+
+    override suspend fun updateEvent(reminder: ReminderEntity, migrating: Boolean) = withContext(Dispatchers.IO) {
+        val id = reminder.calendarEventId ?: return@withContext
+        val calendar = reminder.calendarId ?: return@withContext
+        if (!hasCalendarPermissions()) return@withContext
+        val changed = context.contentResolver.update(
+            Events.CONTENT_URI, eventValues(reminder),
+            "${Events._ID}=? AND ${Events.CALENDAR_ID}=? AND ${Events.DELETED}=0",
+            arrayOf(id.toString(), calendar.toString())
+        )
+        if (migrating && changed > 0) {
+            // Previous versions attached an alert at the start of the 30-minute event.
+            context.contentResolver.delete(
+                Reminders.CONTENT_URI,
+                "${Reminders.EVENT_ID}=? AND ${Reminders.MINUTES}=0 AND ${Reminders.METHOD}=?",
+                arrayOf(id.toString(), Reminders.METHOD_ALERT.toString())
+            )
+        }
+        Unit
+    }
+
+    override suspend fun deleteCalendarEvent(eventId: Long, calendarId: Long?): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!hasCalendarPermissions()) return@withContext false
+            runCatching {
+                val owner = if (calendarId != null) "${Events.CALENDAR_ID}=?" else "${Events.DESCRIPTION} LIKE ?"
+                context.contentResolver.delete(
+                    Events.CONTENT_URI, "${Events._ID}=? AND $owner AND ${Events.DELETED}=0",
+                    arrayOf(eventId.toString(), calendarId?.toString() ?: "%Captured with Saynudge")
+                )
+                true
+            }.getOrDefault(false)
+        }
+}
+
+/**
+ * Generates a standards-compliant RFC 5545 iCalendar (.ics) block for sharing
+ * directly with DAVx5, Nextcloud, or any CalDAV client.
+ */
+internal fun buildIcsExport(reminder: ReminderEntity, zone: ZoneId = ZoneId.systemDefault()): String {
+    val formatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+    val start = reminder.calendarDay(zone)
+    val date = DateTimeFormatter.BASIC_ISO_DATE
+    val nowUtc = Instant.now().atOffset(ZoneOffset.UTC)
+
+    fun escapeIcs(text: String): String =
+        text.replace("\\", "\\\\")
+            .replace(";", "\\;")
+            .replace(",", "\\,")
+            .replace("\n", "\\n")
+
+    return buildString {
+        appendLine("BEGIN:VCALENDAR")
+        appendLine("VERSION:2.0")
+        appendLine("PRODID:-//Saynudge//Voice Reminders//EN")
+        appendLine("BEGIN:VEVENT")
+        appendLine("UID:saynudge-${reminder.id}@saynudge.local")
+        appendLine("DTSTAMP:${formatter.format(nowUtc)}")
+        appendLine("DTSTART;VALUE=DATE:${date.format(start)}")
+        appendLine("DTEND;VALUE=DATE:${date.format(start.plusDays(1))}")
+        appendLine("SUMMARY:${escapeIcs(reminder.title)}")
+        appendLine("DESCRIPTION:${escapeIcs(reminder.rawTranscript.ifBlank { reminder.title })}")
+        appendLine("END:VEVENT")
+        appendLine("END:VCALENDAR")
     }
 }

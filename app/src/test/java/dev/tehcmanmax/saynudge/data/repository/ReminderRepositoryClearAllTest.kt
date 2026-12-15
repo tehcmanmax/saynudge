@@ -1,7 +1,10 @@
 package dev.tehcmanmax.saynudge.data.repository
 
 import dev.tehcmanmax.saynudge.calendar.CalendarEventSync
+import dev.tehcmanmax.saynudge.calendar.EventState
+import dev.tehcmanmax.saynudge.calendar.buildIcsExport
 import dev.tehcmanmax.saynudge.data.db.ReminderDao
+import dev.tehcmanmax.saynudge.data.db.PendingCalendarDelete
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
 import dev.tehcmanmax.saynudge.data.prefs.ReminderSettingsProvider
 import dev.tehcmanmax.saynudge.domain.AppSettings
@@ -28,6 +31,70 @@ class ReminderRepositoryClearAllTest {
     private val zone = ZoneId.of("Europe/Zurich")
     private val clearTime = ZonedDateTime.of(2026, 12, 8, 15, 0, 0, 0, zone)
     private val restoreSameDay = ZonedDateTime.of(2026, 12, 8, 15, 2, 0, 0, zone)
+
+    @Test
+    fun calendarDeletionSettlesOnlyLinkedRemindersWithoutEchoingTheDelete() = runTest {
+        val dao = InMemoryReminderDao()
+        val row = sampleReminder(1L, "Call", calendarEventId = 90L).copy(calendarId = 42L)
+        dao.insert(row)
+        dao.insert(sampleReminder(2L, "Local"))
+        val scheduler = RecordingScheduler()
+        val calendar = FakeCalendarEventSync()
+        val settings = FakeSettingsProvider(AppSettings(calendarSyncEnabled = true, selectedCalendarId = 42L))
+        val repository = ReminderRepository(dao, settings, scheduler, calendar)
+        repository.reconcileCalendar(clearTime)
+        assertEquals(row, dao.getById(1L))
+        calendar.state = EventState.Deleted
+        repository.reconcileCalendar(clearTime)
+        repository.reconcileCalendar(clearTime)
+        repository.snoozeReminder(1L, now = clearTime)
+        assertEquals(listOf(2L), dao.getAllActive().map { it.id })
+        assertNull(dao.getById(1L)?.calendarEventId)
+        assertEquals(listOf(1L), scheduler.cancelledIds)
+        assertTrue(calendar.deletedEventIds.isEmpty())
+    }
+
+    @Test
+    fun retryAfterPurgeKeepsOnlyCalendarIds() = runTest {
+        val dao = InMemoryReminderDao()
+        dao.insert(sampleReminder(1L, "Call", calendarEventId = 90L).copy(calendarId = 42L))
+        val calendar = FakeCalendarEventSync(throwOnDelete = SecurityException())
+        val settings = FakeSettingsProvider(AppSettings(calendarSyncEnabled = true, selectedCalendarId = 42L))
+        val repository = ReminderRepository(dao, settings, RecordingScheduler(), calendar)
+        repository.moveToBin(1L, clearTime)
+        repository.emptyBin()
+        assertNull(dao.getById(1L))
+        assertEquals(listOf(PendingCalendarDelete(90L, 42L)), dao.pendingDeletes())
+        calendar.throwOnDelete = null
+        repository.reconcileCalendar(clearTime)
+        assertTrue(dao.pendingDeletes().isEmpty())
+        assertEquals(listOf(90L, 90L, 90L), calendar.deletedEventIds)
+    }
+
+    @Test
+    fun settleDeletesTheLinkedEventAndUndoUsesTheReplacementId() = runTest {
+        val dao = InMemoryReminderDao()
+        val row = sampleReminder(1L, "Call", calendarEventId = 90L).copy(calendarId = 42L)
+        dao.insert(row)
+        val calendar = FakeCalendarEventSync(insertResultProvider = { _, _ -> 91L })
+        val settings = FakeSettingsProvider(AppSettings(calendarSyncEnabled = true, selectedCalendarId = 42L))
+        val repository = ReminderRepository(dao, settings, RecordingScheduler(), calendar)
+        val before = repository.moveToBin(1L, clearTime)!!
+        assertEquals(listOf(90L), calendar.deletedEventIds)
+        assertNull(dao.getById(1L)?.calendarEventId)
+        assertTrue(repository.undoMoveToBin(before))
+        assertEquals(row.copy(calendarEventId = 91L), dao.getById(1L))
+    }
+
+    @Test
+    fun exportUsesTheLocalDayAndExclusiveEndAcrossDaylightSaving() {
+        val time = ZonedDateTime.of(2026, 3, 29, 0, 15, 0, 0, zone)
+        val row = sampleReminder(1L, "Call", notifyAtMillis = time.toInstant().toEpochMilli())
+        val export = buildIcsExport(row, zone)
+        assertTrue(export.contains("DTSTART;VALUE=DATE:20260329"))
+        assertTrue(export.contains("DTEND;VALUE=DATE:20260330"))
+        assertTrue("VALARM" !in export)
+    }
 
     @Test
     fun moveAllActiveToBinWithNoActiveRemindersIsCleanNoOp() = runTest {
@@ -120,7 +187,7 @@ class ReminderRepositoryClearAllTest {
             var widgetRefreshes = 0
             val repository = ReminderRepository(
                 dao = dao,
-                settingsRepository = FakeSettingsProvider(AppSettings()),
+                settingsRepository = FakeSettingsProvider(AppSettings(calendarSyncEnabled = true)),
                 scheduler = scheduler,
                 calendarSyncManager = calendar,
                 onRemindersChanged = { widgetRefreshes++ }
@@ -190,7 +257,7 @@ class ReminderRepositoryClearAllTest {
         var widgetRefreshes = 0
         val repository = ReminderRepository(
             dao = dao,
-            settingsRepository = FakeSettingsProvider(AppSettings()),
+            settingsRepository = FakeSettingsProvider(AppSettings(calendarSyncEnabled = true)),
             scheduler = scheduler,
             calendarSyncManager = calendar,
             onRemindersChanged = { widgetRefreshes++ }
@@ -202,9 +269,9 @@ class ReminderRepositoryClearAllTest {
         assertTrue(batch.all { it.hadSyncedCalendarEvent })
         assertTrue(dao.getAllActive().isEmpty())
         assertEquals(ReminderStatus.BINNED, dao.getById(1L)?.status)
-        assertNull(dao.getById(1L)?.calendarEventId)
+        assertEquals(101L, dao.getById(1L)?.calendarEventId)
         assertEquals(ReminderStatus.BINNED, dao.getById(2L)?.status)
-        assertNull(dao.getById(2L)?.calendarEventId)
+        assertEquals(102L, dao.getById(2L)?.calendarEventId)
         assertEquals(listOf(1L, 2L), scheduler.cancelledIds)
         assertEquals(1, widgetRefreshes)
     }
@@ -411,7 +478,7 @@ class ReminderRepositoryClearAllTest {
             disabledCalendar
         )
         assertEquals(ReminderStatus.ACTIVE, restoredDisabled.status)
-        assertNull(restoredDisabled.calendarEventId)
+        assertEquals(321L, restoredDisabled.calendarEventId)
         assertTrue(disabledCalendar.insertedCalls.isEmpty())
 
         // Enabled sync with null calendar ID -> never calls insertReminderEvent
@@ -619,6 +686,11 @@ class ReminderRepositoryClearAllTest {
 }
 
 private class InMemoryReminderDao : ReminderDao {
+    private val pending = mutableMapOf<Long, PendingCalendarDelete>()
+    override suspend fun queueDelete(pending: PendingCalendarDelete) { this.pending[pending.eventId] = pending }
+    override suspend fun pendingDeletes() = pending.values.toList()
+    override suspend fun finishDelete(eventId: Long) { pending.remove(eventId) }
+
     private val rows = LinkedHashMap<Long, ReminderEntity>()
     private val state = MutableStateFlow<List<ReminderEntity>>(emptyList())
     private var nextId = 1L
@@ -709,7 +781,7 @@ private class RecordingScheduler : ReminderAlarmScheduler {
 
 private class FakeCalendarEventSync(
     private val insertResultProvider: (Long, ReminderEntity) -> Long? = { _, _ -> null },
-    private val throwOnDelete: Throwable? = null,
+    var throwOnDelete: Throwable? = null,
     private val throwOnInsert: Throwable? = null
 ) : CalendarEventSync {
     val deletedEventIds = mutableListOf<Long>()
@@ -721,8 +793,13 @@ private class FakeCalendarEventSync(
         return insertResultProvider(calendarId, reminder)
     }
 
-    override suspend fun deleteCalendarEvent(eventId: Long) {
+    var state: EventState? = null
+    override suspend fun inspect(reminder: ReminderEntity) = state
+    override suspend fun updateEvent(reminder: ReminderEntity, migrating: Boolean) = Unit
+
+    override suspend fun deleteCalendarEvent(eventId: Long, calendarId: Long?): Boolean {
         deletedEventIds.add(eventId)
         throwOnDelete?.let { throw it }
+        return true
     }
 }

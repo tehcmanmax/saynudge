@@ -20,6 +20,10 @@ data class ReminderEntity(
     val binnedAtMillis: Long? = null,
     val purgeAtMillis: Long? = null,
     val calendarEventId: Long? = null,
+    val calendarId: Long? = null,
     val transcriptionEngine: String = "on-device",
     val hasExplicitDate: Boolean = false
 )
+
+@Entity(tableName = "pending_calendar_deletes")
+data class PendingCalendarDelete(@PrimaryKey val eventId: Long, val calendarId: Long?)
