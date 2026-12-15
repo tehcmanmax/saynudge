@@ -34,6 +34,14 @@ object FreshNudges {
     /** Keep entries short: one line each. Newest first. */
     val catalog: List<ReleaseNotes> = listOf(
         ReleaseNotes(
+            versionName = "0.18.0",
+            newItems = listOf(
+                "Reminders appear as all-day events on your calendar",
+                "Settling a reminder removes its event",
+                "Deleting the event settles the reminder"
+            )
+        ),
+        ReleaseNotes(
             versionName = "0.17.0",
             newItems = listOf(
                 "Archive is now called Settled",
