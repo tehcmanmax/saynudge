@@ -33,6 +33,37 @@ class ReminderRepositoryClearAllTest {
     private val restoreSameDay = ZonedDateTime.of(2026, 12, 8, 15, 2, 0, 0, zone)
 
     @Test
+    fun undoRestoreKeepsOriginalDeadlinesAndRemovesReplacementEvent() = runTest {
+        val dao = InMemoryReminderDao()
+        dao.insert(sampleReminder(1L, "Call", calendarEventId = 90L).copy(calendarId = 42L))
+        val scheduler = RecordingScheduler()
+        val calendar = FakeCalendarEventSync(insertResultProvider = { _, _ -> 91L })
+        val settings = FakeSettingsProvider(AppSettings(calendarSyncEnabled = true, selectedCalendarId = 42L))
+        val repository = ReminderRepository(dao, settings, scheduler, calendar)
+        repository.moveToBin(1L, clearTime)
+        val settled = dao.getById(1L)
+        val snapshot = checkNotNull(repository.restoreFromBin(1L, restoreSameDay))
+        assertTrue(repository.undoRestore(snapshot))
+        assertEquals(settled, dao.getById(1L))
+        assertEquals(listOf(90L, 91L), calendar.deletedEventIds)
+        assertEquals(listOf(1L, 1L), scheduler.cancelledIds)
+        assertTrue(!repository.undoRestore(snapshot))
+    }
+
+    @Test
+    fun undoRestoreLeavesLaterEditsAlone() = runTest {
+        val dao = InMemoryReminderDao()
+        dao.insert(sampleReminder(1L, "Call"))
+        val repository = ReminderRepository(dao, FakeSettingsProvider(AppSettings()), RecordingScheduler(), FakeCalendarEventSync())
+        repository.moveToBin(1L, clearTime)
+        val snapshot = checkNotNull(repository.restoreFromBin(1L, restoreSameDay))
+        val edited = snapshot.active.copy(title = "Updated")
+        dao.update(edited)
+        assertTrue(!repository.undoRestore(snapshot))
+        assertEquals(edited, dao.getById(1L))
+    }
+
+    @Test
     fun calendarDeletionSettlesOnlyLinkedRemindersWithoutEchoingTheDelete() = runTest {
         val dao = InMemoryReminderDao()
         val row = sampleReminder(1L, "Call", calendarEventId = 90L).copy(calendarId = 42L)
