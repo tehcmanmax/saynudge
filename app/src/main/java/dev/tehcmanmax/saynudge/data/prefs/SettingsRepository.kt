@@ -30,11 +30,14 @@ interface ReminderSettingsProvider {
     suspend fun currentSettings(): AppSettings
 }
 
-class SettingsRepository(
-    context: Context,
+class SettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
     private val offlineModeGate: OfflineModeGate
 ) : ReminderSettingsProvider {
-    private val dataStore = context.applicationContext.saynudgeDataStore
+    constructor(
+        context: Context,
+        offlineModeGate: OfflineModeGate
+    ) : this(context.applicationContext.saynudgeDataStore, offlineModeGate)
 
     private object Keys {
         val OFFLINE_MODE = booleanPreferencesKey("offline_mode")

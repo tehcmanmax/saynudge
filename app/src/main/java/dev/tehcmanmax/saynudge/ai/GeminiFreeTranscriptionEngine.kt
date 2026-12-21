@@ -2,7 +2,12 @@ package dev.tehcmanmax.saynudge.ai
 
 import dev.tehcmanmax.saynudge.domain.ReminderLifecyclePolicy
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -196,6 +201,7 @@ class GeminiFreeTranscriptionEngine(
         var lastError: IOException? = null
 
         for (modelId in candidates) {
+            currentCoroutineContext().ensureActive()
             val attempt = callGenerateContent(modelId, cleanKey, requestBodyObj)
             when {
                 attempt.successBody != null -> {
@@ -231,7 +237,7 @@ class GeminiFreeTranscriptionEngine(
      * Validates the user's Google AI Studio API key and returns the detected working model ID.
      */
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val cleanKey = apiKey.trim()
             if (cleanKey.isBlank()) throw IOException("Enter a Google AI Studio API key first.")
 
@@ -243,11 +249,12 @@ class GeminiFreeTranscriptionEngine(
             var lastErr: IOException? = null
 
             for (modelId in candidates.take(6)) {
+                currentCoroutineContext().ensureActive()
                 val attempt = callGenerateContent(modelId, cleanKey, probeRequest)
                 when {
                     attempt.successBody != null -> {
                         lastWorkingModelByKeyHash[cleanKey.hashCode()] = modelId
-                        return@runCatching modelId
+                        return@withContext Result.success(modelId)
                     }
                     attempt.shouldTryNextModel -> {
                         lastErr = IOException("HTTP ${attempt.statusCode} on $modelId")
@@ -258,10 +265,17 @@ class GeminiFreeTranscriptionEngine(
                 }
             }
             throw lastErr ?: IOException("Could not find a working Gemini model for this key.")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Throwable) {
+            if (!currentCoroutineContext().isActive) {
+                currentCoroutineContext().ensureActive()
+            }
+            Result.failure(error)
         }
     }
 
-    private fun resolveCandidateModels(cleanKey: String): List<String> {
+    private suspend fun resolveCandidateModels(cleanKey: String): List<String> {
         val ordered = LinkedHashSet<String>()
         val normalizedPreferred = preferredModel.trim().removePrefix("models/")
         if (normalizedPreferred.isNotBlank() && !normalizedPreferred.equals("auto", ignoreCase = true)) {
@@ -269,13 +283,22 @@ class GeminiFreeTranscriptionEngine(
         }
         lastWorkingModelByKeyHash[cleanKey.hashCode()]?.let { ordered.add(it) }
 
-        val discovered = runCatching { fetchAvailableModels(cleanKey) }.getOrDefault(emptyList())
+        val discovered = try {
+            fetchAvailableModels(cleanKey)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            if (!currentCoroutineContext().isActive) {
+                currentCoroutineContext().ensureActive()
+            }
+            emptyList()
+        }
         ordered.addAll(discovered)
         ordered.addAll(STATIC_FALLBACK_MODELS)
         return ordered.toList()
     }
 
-    private fun fetchAvailableModels(cleanKey: String): List<String> {
+    private suspend fun fetchAvailableModels(cleanKey: String): List<String> {
         val endpoint = "${baseUrl.trimEnd('/')}/models?pageSize=100"
         val request = Request.Builder()
             .url(endpoint)
@@ -283,11 +306,11 @@ class GeminiFreeTranscriptionEngine(
             .get()
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        return executeCancellable(request) { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) return emptyList()
+            if (!response.isSuccessful) return@executeCancellable emptyList()
             val list = ExtractionJsonHelper.json.decodeFromString(ListModelsResponse.serializer(), raw)
-            return rankDiscoveredModels(list.models)
+            rankDiscoveredModels(list.models)
         }
     }
 
@@ -298,7 +321,7 @@ class GeminiFreeTranscriptionEngine(
         val shouldTryNextModel: Boolean = false
     )
 
-    private fun callGenerateContent(
+    private suspend fun callGenerateContent(
         modelId: String,
         cleanKey: String,
         body: GeminiRequest
@@ -311,21 +334,46 @@ class GeminiFreeTranscriptionEngine(
             .post(jsonPayload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        return executeCancellable(request) { response ->
             val rawBody = response.body?.string().orEmpty()
             if (response.isSuccessful) {
-                return CallAttempt(statusCode = response.code, successBody = rawBody)
+                return@executeCancellable CallAttempt(statusCode = response.code, successBody = rawBody)
             }
             val snippet = rawBody.take(260)
             val isModelUnavailable = response.code == 404 ||
                 (response.code == 400 && (snippet.contains("not found", ignoreCase = true) ||
                     snippet.contains("not supported", ignoreCase = true) ||
                     snippet.contains("deprecated", ignoreCase = true)))
-            return CallAttempt(
+            CallAttempt(
                 statusCode = response.code,
                 errorSnippet = snippet,
                 shouldTryNextModel = isModelUnavailable
             )
+        }
+    }
+
+    private suspend inline fun <T> executeCancellable(
+        request: Request,
+        block: (okhttp3.Response) -> T
+    ): T {
+        currentCoroutineContext().ensureActive()
+        val call = httpClient.newCall(request)
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                call.cancel()
+            }
+        }
+        return try {
+            call.execute().use(block)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Throwable) {
+            if (!currentCoroutineContext().isActive) {
+                currentCoroutineContext().ensureActive()
+            }
+            throw error
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

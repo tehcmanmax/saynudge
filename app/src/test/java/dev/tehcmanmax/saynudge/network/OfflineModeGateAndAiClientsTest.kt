@@ -1,19 +1,32 @@
 package dev.tehcmanmax.saynudge.network
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import dev.tehcmanmax.saynudge.ai.ExtractionJsonHelper
 import dev.tehcmanmax.saynudge.ai.GeminiFreeTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.OpenAiCompatibleTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.SpeechTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
 import dev.tehcmanmax.saynudge.calendar.CalendarSyncManager
+import dev.tehcmanmax.saynudge.data.prefs.SettingsRepository
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,10 +35,15 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class OfflineModeGateAndAiClientsTest {
 
@@ -219,8 +237,95 @@ class OfflineModeGateAndAiClientsTest {
     }
 
     @Test
+    fun offlineModeGateDefaultsFailClosedAndHydratesFromSettingsRepository() = runTest {
+        val gate = OfflineModeGate()
+        assertTrue("OfflineModeGate must fail closed before DataStore hydrates", gate.isOffline())
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+        server.enqueue(MockResponse().setBody("blocked before hydration"))
+
+        try {
+            client.newCall(Request.Builder().url(server.url("/early")).build()).execute()
+            fail("Expected early outbound request to be blocked before hydration")
+        } catch (_: OfflineModeBlockedException) {
+            // Expected
+        }
+        assertEquals(0, server.requestCount)
+        assertEquals(1, gate.blockedCount())
+
+        val tempDir = Files.createTempDirectory("saynudge_prefs_test").toFile()
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { File(tempDir, "settings.preferences_pb") }
+            )
+            val repo = SettingsRepository(dataStore, gate)
+
+            // Default stored preference is offlineMode = false; hydrating opens the gate.
+            val hydrated = repo.currentSettings()
+            assertFalse(hydrated.offlineMode)
+            assertFalse(gate.isOffline())
+
+            // Turning Offline Mode on closes the gate immediately.
+            repo.setOfflineMode(true)
+            assertTrue(gate.isOffline())
+            assertTrue(repo.currentSettings().offlineMode)
+        } finally {
+            dsScope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun staleSettingsSnapshotCannotFlipOfflineModeGateOff() = runTest {
+        val gate = OfflineModeGate(initialOffline = true)
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+        server.enqueue(MockResponse().setBody("should never be reached"))
+
+        val fakeOffline = object : SpeechTranscriptionEngine {
+            override suspend fun transcribeAndParse(
+                audioFile: File,
+                now: ZonedDateTime,
+                resetTime: LocalTime
+            ) = TranscriptionResult(
+                rawTranscript = "Buy coffee beans",
+                reminderTitle = "Buy coffee beans",
+                scheduledDate = null,
+                scheduledTime = null,
+                hasExplicitDate = false,
+                engineLabel = "Offline Vosk",
+                usedNetwork = false
+            )
+        }
+
+        val router = TranscriptionRouter(client, gate, fakeOffline)
+        val staleOnlineSettings = AppSettings(
+            offlineMode = false,
+            aiProvider = AiProviderType.CUSTOM_OPENAI,
+            customBaseUrl = server.url("/v1").toString(),
+            customApiKey = "secret"
+        )
+
+        val result = router.processAudio(tempWav, staleOnlineSettings, now)
+        assertFalse(result.usedNetwork)
+        assertEquals("Offline Vosk", result.engineLabel)
+        assertTrue("Router must never flip OfflineModeGate off", gate.isOffline())
+        assertEquals(0, server.requestCount)
+
+        val testResult = router.testOnlineProvider(staleOnlineSettings)
+        assertTrue(testResult.isFailure)
+        assertTrue("testOnlineProvider must never flip OfflineModeGate off", gate.isOffline())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun transcriptionRouterNeverHitsNetworkWhenOfflineModeIsOn() = runTest {
-        val gate = OfflineModeGate(initialOffline = false)
+        val gate = OfflineModeGate(initialOffline = true)
         val client = OkHttpClient.Builder()
             .addInterceptor(OfflineGuardInterceptor(gate))
             .build()
@@ -254,6 +359,72 @@ class OfflineModeGateAndAiClientsTest {
         assertEquals("Offline Vosk", result.engineLabel)
         assertEquals(0, server.requestCount)
         assertTrue(gate.isOffline())
+    }
+
+    @Test
+    fun transcriptionRouterPropagatesCancellationWithoutOfflineFallback() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = false)
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+
+        val requestStarted = CountDownLatch(1)
+        val releaseServer = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestStarted.countDown()
+                releaseServer.await(5, TimeUnit.SECONDS)
+                return MockResponse().setResponseCode(200).setBody("""{"text":"late"}""")
+            }
+        }
+
+        val offlineFallbackInvocations = AtomicInteger(0)
+        val fakeOffline = object : SpeechTranscriptionEngine {
+            override suspend fun transcribeAndParse(
+                audioFile: File,
+                now: ZonedDateTime,
+                resetTime: LocalTime
+            ): TranscriptionResult {
+                offlineFallbackInvocations.incrementAndGet()
+                return TranscriptionResult(
+                    rawTranscript = "fallback",
+                    reminderTitle = "fallback",
+                    scheduledDate = null,
+                    scheduledTime = null,
+                    hasExplicitDate = false,
+                    engineLabel = "Offline",
+                    usedNetwork = false
+                )
+            }
+        }
+
+        val router = TranscriptionRouter(client, gate, fakeOffline)
+        val settings = AppSettings(
+            offlineMode = false,
+            aiProvider = AiProviderType.CUSTOM_OPENAI,
+            customBaseUrl = server.url("/v1").toString(),
+            customApiKey = "secret"
+        )
+
+        val sawCancellation = AtomicBoolean(false)
+        val job = launch(Dispatchers.Default) {
+            try {
+                router.processAudio(tempWav, settings, now)
+                fail("Expected CancellationException to propagate")
+            } catch (ce: CancellationException) {
+                sawCancellation.set(true)
+                throw ce
+            }
+        }
+
+        try {
+            assertTrue("Expected outbound request to start", requestStarted.await(5, TimeUnit.SECONDS))
+            job.cancelAndJoin()
+            assertTrue("Expected CancellationException to be propagated", sawCancellation.get())
+            assertEquals("Cancelled transcription must not fall back to offline engine", 0, offlineFallbackInvocations.get())
+        } finally {
+            releaseServer.countDown()
+        }
     }
 
     @Test
