@@ -716,7 +716,7 @@ class ReminderRepositoryClearAllTest {
     )
 }
 
-private class InMemoryReminderDao : ReminderDao {
+internal class InMemoryReminderDao : ReminderDao {
     private val pending = mutableMapOf<Long, PendingCalendarDelete>()
     override suspend fun queueDelete(pending: PendingCalendarDelete) { this.pending[pending.eventId] = pending }
     override suspend fun pendingDeletes() = pending.values.toList()
@@ -782,11 +782,11 @@ private class InMemoryReminderDao : ReminderDao {
     }
 }
 
-private class FakeSettingsProvider(var settings: AppSettings) : ReminderSettingsProvider {
+internal class FakeSettingsProvider(var settings: AppSettings) : ReminderSettingsProvider {
     override suspend fun currentSettings(): AppSettings = settings
 }
 
-private class RecordingScheduler : ReminderAlarmScheduler {
+internal class RecordingScheduler : ReminderAlarmScheduler {
     val scheduledReminders = mutableListOf<ReminderEntity>()
     val cancelledIds = mutableListOf<Long>()
     val dailyResetCalls = mutableListOf<Pair<ZonedDateTime, LocalTime>>()
@@ -810,7 +810,7 @@ private class RecordingScheduler : ReminderAlarmScheduler {
     }
 }
 
-private class FakeCalendarEventSync(
+internal class FakeCalendarEventSync(
     private val insertResultProvider: (Long, ReminderEntity) -> Long? = { _, _ -> null },
     var throwOnDelete: Throwable? = null,
     private val throwOnInsert: Throwable? = null

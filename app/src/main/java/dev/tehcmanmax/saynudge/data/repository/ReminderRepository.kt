@@ -119,6 +119,7 @@ class ReminderRepository(
             scheduledTime = newTime,
             resetTime = resetTime
         )
+        val effectiveDate = notifyAt?.toLocalDate() ?: newDate
         val expiresAt = ReminderLifecyclePolicy.computeExpiresAt(
             createdAt = now,
             scheduledDate = newDate,
@@ -128,7 +129,7 @@ class ReminderRepository(
 
         val updated = existing.copy(
             title = newTitle.trim().ifBlank { existing.title },
-            scheduledDateIso = newDate?.toString(),
+            scheduledDateIso = effectiveDate?.toString(),
             notifyAtMillis = notifyAt?.toInstant()?.toEpochMilli(),
             expiresAtMillis = expiresAt.toInstant().toEpochMilli(),
             hasExplicitDate = newDate != null
