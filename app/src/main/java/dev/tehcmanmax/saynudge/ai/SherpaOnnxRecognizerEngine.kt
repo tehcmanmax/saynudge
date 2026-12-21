@@ -26,10 +26,39 @@ import java.nio.ByteOrder
  * Zero network calls, zero Google Play Services, and automatically supports explicit native
  * memory release after idle periods so RAM usage stays minimal when not transcribing.
  */
-class SherpaOnnxRecognizerEngine(
+class SherpaOnnxRecognizerEngine internal constructor(
     /** Source of the bundled Silero VAD model; null skips silence trimming (unit tests). */
-    private val assets: AssetManager? = null
+    private val assets: AssetManager?,
+    private val recognizerFactory: (File, OfflineModelOption) -> RecognizerHandle?
 ) {
+
+    constructor(assets: AssetManager? = null) : this(
+        assets = assets,
+        recognizerFactory = Companion::createNativeRecognizer
+    )
+
+    internal interface RecognizerHandle {
+        fun decode(samples: FloatArray, sampleRate: Int): String
+        fun release()
+    }
+
+    private class NativeRecognizerHandle(
+        private val recognizer: OfflineRecognizer
+    ) : RecognizerHandle {
+        override fun decode(samples: FloatArray, sampleRate: Int): String {
+            var rawText = ""
+            recognizer.createStream().use { stream ->
+                stream.acceptWaveform(samples, sampleRate)
+                recognizer.decode(stream)
+                rawText = recognizer.getResult(stream).text
+            }
+            return rawText
+        }
+
+        override fun release() {
+            recognizer.release()
+        }
+    }
 
     companion object {
         private const val WAV_HEADER_BYTES = 44
@@ -65,13 +94,124 @@ class SherpaOnnxRecognizerEngine(
             }
             return out
         }
+
+        private fun createNativeRecognizer(
+            modelDir: File,
+            option: OfflineModelOption
+        ): RecognizerHandle? {
+            val modelConfig = buildModelConfig(modelDir, option.architecture) ?: return null
+            val recognizerConfig = OfflineRecognizerConfig(modelConfig = modelConfig)
+            val created = runCatching {
+                OfflineRecognizer(assetManager = null, config = recognizerConfig)
+            }.getOrNull() ?: return null
+            return NativeRecognizerHandle(created)
+        }
+
+        private fun buildModelConfig(
+            dir: File,
+            architecture: SherpaArchitecture
+        ): OfflineModelConfig? {
+            val files = dir.listFiles().orEmpty().filter { it.isFile }
+            val tokens = files.firstOrNull { it.name == TOKENS_FILE }
+                ?: files.firstOrNull { it.name.endsWith(TOKENS_FILE) }
+                ?: return null
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+
+            fun pickModelFile(vararg patterns: String): File? {
+                for (pattern in patterns) {
+                    val found = files.firstOrNull { it.name.equals(pattern, ignoreCase = true) }
+                        ?: files.firstOrNull {
+                            it.name.contains(pattern, ignoreCase = true) &&
+                                (it.name.endsWith(".onnx") || it.name.endsWith(".ort"))
+                        }
+                    if (found != null) return found
+                }
+                return null
+            }
+
+            return when (architecture) {
+                SherpaArchitecture.MOONSHINE_V2 -> {
+                    val encoder = pickModelFile("encoder_model.ort", "encoder_model.onnx", "encoder") ?: return null
+                    val mergedDecoder = pickModelFile("decoder_model_merged.ort", "decoder_model_merged.onnx", "merged")
+                        ?: return null
+                    OfflineModelConfig(
+                        moonshine = OfflineMoonshineModelConfig(
+                            encoder = encoder.absolutePath,
+                            mergedDecoder = mergedDecoder.absolutePath
+                        ),
+                        tokens = tokens.absolutePath,
+                        numThreads = threads,
+                        provider = "cpu"
+                    )
+                }
+
+                SherpaArchitecture.PARAKEET_CTC -> {
+                    val model = pickModelFile("model.int8.onnx", "model.onnx") ?: return null
+                    OfflineModelConfig(
+                        nemo = OfflineNemoEncDecCtcModelConfig(model = model.absolutePath),
+                        tokens = tokens.absolutePath,
+                        numThreads = threads,
+                        provider = "cpu"
+                    )
+                }
+
+                SherpaArchitecture.PARAKEET_TDT -> {
+                    val encoder = pickModelFile("encoder.int8.onnx", "encoder") ?: return null
+                    val decoder = pickModelFile("decoder.int8.onnx", "decoder") ?: return null
+                    val joiner = pickModelFile("joiner.int8.onnx", "joiner") ?: return null
+                    OfflineModelConfig(
+                        transducer = OfflineTransducerModelConfig(
+                            encoder = encoder.absolutePath,
+                            decoder = decoder.absolutePath,
+                            joiner = joiner.absolutePath
+                        ),
+                        tokens = tokens.absolutePath,
+                        modelType = "nemo_transducer",
+                        numThreads = threads,
+                        provider = "cpu"
+                    )
+                }
+
+                SherpaArchitecture.WHISPER -> {
+                    val encoder = pickModelFile("encoder.int8.onnx", "encoder") ?: return null
+                    val decoder = pickModelFile("decoder.int8.onnx", "decoder") ?: return null
+                    val englishOnly = tokens.name.contains(".en", ignoreCase = true)
+                    OfflineModelConfig(
+                        whisper = OfflineWhisperModelConfig(
+                            encoder = encoder.absolutePath,
+                            decoder = decoder.absolutePath,
+                            language = if (englishOnly) "en" else "",
+                            task = "transcribe"
+                        ),
+                        tokens = tokens.absolutePath,
+                        modelType = "whisper",
+                        numThreads = threads,
+                        provider = "cpu"
+                    )
+                }
+
+                SherpaArchitecture.SENSE_VOICE -> {
+                    val model = pickModelFile("model.int8.onnx", "model.onnx") ?: return null
+                    OfflineModelConfig(
+                        senseVoice = OfflineSenseVoiceModelConfig(
+                            model = model.absolutePath,
+                            language = "",
+                            useInverseTextNormalization = true
+                        ),
+                        tokens = tokens.absolutePath,
+                        numThreads = threads,
+                        provider = "cpu"
+                    )
+                }
+            }
+        }
     }
 
-    @Volatile
+    private val recognizerLock = Any()
+
     private var cachedModelId: String? = null
 
-    @Volatile
-    private var cachedRecognizer: OfflineRecognizer? = null
+    private var cachedRecognizer: RecognizerHandle? = null
 
     fun isValidModelDirectory(dir: File, architecture: SherpaArchitecture): Boolean {
         if (!dir.isDirectory) return false
@@ -86,12 +226,9 @@ class SherpaOnnxRecognizerEngine(
         val samples = trimToSpeech(readWavPcm16ToFloatArray(wavFile))
         if (samples.isEmpty()) return null
 
-        val recognizer = getOrLoadRecognizer(modelDir, option) ?: return null
-        var rawText = ""
-        recognizer.createStream().use { stream ->
-            stream.acceptWaveform(samples, SAMPLE_RATE_HZ)
-            recognizer.decode(stream)
-            rawText = recognizer.getResult(stream).text
+        val rawText = synchronized(recognizerLock) {
+            val recognizer = getOrLoadRecognizerLocked(modelDir, option) ?: return null
+            recognizer.decode(samples, SAMPLE_RATE_HZ)
         }
         return cleanNeuralTranscript(rawText)
     }
@@ -150,7 +287,7 @@ class SherpaOnnxRecognizerEngine(
     }
 
     fun releaseCachedRecognizer() {
-        synchronized(this) {
+        synchronized(recognizerLock) {
             runCatching { cachedRecognizer?.release() }
             cachedRecognizer = null
             cachedModelId = null
@@ -158,7 +295,7 @@ class SherpaOnnxRecognizerEngine(
     }
 
     fun releaseIfModelMatches(modelId: String) {
-        synchronized(this) {
+        synchronized(recognizerLock) {
             if (cachedModelId == modelId) {
                 runCatching { cachedRecognizer?.release() }
                 cachedRecognizer = null
@@ -167,10 +304,10 @@ class SherpaOnnxRecognizerEngine(
         }
     }
 
-    private fun getOrLoadRecognizer(
+    private fun getOrLoadRecognizerLocked(
         modelDir: File,
         option: OfflineModelOption
-    ): OfflineRecognizer? = synchronized(this) {
+    ): RecognizerHandle? {
         if (cachedModelId == option.id && cachedRecognizer != null) {
             return cachedRecognizer
         }
@@ -178,114 +315,10 @@ class SherpaOnnxRecognizerEngine(
         cachedRecognizer = null
         cachedModelId = null
 
-        val modelConfig = buildModelConfig(modelDir, option.architecture) ?: return null
-        val recognizerConfig = OfflineRecognizerConfig(modelConfig = modelConfig)
-        val created = runCatching {
-            OfflineRecognizer(assetManager = null, config = recognizerConfig)
-        }.getOrNull() ?: return null
-
+        val created = recognizerFactory(modelDir, option) ?: return null
         cachedRecognizer = created
         cachedModelId = option.id
-        created
-    }
-
-    private fun buildModelConfig(
-        dir: File,
-        architecture: SherpaArchitecture
-    ): OfflineModelConfig? {
-        val files = dir.listFiles().orEmpty().filter { it.isFile }
-        val tokens = files.firstOrNull { it.name == TOKENS_FILE }
-            ?: files.firstOrNull { it.name.endsWith(TOKENS_FILE) }
-            ?: return null
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-
-        fun pickModelFile(vararg patterns: String): File? {
-            for (pattern in patterns) {
-                val found = files.firstOrNull { it.name.equals(pattern, ignoreCase = true) }
-                    ?: files.firstOrNull {
-                        it.name.contains(pattern, ignoreCase = true) &&
-                            (it.name.endsWith(".onnx") || it.name.endsWith(".ort"))
-                    }
-                if (found != null) return found
-            }
-            return null
-        }
-
-        return when (architecture) {
-            SherpaArchitecture.MOONSHINE_V2 -> {
-                val encoder = pickModelFile("encoder_model.ort", "encoder_model.onnx", "encoder") ?: return null
-                val mergedDecoder = pickModelFile("decoder_model_merged.ort", "decoder_model_merged.onnx", "merged")
-                    ?: return null
-                OfflineModelConfig(
-                    moonshine = OfflineMoonshineModelConfig(
-                        encoder = encoder.absolutePath,
-                        mergedDecoder = mergedDecoder.absolutePath
-                    ),
-                    tokens = tokens.absolutePath,
-                    numThreads = threads,
-                    provider = "cpu"
-                )
-            }
-
-            SherpaArchitecture.PARAKEET_CTC -> {
-                val model = pickModelFile("model.int8.onnx", "model.onnx") ?: return null
-                OfflineModelConfig(
-                    nemo = OfflineNemoEncDecCtcModelConfig(model = model.absolutePath),
-                    tokens = tokens.absolutePath,
-                    numThreads = threads,
-                    provider = "cpu"
-                )
-            }
-
-            SherpaArchitecture.PARAKEET_TDT -> {
-                val encoder = pickModelFile("encoder.int8.onnx", "encoder") ?: return null
-                val decoder = pickModelFile("decoder.int8.onnx", "decoder") ?: return null
-                val joiner = pickModelFile("joiner.int8.onnx", "joiner") ?: return null
-                OfflineModelConfig(
-                    transducer = OfflineTransducerModelConfig(
-                        encoder = encoder.absolutePath,
-                        decoder = decoder.absolutePath,
-                        joiner = joiner.absolutePath
-                    ),
-                    tokens = tokens.absolutePath,
-                    modelType = "nemo_transducer",
-                    numThreads = threads,
-                    provider = "cpu"
-                )
-            }
-
-            SherpaArchitecture.WHISPER -> {
-                val encoder = pickModelFile("encoder.int8.onnx", "encoder") ?: return null
-                val decoder = pickModelFile("decoder.int8.onnx", "decoder") ?: return null
-                val englishOnly = tokens.name.contains(".en", ignoreCase = true)
-                OfflineModelConfig(
-                    whisper = OfflineWhisperModelConfig(
-                        encoder = encoder.absolutePath,
-                        decoder = decoder.absolutePath,
-                        language = if (englishOnly) "en" else "",
-                        task = "transcribe"
-                    ),
-                    tokens = tokens.absolutePath,
-                    modelType = "whisper",
-                    numThreads = threads,
-                    provider = "cpu"
-                )
-            }
-
-            SherpaArchitecture.SENSE_VOICE -> {
-                val model = pickModelFile("model.int8.onnx", "model.onnx") ?: return null
-                OfflineModelConfig(
-                    senseVoice = OfflineSenseVoiceModelConfig(
-                        model = model.absolutePath,
-                        language = "",
-                        useInverseTextNormalization = true
-                    ),
-                    tokens = tokens.absolutePath,
-                    numThreads = threads,
-                    provider = "cpu"
-                )
-            }
-        }
+        return created
     }
 
     private fun readWavPcm16ToFloatArray(wavFile: File): FloatArray {
