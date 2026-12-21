@@ -24,9 +24,40 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 object NotificationHelper {
     const val CHANNEL_REMINDERS = "saynudge_reminders"
+    internal const val REMINDER_CHANNEL_LOCKSCREEN_VISIBILITY = Notification.VISIBILITY_PRIVATE
+    internal const val REMINDER_NOTIFICATION_VISIBILITY = NotificationCompat.VISIBILITY_PRIVATE
+    internal const val PUBLIC_VERSION_TITLE = "Saynudge reminder"
     private const val LEGACY_LOCKSCREEN_NOTIFICATION_ID = 4001
     private const val TEST_REMINDER_NOTIFICATION_ID = 9_999
     private const val REMINDER_NOTIF_OFFSET = 10_000
+
+    internal data class PublicNotificationContent(
+        val smallIconRes: Int,
+        val accentColor: Int,
+        val title: String,
+        val category: String
+    )
+
+    internal fun publicReminderContent(accentColor: Int): PublicNotificationContent =
+        PublicNotificationContent(
+            smallIconRes = R.drawable.ic_mic_tile,
+            accentColor = accentColor,
+            title = PUBLIC_VERSION_TITLE,
+            category = NotificationCompat.CATEGORY_REMINDER
+        )
+
+    internal fun buildPublicReminderNotification(
+        context: Context,
+        accentColor: Int
+    ): Notification {
+        val content = publicReminderContent(accentColor)
+        return NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(content.smallIconRes)
+            .setColor(content.accentColor)
+            .setContentTitle(content.title)
+            .setCategory(content.category)
+            .build()
+    }
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -39,7 +70,7 @@ object NotificationHelper {
             description = "Scheduled voice reminder alerts from Saynudge"
             enableVibration(true)
             setShowBadge(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = REMINDER_CHANNEL_LOCKSCREEN_VISIBILITY
         }
 
         manager.createNotificationChannel(reminderChannel)
@@ -136,14 +167,18 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val accentColor = themeAccentColor(context)
+        val publicVersion = buildPublicReminderNotification(context, accentColor)
+
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_mic_tile)
-            .setColor(themeAccentColor(context))
+            .setColor(accentColor)
             .setContentTitle(reminder.title)
             .setContentText("Tap to open & replay voice note")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(REMINDER_NOTIFICATION_VISIBILITY)
+            .setPublicVersion(publicVersion)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(openPending)
@@ -172,14 +207,18 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val accentColor = themeAccentColor(context)
+        val publicVersion = buildPublicReminderNotification(context, accentColor)
+
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_mic_tile)
-            .setColor(themeAccentColor(context))
+            .setColor(accentColor)
             .setContentTitle("Saynudge Reminders Ready ✓")
             .setContentText("Exact AlarmManager delivery works without Google Services or background apps.")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(REMINDER_NOTIFICATION_VISIBILITY)
+            .setPublicVersion(publicVersion)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(openPending)
