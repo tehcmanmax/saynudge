@@ -52,7 +52,7 @@ class VoiceEditFieldParserTest {
     }
 
     @Test
-    fun taskTargetBlankOrFallbackAudioSavedPreservesExistingTitleWithHint() {
+    fun taskTargetBlankOrFallbackPlaceholderPreservesExistingTitleWithHint() {
         val blank = VoiceEditFieldParser.apply(
             target = VoiceEditTarget.TASK,
             current = initialDraft,
@@ -62,14 +62,57 @@ class VoiceEditFieldParserTest {
         assertEquals(initialDraft, blank.draft)
         assertNotNull(blank.errorMessage)
 
-        val fallback = VoiceEditFieldParser.apply(
-            target = VoiceEditTarget.TASK,
+        val placeholders = listOf(
+            "Voice reminder",
+            "Voice reminder (audio saved)",
+            "Voice reminder (offline audio saved)",
+            "  VOICE REMINDER (OFFLINE AUDIO SAVED)  "
+        )
+        placeholders.forEach { placeholder ->
+            val fallback = VoiceEditFieldParser.apply(
+                target = VoiceEditTarget.TASK,
+                current = initialDraft,
+                transcription = resultFor(raw = "", title = placeholder),
+                now = now
+            )
+            assertEquals("Expected TASK to keep existing title for '$placeholder'", initialDraft, fallback.draft)
+            assertEquals(
+                "Didn't catch any speech for Task. Try again.",
+                fallback.errorMessage
+            )
+        }
+    }
+
+    @Test
+    fun allTargetBlankOrFallbackPlaceholderPreservesExistingDraftWithHint() {
+        val blank = VoiceEditFieldParser.apply(
+            target = VoiceEditTarget.ALL,
             current = initialDraft,
-            transcription = resultFor(raw = "", title = "Voice reminder (audio saved)"),
+            transcription = resultFor(raw = "   ", title = ""),
             now = now
         )
-        assertEquals(initialDraft, fallback.draft)
-        assertNotNull(fallback.errorMessage)
+        assertEquals(initialDraft, blank.draft)
+        assertEquals("Didn't catch any speech for All fields. Try again.", blank.errorMessage)
+
+        val placeholders = listOf(
+            "Voice reminder",
+            "Voice reminder (audio saved)",
+            "Voice reminder (offline audio saved)",
+            "  voice reminder  "
+        )
+        placeholders.forEach { placeholder ->
+            val fallback = VoiceEditFieldParser.apply(
+                target = VoiceEditTarget.ALL,
+                current = initialDraft,
+                transcription = resultFor(raw = "", title = placeholder),
+                now = now
+            )
+            assertEquals("Expected ALL to keep existing draft for '$placeholder'", initialDraft, fallback.draft)
+            assertEquals(
+                "Didn't catch any speech for All fields. Try again.",
+                fallback.errorMessage
+            )
+        }
     }
 
     @Test
