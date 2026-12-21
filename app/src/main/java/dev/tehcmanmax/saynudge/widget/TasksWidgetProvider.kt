@@ -33,28 +33,30 @@ class TasksWidgetProvider : AppWidgetProvider() {
     companion object {
         fun refreshAll(context: Context) {
             val appContext = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch { updateAll(appContext) }
+        }
+
+        private suspend fun updateAll(appContext: Context) {
             val manager = AppWidgetManager.getInstance(appContext)
             val component = ComponentName(appContext, TasksWidgetProvider::class.java)
             val ids = runCatching { manager.getAppWidgetIds(component) }.getOrDefault(IntArray(0))
             if (ids.isEmpty()) return
 
-            CoroutineScope(Dispatchers.IO).launch {
-                val app = appContext as? SaynudgeApplication ?: return@launch
-                val settings = runCatching { app.container.settingsRepository.currentSettings() }
-                    .getOrDefault(AppSettings())
-                val activeCount = runCatching {
-                    val now = System.currentTimeMillis()
-                    app.container.database.reminderDao().getAllActive().count { it.expiresAtMillis > now }
-                }.getOrDefault(0)
+            val app = appContext as? SaynudgeApplication ?: return
+            val settings = runCatching { app.container.settingsRepository.currentSettings() }
+                .getOrDefault(AppSettings())
+            val activeCount = runCatching {
+                val now = System.currentTimeMillis()
+                app.container.database.reminderDao().getAllActive().count { it.expiresAtMillis > now }
+            }.getOrDefault(0)
 
-                ids.forEach { appWidgetId ->
-                    val options = manager.getAppWidgetOptions(appWidgetId)
-                    val views = buildWidgetViews(appContext, appWidgetId, settings, activeCount, options)
-                    manager.updateAppWidget(appWidgetId, views)
-                }
-                @Suppress("DEPRECATION")
-                manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_tasks_list)
+            ids.forEach { appWidgetId ->
+                val options = manager.getAppWidgetOptions(appWidgetId)
+                val views = buildWidgetViews(appContext, appWidgetId, settings, activeCount, options)
+                manager.updateAppWidget(appWidgetId, views)
             }
+            @Suppress("DEPRECATION")
+            manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_tasks_list)
         }
 
         internal fun buildWidgetViews(
@@ -127,12 +129,32 @@ class TasksWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    internal fun runAsyncUpdate(
+        scope: CoroutineScope = CoroutineScope(Dispatchers.IO),
+        onFinish: () -> Unit,
+        update: suspend () -> Unit
+    ) {
+        scope.launch {
+            try {
+                update()
+            } finally {
+                onFinish()
+            }
+        }
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        refreshAll(context)
+        // Keep the broadcast alive until RemoteViews are pushed, so cold-start updates are not
+        // dropped before updateAppWidget completes.
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        runAsyncUpdate(onFinish = { pending?.finish() }) {
+            updateAll(appContext)
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -141,6 +163,11 @@ class TasksWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle
     ) {
-        refreshAll(context)
+        // Keep the broadcast alive until resized RemoteViews are pushed.
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        runAsyncUpdate(onFinish = { pending?.finish() }) {
+            updateAll(appContext)
+        }
     }
 }
