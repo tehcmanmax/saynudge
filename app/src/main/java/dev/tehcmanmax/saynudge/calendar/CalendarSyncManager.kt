@@ -219,6 +219,9 @@ class CalendarSyncManager(private val context: Context) : CalendarEventSync {
         }
 }
 
+private const val ICS_CRLF = "\r\n"
+private const val ICS_MAX_LINE_OCTETS = 75
+
 /**
  * Generates a standards-compliant RFC 5545 iCalendar (.ics) block for sharing
  * directly with DAVx5, Nextcloud, or any CalDAV client.
@@ -233,20 +236,53 @@ internal fun buildIcsExport(reminder: ReminderEntity, zone: ZoneId = ZoneId.syst
         text.replace("\\", "\\\\")
             .replace(";", "\\;")
             .replace(",", "\\,")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
             .replace("\n", "\\n")
 
+    fun foldIcsLine(line: String): String {
+        val out = StringBuilder(line.length)
+        var currentOctets = 0
+        var i = 0
+        while (i < line.length) {
+            val cp = line.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val cpOctets = when {
+                cp <= 0x7F -> 1
+                cp <= 0x7FF -> 2
+                cp <= 0xFFFF -> 3
+                else -> 4
+            }
+            if (currentOctets > 0 && currentOctets + cpOctets > ICS_MAX_LINE_OCTETS) {
+                out.append(ICS_CRLF).append(' ')
+                currentOctets = 1
+            }
+            out.append(line, i, i + charCount)
+            currentOctets += cpOctets
+            i += charCount
+        }
+        return out.toString()
+    }
+
+    val lines = listOf(
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Saynudge//Voice Reminders//EN",
+        "BEGIN:VEVENT",
+        "UID:saynudge-${reminder.id}@saynudge.local",
+        "DTSTAMP:${formatter.format(nowUtc)}",
+        "DTSTART;VALUE=DATE:${date.format(start)}",
+        "DTEND;VALUE=DATE:${date.format(start.plusDays(1))}",
+        "SUMMARY:${escapeIcs(reminder.title)}",
+        "DESCRIPTION:${escapeIcs(reminder.rawTranscript.ifBlank { reminder.title })}",
+        "END:VEVENT",
+        "END:VCALENDAR"
+    )
+
     return buildString {
-        appendLine("BEGIN:VCALENDAR")
-        appendLine("VERSION:2.0")
-        appendLine("PRODID:-//Saynudge//Voice Reminders//EN")
-        appendLine("BEGIN:VEVENT")
-        appendLine("UID:saynudge-${reminder.id}@saynudge.local")
-        appendLine("DTSTAMP:${formatter.format(nowUtc)}")
-        appendLine("DTSTART;VALUE=DATE:${date.format(start)}")
-        appendLine("DTEND;VALUE=DATE:${date.format(start.plusDays(1))}")
-        appendLine("SUMMARY:${escapeIcs(reminder.title)}")
-        appendLine("DESCRIPTION:${escapeIcs(reminder.rawTranscript.ifBlank { reminder.title })}")
-        appendLine("END:VEVENT")
-        appendLine("END:VCALENDAR")
+        for (line in lines) {
+            append(foldIcsLine(line))
+            append(ICS_CRLF)
+        }
     }
 }
