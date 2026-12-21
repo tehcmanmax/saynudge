@@ -30,7 +30,11 @@ data class VoiceEditApplyResult(
  */
 object VoiceEditFieldParser {
 
-    private const val FALLBACK_AUDIO_SAVED_TITLE = "Voice reminder (audio saved)"
+    private val FALLBACK_PLACEHOLDER_TITLES = setOf(
+        "voice reminder",
+        "voice reminder (audio saved)",
+        "voice reminder (offline audio saved)"
+    )
     private val TIME_24H_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
     private val CLEAR_DATE_PHRASES = setOf(
@@ -69,7 +73,7 @@ object VoiceEditFieldParser {
         val raw = transcription.rawTranscript.trim()
         val usableTitle = transcription.reminderTitle
             .trim()
-            .takeIf { it.isNotBlank() && !it.equals(FALLBACK_AUDIO_SAVED_TITLE, ignoreCase = true) }
+            .takeIf { it.isNotBlank() && it.lowercase(Locale.US) !in FALLBACK_PLACEHOLDER_TITLES }
 
         if (raw.isBlank() && usableTitle == null) {
             return VoiceEditApplyResult(
