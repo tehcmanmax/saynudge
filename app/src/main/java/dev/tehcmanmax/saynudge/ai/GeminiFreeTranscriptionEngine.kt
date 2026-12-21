@@ -306,7 +306,7 @@ class GeminiFreeTranscriptionEngine(
             .get()
             .build()
 
-        return executeCancellable(request) { response ->
+        return httpClient.executeCancellable(request) { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) return@executeCancellable emptyList()
             val list = ExtractionJsonHelper.json.decodeFromString(ListModelsResponse.serializer(), raw)
@@ -334,7 +334,7 @@ class GeminiFreeTranscriptionEngine(
             .post(jsonPayload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        return executeCancellable(request) { response ->
+        return httpClient.executeCancellable(request) { response ->
             val rawBody = response.body?.string().orEmpty()
             if (response.isSuccessful) {
                 return@executeCancellable CallAttempt(statusCode = response.code, successBody = rawBody)
@@ -349,31 +349,6 @@ class GeminiFreeTranscriptionEngine(
                 errorSnippet = snippet,
                 shouldTryNextModel = isModelUnavailable
             )
-        }
-    }
-
-    private suspend inline fun <T> executeCancellable(
-        request: Request,
-        block: (okhttp3.Response) -> T
-    ): T {
-        currentCoroutineContext().ensureActive()
-        val call = httpClient.newCall(request)
-        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                call.cancel()
-            }
-        }
-        return try {
-            call.execute().use(block)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            if (!currentCoroutineContext().isActive) {
-                currentCoroutineContext().ensureActive()
-            }
-            throw error
-        } finally {
-            cancelHandle?.dispose()
         }
     }
 

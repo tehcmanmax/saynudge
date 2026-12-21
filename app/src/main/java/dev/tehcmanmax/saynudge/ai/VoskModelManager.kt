@@ -242,8 +242,9 @@ class VoskModelManager internal constructor(
             throw IOException("Could not prepare existing model directory for update.")
         }
         if (!stagingDir.renameTo(targetDir)) {
-            if (hadExisting && backupDir.exists()) {
-                backupDir.renameTo(targetDir)
+            val restored = !hadExisting || !backupDir.exists() || backupDir.renameTo(targetDir)
+            if (!restored) {
+                throw IOException("Could not move extracted model into place or restore previous model.")
             }
             throw IOException("Could not move extracted model into place.")
         }

@@ -133,7 +133,7 @@ class OpenAiCompatibleTranscriptionEngine(
             if (cleanKey.isNotBlank()) {
                 reqBuilder.header("Authorization", "Bearer $cleanKey")
             }
-            executeCancellable(reqBuilder.build()) { response ->
+            httpClient.executeCancellable(reqBuilder.build()) { response ->
                 if (!response.isSuccessful) {
                     throw IOException("HTTP ${response.code}: check your API key or endpoint URL.")
                 }
@@ -168,7 +168,7 @@ class OpenAiCompatibleTranscriptionEngine(
             requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
         }
 
-        return executeCancellable(requestBuilder.build()) { response ->
+        return httpClient.executeCancellable(requestBuilder.build()) { response ->
             val bodyString = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw IOException("Transcription HTTP ${response.code}: ${bodyString.take(240)}")
@@ -206,37 +206,12 @@ class OpenAiCompatibleTranscriptionEngine(
             requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
         }
 
-        return executeCancellable(requestBuilder.build()) { response ->
+        return httpClient.executeCancellable(requestBuilder.build()) { response ->
             val bodyString = response.body?.string().orEmpty()
             if (!response.isSuccessful) return@executeCancellable null
             val parsed = ExtractionJsonHelper.json
                 .decodeFromString(ChatResponse.serializer(), bodyString)
             parsed.choices.firstOrNull()?.message?.content
-        }
-    }
-
-    private suspend inline fun <T> executeCancellable(
-        request: Request,
-        block: (okhttp3.Response) -> T
-    ): T {
-        currentCoroutineContext().ensureActive()
-        val call = httpClient.newCall(request)
-        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-            if (cause is CancellationException) {
-                call.cancel()
-            }
-        }
-        return try {
-            call.execute().use(block)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            if (!currentCoroutineContext().isActive) {
-                currentCoroutineContext().ensureActive()
-            }
-            throw error
-        } finally {
-            cancelHandle?.dispose()
         }
     }
 }
