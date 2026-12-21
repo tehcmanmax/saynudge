@@ -321,32 +321,34 @@ fun RemindersScreen(
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val reminderCardItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(ReminderEntity) -> Unit = { reminder ->
+                    ActiveReminderCard(
+                        reminder = reminder,
+                        isPlaying = playingReminderId == reminder.id,
+                        isHighlighted = highlightedReminderId == reminder.id,
+                        isFullNoteExpanded = reminder.id in expandedNoteIds,
+                        onToggleFullNote = {
+                            expandedNoteIds = if (reminder.id in expandedNoteIds) {
+                                expandedNoteIds - reminder.id
+                            } else {
+                                expandedNoteIds + reminder.id
+                            }
+                        },
+                        onPlayToggle = { onPlayToggle(reminder) },
+                        onEdit = { onEdit(reminder) },
+                        onShareReminder = { onShareReminder(reminder) },
+                        onShareIcs = { onShareIcs(reminder) },
+                        onComplete = { onMoveToBin(reminder.id) },
+                        onDeleteForever = { onDeleteForever(reminder.id) },
+                        modifier = Modifier.animateItem()
+                    )
+                }
+
                 if (todayItems.isNotEmpty()) {
                     item(key = "section_today") {
                         SectionLabel(title = "Today (${todayItems.size})")
                     }
-                    items(todayItems, key = { it.id }) { reminder ->
-                        ActiveReminderCard(
-                            reminder = reminder,
-                            isPlaying = playingReminderId == reminder.id,
-                            isHighlighted = highlightedReminderId == reminder.id,
-                            isFullNoteExpanded = reminder.id in expandedNoteIds,
-                            onToggleFullNote = {
-                                expandedNoteIds = if (reminder.id in expandedNoteIds) {
-                                    expandedNoteIds - reminder.id
-                                } else {
-                                    expandedNoteIds + reminder.id
-                                }
-                            },
-                            onPlayToggle = { onPlayToggle(reminder) },
-                            onEdit = { onEdit(reminder) },
-                            onShareReminder = { onShareReminder(reminder) },
-                            onShareIcs = { onShareIcs(reminder) },
-                            onComplete = { onMoveToBin(reminder.id) },
-                            onDeleteForever = { onDeleteForever(reminder.id) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
+                    items(todayItems, key = { it.id }, itemContent = reminderCardItem)
                 }
 
                 if (upcomingItems.isNotEmpty()) {
@@ -354,28 +356,7 @@ fun RemindersScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         SectionLabel(title = "Upcoming (${upcomingItems.size})")
                     }
-                    items(upcomingItems, key = { it.id }) { reminder ->
-                        ActiveReminderCard(
-                            reminder = reminder,
-                            isPlaying = playingReminderId == reminder.id,
-                            isHighlighted = highlightedReminderId == reminder.id,
-                            isFullNoteExpanded = reminder.id in expandedNoteIds,
-                            onToggleFullNote = {
-                                expandedNoteIds = if (reminder.id in expandedNoteIds) {
-                                    expandedNoteIds - reminder.id
-                                } else {
-                                    expandedNoteIds + reminder.id
-                                }
-                            },
-                            onPlayToggle = { onPlayToggle(reminder) },
-                            onEdit = { onEdit(reminder) },
-                            onShareReminder = { onShareReminder(reminder) },
-                            onShareIcs = { onShareIcs(reminder) },
-                            onComplete = { onMoveToBin(reminder.id) },
-                            onDeleteForever = { onDeleteForever(reminder.id) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
+                    items(upcomingItems, key = { it.id }, itemContent = reminderCardItem)
                 }
             }
         }
