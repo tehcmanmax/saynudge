@@ -66,6 +66,24 @@ class OnDeviceOfflineEngine(
         fun isParakeetypeInstalled(context: Context): Boolean = runCatching {
             context.packageManager.getPackageInfo(PARAKEETYPE_PACKAGE, 0)
         }.isSuccess
+
+        /** Title of a reminder whose recording had no speech in it. */
+        const val NO_SPEECH_TITLE = "No speech heard"
+
+        /**
+         * Result for a recording the local model's VAD found silent. The audio stays attached to
+         * the reminder, but nothing is decoded, so no invented title such as "Thank you.".
+         */
+        fun noSpeechResult(engineLabel: String) = TranscriptionResult(
+            rawTranscript = "",
+            reminderTitle = NO_SPEECH_TITLE,
+            scheduledDate = null,
+            scheduledTime = null,
+            hasExplicitDate = false,
+            engineLabel = engineLabel,
+            usedNetwork = false,
+            warningMessage = "No speech heard in this recording. The audio is saved, so you can play it back or tap Edit."
+        )
     }
 
     /** Hands the saved WAV to the installed Parakeetype app (shares its already-loaded model). */
@@ -123,6 +141,11 @@ class OnDeviceOfflineEngine(
                 engineLabel = localResult.engineLabel,
                 usedNetwork = false
             )
+        }
+
+        // The local model's VAD heard nothing: Android's recognizer would only spend seconds on silence.
+        if (localResult?.noSpeech == true) {
+            return noSpeechResult(localResult.engineLabel)
         }
 
         // 2. Android 13+ strictly on-device audio-source recognizer fallback

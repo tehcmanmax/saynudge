@@ -1,5 +1,6 @@
 package dev.tehcmanmax.saynudge.domain
 
+import dev.tehcmanmax.saynudge.ai.OnDeviceOfflineEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -66,7 +67,8 @@ class VoiceEditFieldParserTest {
             "Voice reminder",
             "Voice reminder (audio saved)",
             "Voice reminder (offline audio saved)",
-            "  VOICE REMINDER (OFFLINE AUDIO SAVED)  "
+            "  VOICE REMINDER (OFFLINE AUDIO SAVED)  ",
+            OnDeviceOfflineEngine.NO_SPEECH_TITLE
         )
         placeholders.forEach { placeholder ->
             val fallback = VoiceEditFieldParser.apply(
@@ -98,7 +100,8 @@ class VoiceEditFieldParserTest {
             "Voice reminder",
             "Voice reminder (audio saved)",
             "Voice reminder (offline audio saved)",
-            "  voice reminder  "
+            "  voice reminder  ",
+            OnDeviceOfflineEngine.NO_SPEECH_TITLE
         )
         placeholders.forEach { placeholder ->
             val fallback = VoiceEditFieldParser.apply(

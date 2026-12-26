@@ -33,7 +33,8 @@ object VoiceEditFieldParser {
     private val FALLBACK_PLACEHOLDER_TITLES = setOf(
         "voice reminder",
         "voice reminder (audio saved)",
-        "voice reminder (offline audio saved)"
+        "voice reminder (offline audio saved)",
+        "no speech heard"
     )
     private val TIME_24H_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 

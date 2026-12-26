@@ -121,7 +121,7 @@ class SherpaOnnxRecognizerEngineConcurrencyTest {
         assertTrue(decode.isAlive())
 
         allowDecodeFinish.countDown()
-        assertEquals("hello world", decode.join())
+        assertEquals(OfflineTranscript.Text("hello world"), decode.join())
         assertFalse(handle.releasedDuringDecode.get())
         assertEquals("Recognizer must be freed exactly once", 1, handle.releaseCount.get())
         assertEquals(listOf("decode-start:A", "decode-end:A", "release:A"), events)
@@ -136,7 +136,7 @@ class SherpaOnnxRecognizerEngineConcurrencyTest {
         }
         val modelDir = tempFolder.newFolder("model-a")
 
-        assertEquals("ok", engine.transcribeWav(modelDir, optionA, createDummyWavFile()))
+        assertEquals(OfflineTranscript.Text("ok"), engine.transcribeWav(modelDir, optionA, createDummyWavFile()))
         assertEquals(1, created.size)
         assertEquals("Idle recognizer stays cached after decode", 0, created[0].releaseCount.get())
 
@@ -146,7 +146,7 @@ class SherpaOnnxRecognizerEngineConcurrencyTest {
         engine.releaseCachedRecognizer()
         assertEquals("Second release must not free it again", 1, created[0].releaseCount.get())
 
-        assertEquals("ok", engine.transcribeWav(modelDir, optionA, createDummyWavFile()))
+        assertEquals(OfflineTranscript.Text("ok"), engine.transcribeWav(modelDir, optionA, createDummyWavFile()))
         assertEquals("Next decode loads a fresh recognizer", 2, created.size)
     }
 
@@ -174,11 +174,11 @@ class SherpaOnnxRecognizerEngineConcurrencyTest {
         assertEquals(0, first.releaseCount.get())
 
         allowDecodeFinish.countDown()
-        assertEquals("reminder saved", decode.join())
+        assertEquals(OfflineTranscript.Text("reminder saved"), decode.join())
         assertFalse(first.releasedDuringDecode.get())
         assertEquals(1, first.releaseCount.get())
 
-        assertEquals("second run", engine.transcribeWav(modelDir, optionA, createDummyWavFile()))
+        assertEquals(OfflineTranscript.Text("second run"), engine.transcribeWav(modelDir, optionA, createDummyWavFile()))
         assertEquals("Deleted model's recognizer must not be reused", 2, factoryCalls.get())
         assertEquals(1, first.releaseCount.get())
         assertEquals(
@@ -228,7 +228,7 @@ class SherpaOnnxRecognizerEngineConcurrencyTest {
         assertTrue("Release took $elapsedMs ms while a load ran", elapsedMs < 100)
 
         allowLoadFinish.countDown()
-        assertEquals("ok", decode.join())
+        assertEquals(OfflineTranscript.Text("ok"), decode.join())
         assertEquals(1, created[0].releaseCount.get())
 
         engine.transcribeWav(modelDir, optionA, createDummyWavFile())
@@ -261,8 +261,8 @@ class SherpaOnnxRecognizerEngineConcurrencyTest {
         assertEquals(0, handleA.releaseCount.get())
 
         allowDecodeAFinish.countDown()
-        assertEquals("from model a", decodeA.join())
-        assertEquals("from model b", decodeB.join())
+        assertEquals(OfflineTranscript.Text("from model a"), decodeA.join())
+        assertEquals(OfflineTranscript.Text("from model b"), decodeB.join())
 
         assertFalse(handleA.releasedDuringDecode.get())
         assertEquals(1, handleA.releaseCount.get())
