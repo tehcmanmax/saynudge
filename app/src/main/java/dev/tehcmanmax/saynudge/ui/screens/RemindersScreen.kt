@@ -203,8 +203,9 @@ fun RemindersScreen(
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
     onDeleteForever: (Long) -> Unit = {},
+    remindersLoaded: Boolean = true,
     focusReminderId: Long? = null,
-    onFocusReminderConsumed: () -> Unit = {}
+    onFocusReminderConsumed: (Long) -> Unit = {}
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val sections = sectionReminders(reminders, sortOrder, todaySectionEndMillis(resetTime))
@@ -216,21 +217,19 @@ fun RemindersScreen(
     var highlightNonce by remember { mutableStateOf(0) }
     var expandedNoteIds by remember { mutableStateOf(emptySet<Long>()) }
 
-    LaunchedEffect(focusReminderId, todayItems, upcomingItems) {
-        val targetId = focusReminderId ?: return@LaunchedEffect
-        val index = findReminderListIndex(todayItems, upcomingItems, targetId) ?: return@LaunchedEffect
-        val targetReminder = todayItems.firstOrNull { it.id == targetId }
-            ?: upcomingItems.firstOrNull { it.id == targetId }
-        if (targetReminder != null && fullNoteTextOrNull(targetReminder) != null) {
-            expandedNoteIds = expandedNoteIds + targetId
-        }
-        highlightedReminderId = targetId
-        highlightNonce++
-        try {
-            listState.animateScrollToItem(index)
-        } finally {
-            currentOnFocusReminderConsumed()
-        }
+    // A list update restarts this effect mid-scroll. That cancels the old scroll without
+    // consuming the request, so the new run scrolls to the reminder's updated position.
+    LaunchedEffect(focusReminderId, remindersLoaded, todayItems, upcomingItems) {
+        runReminderFocusAction(
+            action = resolveReminderFocusAction(focusReminderId, remindersLoaded, todayItems, upcomingItems),
+            scrollToIndex = { listState.animateScrollToItem(it) },
+            onFocus = { target ->
+                if (target.expandNote) expandedNoteIds = expandedNoteIds + target.reminderId
+                highlightedReminderId = target.reminderId
+                highlightNonce++
+            },
+            onConsumed = { currentOnFocusReminderConsumed(it) }
+        )
     }
 
     LaunchedEffect(highlightedReminderId, highlightNonce) {

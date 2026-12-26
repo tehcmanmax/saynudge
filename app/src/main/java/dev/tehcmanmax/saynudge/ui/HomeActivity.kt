@@ -70,6 +70,7 @@ import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.BinScreen
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.screens.RemindersScreen
+import dev.tehcmanmax.saynudge.ui.screens.pendingFocusAfterConsume
 import dev.tehcmanmax.saynudge.ui.screens.SettingsScreen
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
@@ -154,7 +155,8 @@ class HomeActivity : ComponentActivity() {
                 freshNudgesNotes = resolveFreshNudges()
             }
             var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
-            val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
+            val activeRemindersOrNull by viewModel.activeReminders.collectAsStateWithLifecycle()
+            val activeReminders = activeRemindersOrNull.orEmpty()
             val binnedReminders by viewModel.binnedReminders.collectAsStateWithLifecycle()
             val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
             val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
@@ -386,8 +388,11 @@ class HomeActivity : ComponentActivity() {
                                     onMoveToBin = viewModel::moveToBin,
                                     onDeleteForever = viewModel::deleteForever,
                                     onClearAll = viewModel::clearAllActiveReminders,
+                                    remindersLoaded = activeRemindersOrNull != null,
                                     focusReminderId = focusReminderIdState,
-                                    onFocusReminderConsumed = { focusReminderIdState = null },
+                                    onFocusReminderConsumed = { consumedId ->
+                                        focusReminderIdState = pendingFocusAfterConsume(focusReminderIdState, consumedId)
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
 
