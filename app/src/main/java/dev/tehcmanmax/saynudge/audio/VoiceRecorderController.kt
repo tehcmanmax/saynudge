@@ -169,7 +169,8 @@ class VoiceRecorderController(
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(2048)
 
-            audioRecord = createAudioRecord(minBuf * 2) ?: return false
+            val bufferBytes = minBuf * 2
+            audioRecord = createAudioRecord(bufferBytes) ?: return false
             val recordingId = ++recordingCounter
             activeRecordingId = recordingId
             attachedFrameListeners = emptyList()
@@ -182,7 +183,10 @@ class VoiceRecorderController(
             _isRecording.value = true
 
             recordJob = scope.launch(Dispatchers.IO) {
+                var currentRecord = audioRecord
                 val pcmBuffer = ShortArray(READ_CHUNK_SHORTS)
+                // Fresh state per recording so one take's rumble never leaks into the next.
+                val highPass = HighPassFilter(SAMPLE_RATE)
                 val byteBuffer = ByteBuffer.allocate(pcmBuffer.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 val rolling = ArrayDeque<Float>(WAVEFORM_SAMPLES).apply {
                     repeat(WAVEFORM_SAMPLES) { addLast(0.04f) }
@@ -196,11 +200,14 @@ class VoiceRecorderController(
                     FileOutputStream(outputFile).use { fos ->
                         // Reserve 44-byte RIFF/WAVE header placeholder
                         fos.write(ByteArray(44))
-                        audioRecord.startRecording()
+                        currentRecord = startOrFallbackToMic(currentRecord, bufferBytes) ?: return@launch
 
                         while (isActive && _isRecording.value) {
-                            val readShorts = audioRecord.read(pcmBuffer, 0, pcmBuffer.size)
+                            val readShorts = currentRecord.read(pcmBuffer, 0, pcmBuffer.size)
                             if (readShorts > 0) {
+                                // Filter in place first: the WAV, the level meter and every frame
+                                // tap (keyword spotter, silence auto-stop) see the same clean PCM.
+                                highPass.process(pcmBuffer, readShorts)
                                 byteBuffer.clear()
                                 var sumSquares = 0.0
                                 var peakAbs = 0
@@ -251,7 +258,7 @@ class VoiceRecorderController(
                 } finally {
                     withContext(NonCancellable) {
                         synchronized(recorderLock) { detachFrameListenerLocked(recordingId) }
-                        releaseAudioRecord(audioRecord)
+                        releaseAudioRecord(currentRecord)
                         _isRecording.value = false
                     }
                 }
@@ -282,12 +289,22 @@ class VoiceRecorderController(
         }
     }
 
+    /**
+     * Opens the microphone, preferring [MediaRecorder.AudioSource.VOICE_RECOGNITION]. The Android
+     * CDD requires that source to have noise suppression and automatic gain control off by default
+     * and recommends a flat response (±3 dB, 100 Hz to 4 kHz): the steady, unprocessed speech that
+     * Whisper, Silero VAD and the keyword spotter were trained on. [MediaRecorder.AudioSource.MIC]
+     * may carry device-specific AGC or noise gating that pumps the level between words, so it is
+     * only the fallback for devices that refuse to initialise VOICE_RECOGNITION.
+     */
     @SuppressLint("MissingPermission")
-    private fun createAudioRecord(bufferBytes: Int): AudioRecord? {
-        val sources = intArrayOf(
-            MediaRecorder.AudioSource.MIC,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION
+    private fun createAudioRecord(
+        bufferBytes: Int,
+        sources: IntArray = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
         )
+    ): AudioRecord? {
         for (source in sources) {
             val candidate = try {
                 AudioRecord(
@@ -310,6 +327,36 @@ class VoiceRecorderController(
             }
         }
         return null
+    }
+
+    /**
+     * Starts [record]. If the preferred VOICE_RECOGNITION source initialised but fails to enter
+     * [AudioRecord.RECORDSTATE_RECORDING] on this device, falls back to [MediaRecorder.AudioSource.MIC]
+     * while the session is still active.
+     */
+    @SuppressLint("MissingPermission")
+    private fun startOrFallbackToMic(record: AudioRecord, bufferBytes: Int): AudioRecord? {
+        runCatching { record.startRecording() }
+        if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) return record
+        if (record.audioSource == MediaRecorder.AudioSource.MIC || !_isRecording.value) return null
+
+        val fallback = createAudioRecord(bufferBytes, intArrayOf(MediaRecorder.AudioSource.MIC))
+            ?: return null
+        val swapped = synchronized(recorderLock) {
+            if (_isRecording.value && activeAudioRecord === record) {
+                activeAudioRecord = fallback
+                true
+            } else {
+                false
+            }
+        }
+        if (!swapped) {
+            runCatching { fallback.release() }
+            return null
+        }
+        runCatching { record.release() }
+        runCatching { fallback.startRecording() }
+        return if (fallback.recordingState == AudioRecord.RECORDSTATE_RECORDING) fallback else null
     }
 
     /**
