@@ -19,6 +19,17 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** What an offline model heard in a recording. A null result from the engine means it failed. */
+sealed interface OfflineTranscript {
+    data class Text(val text: String) : OfflineTranscript
+
+    /**
+     * Silero VAD ran and found no speech, so nothing was decoded: Whisper and Moonshine invent
+     * words such as "Thank you." from silence or pocket noise.
+     */
+    data object NoSpeech : OfflineTranscript
+}
+
 /**
  * Runs next-generation neural offline speech-to-text models (Moonshine v2 `.ort`,
  * NVIDIA Parakeet TDT/CTC, OpenAI Whisper, and SenseVoice) locally on CPU via `sherpa-onnx`.
@@ -71,12 +82,25 @@ class SherpaOnnxRecognizerEngine internal constructor(
         /** Audio kept around each speech segment (0.25 s) so word edges are never clipped. */
         private const val VAD_PAD_SAMPLES = 4_000
 
-        /** Joins [ranges] of [samples], each widened by [pad], merging any that overlap. */
-        internal fun keepRanges(samples: FloatArray, ranges: List<IntRange>, pad: Int): FloatArray {
+        /**
+         * Longest audio handed to one decoder stream (25 s). sherpa-onnx Whisper drops
+         * everything after the first 30 s, and Moonshine gets worse on long input.
+         */
+        internal const val MAX_CHUNK_SAMPLES = 25 * SAMPLE_RATE_HZ
+
+        /** An over-long stretch of speech is cut at its quietest point within the last 5 s. */
+        internal const val SPLIT_SEARCH_SAMPLES = 5 * SAMPLE_RATE_HZ
+
+        /** Loudness is measured over 0.1 s windows, so a cut lands in a pause, not inside a word. */
+        internal const val QUIET_WINDOW_SAMPLES = SAMPLE_RATE_HZ / 10
+        private const val QUIET_STEP_SAMPLES = SAMPLE_RATE_HZ / 100
+
+        /** Widens each range by [pad], clamps it to `0 until size`, and merges overlaps. */
+        internal fun mergePaddedRanges(size: Int, ranges: List<IntRange>, pad: Int): List<IntRange> {
             val merged = mutableListOf<IntRange>()
             for (r in ranges.sortedBy { it.first }) {
                 val start = (r.first - pad).coerceAtLeast(0)
-                val end = (r.last + pad).coerceAtMost(samples.size - 1)
+                val end = (r.last + pad).coerceAtMost(size - 1)
                 if (start > end) continue
                 val last = merged.lastOrNull()
                 if (last != null && start <= last.last + 1) {
@@ -85,6 +109,102 @@ class SherpaOnnxRecognizerEngine internal constructor(
                     merged += start..end
                 }
             }
+            return merged
+        }
+
+        /**
+         * Cuts [range] into pieces of at most [maxLen] samples. Each cut goes in the middle of
+         * the quietest [window]-long stretch within the last [searchLen] samples before the
+         * limit, so the cut usually falls between words.
+         */
+        internal fun splitAtQuietest(
+            samples: FloatArray,
+            range: IntRange,
+            maxLen: Int = MAX_CHUNK_SAMPLES,
+            searchLen: Int = SPLIT_SEARCH_SAMPLES,
+            window: Int = QUIET_WINDOW_SAMPLES
+        ): List<IntRange> {
+            val pieces = mutableListOf<IntRange>()
+            var start = range.first
+            while (range.last - start + 1 > maxLen) {
+                val limit = start + maxLen
+                val cut = quietestCut(samples, maxOf(start + 1, limit - searchLen), limit, window)
+                pieces += start until cut
+                start = cut
+            }
+            pieces += start..range.last
+            return pieces
+        }
+
+        /** Middle of the quietest [window] inside `from until to`; [to] when the span is too short. */
+        private fun quietestCut(samples: FloatArray, from: Int, to: Int, window: Int): Int {
+            if (to - from < window) return to
+            val energy = DoubleArray(to - from + 1)
+            for (i in from until to) {
+                val s = samples[i].toDouble()
+                energy[i - from + 1] = energy[i - from] + s * s
+            }
+            var best = to
+            var bestEnergy = Double.MAX_VALUE
+            // Walk back from the limit so ties keep chunks as long as allowed.
+            var p = to - window
+            while (p >= from) {
+                val e = energy[p - from + window] - energy[p - from]
+                if (e < bestEnergy) {
+                    bestEnergy = e
+                    best = p + window / 2
+                }
+                p -= QUIET_STEP_SAMPLES
+            }
+            return best
+        }
+
+        /** Packs consecutive [ranges] into groups whose total length stays within [maxLen]. */
+        internal fun groupRanges(ranges: List<IntRange>, maxLen: Int = MAX_CHUNK_SAMPLES): List<List<IntRange>> {
+            val groups = mutableListOf<MutableList<IntRange>>()
+            var groupLen = 0
+            for (r in ranges) {
+                val len = r.last - r.first + 1
+                if (groups.isEmpty() || groupLen + len > maxLen) {
+                    groups += mutableListOf(r)
+                    groupLen = len
+                } else {
+                    groups.last() += r
+                    groupLen += len
+                }
+            }
+            return groups
+        }
+
+        /**
+         * Audio to decode, one array per decoder stream. [speech] is what VAD found (null when
+         * VAD is unavailable, so the whole clip counts as speech); an empty [speech] gives no
+         * chunks. Speech within [maxLen] comes back as a single chunk, exactly what
+         * [keepRanges] returns.
+         */
+        internal fun speechChunks(
+            samples: FloatArray,
+            speech: List<IntRange>?,
+            pad: Int = VAD_PAD_SAMPLES,
+            maxLen: Int = MAX_CHUNK_SAMPLES
+        ): List<FloatArray> {
+            if (samples.isEmpty()) return emptyList()
+            val kept = if (speech == null) {
+                listOf(samples.indices)
+            } else {
+                mergePaddedRanges(samples.size, speech, pad)
+            }
+            val pieces = kept.flatMap { splitAtQuietest(samples, it, maxLen) }
+            return groupRanges(pieces, maxLen).map { keepRanges(samples, it, pad = 0) }
+        }
+
+        /** Joins the cleaned text of each chunk with single spaces; null when every chunk is blank. */
+        internal fun joinChunkTexts(texts: List<String?>): String? =
+            texts.mapNotNull { it?.trim()?.ifBlank { null } }.joinToString(" ").ifBlank { null }
+
+        /** Joins [ranges] of [samples], each widened by [pad], merging any that overlap. */
+        internal fun keepRanges(samples: FloatArray, ranges: List<IntRange>, pad: Int): FloatArray {
+            val merged = mergePaddedRanges(samples.size, ranges, pad)
             if (merged.isEmpty()) return samples
             val out = FloatArray(merged.sumOf { it.last - it.first + 1 })
             var offset = 0
@@ -247,32 +367,37 @@ class SherpaOnnxRecognizerEngine internal constructor(
         return hasTokens && hasWeights && buildModelConfig(dir, architecture) != null
     }
 
-    fun transcribeWav(modelDir: File, option: OfflineModelOption, wavFile: File): String? {
+    /**
+     * Decodes [wavFile] with the model in [modelDir]. Returns null when the audio or model is
+     * unusable or the model heard nothing, and [OfflineTranscript.NoSpeech] when VAD found no
+     * speech at all.
+     */
+    fun transcribeWav(modelDir: File, option: OfflineModelOption, wavFile: File): OfflineTranscript? {
         if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_BYTES) return null
-        val samples = trimToSpeech(readWavPcm16ToFloatArray(wavFile))
+        val samples = readWavPcm16ToFloatArray(wavFile)
         if (samples.isEmpty()) return null
+        val chunks = speechChunks(samples, detectSpeechOrNull(samples))
+        if (chunks.isEmpty()) return OfflineTranscript.NoSpeech
 
-        val rawText = synchronized(decodeLock) {
+        val texts = synchronized(decodeLock) {
             val recognizer = acquireRecognizerLocked(modelDir, option) ?: return null
             try {
-                recognizer.decode(samples, SAMPLE_RATE_HZ)
+                chunks.map { chunk -> cleanNeuralTranscript(recognizer.decode(chunk, SAMPLE_RATE_HZ)) }
             } finally {
                 finishDecode(recognizer)
             }
         }
-        return cleanNeuralTranscript(rawText)
+        return joinChunkTexts(texts)?.let(OfflineTranscript::Text)
     }
 
     /**
-     * Drops silence and background noise between and around speech with Silero VAD so the
-     * model does not invent words from them. Returns [samples] unchanged when VAD is
-     * unavailable or finds no speech.
+     * Finds speech with Silero VAD so silence and background noise between and around it are
+     * never decoded. Returns null when VAD is unavailable (no assets, or it threw), which makes
+     * the caller decode the whole clip as before.
      */
-    private fun trimToSpeech(samples: FloatArray): FloatArray {
-        val am = assets ?: return samples
-        val ranges = runCatching { detectSpeech(am, samples) }.getOrNull()
-        if (ranges.isNullOrEmpty()) return samples
-        return keepRanges(samples, ranges, VAD_PAD_SAMPLES)
+    private fun detectSpeechOrNull(samples: FloatArray): List<IntRange>? {
+        val am = assets ?: return null
+        return runCatching { detectSpeech(am, samples) }.getOrNull()
     }
 
     private fun detectSpeech(am: AssetManager, samples: FloatArray): List<IntRange> {
