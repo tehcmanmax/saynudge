@@ -20,12 +20,18 @@ import kotlin.math.log10
  *    word "nudge" never reaches speech-to-text or the saved audio.
  *
  * Speech vs. background: a fixed level cannot work everywhere. Car, street or café noise alone
- * often sits above -36 dBFS, and a quiet or far microphone can keep real speech below it. So each
- * frame is classified once, when it arrives, against an adaptive threshold: the background noise
- * floor (a low percentile of frame levels over the last [FLOOR_WINDOW_MS]) plus [speechMarginDb],
- * clamped to [minSpeechRms]..[maxSpeechRms]. Until [FLOOR_MIN_MS] of audio exists the floor is
- * unknown and [speechRmsThreshold] is used. The confirmation window and the keyword-start
- * walk-back both read the stored decision, so they always agree.
+ * often sits above -36 dBFS, and a quiet or far microphone can keep real speech below it. So the
+ * threshold adapts to the room's background floor (the [FLOOR_PERCENTILE] of non-zero frames
+ * over [FLOOR_WINDOW_MS] before the hit, plus [speechMarginDb], clamped to
+ * [minSpeechRms]..[maxSpeechRms]). Continuous speech without pauses could otherwise pull that
+ * percentile up towards the speaker's own voice, so each hit also caps its threshold at
+ * [KEYWORD_SPEECH_MARGIN_DB] below the spoken keyword's level (known speech). Both the
+ * confirmation window and the keyword-start walk-back evaluate against that same per-hit
+ * threshold, and the walk-back never reaches further back than [MAX_KEYWORD_LAG_MS] before the
+ * hit.
+ *
+ * Trade-off in very quiet rooms: the adaptive floor can lower the threshold to [MIN_SPEECH_RMS]
+ * (~-50 dBFS), so sustained quiet noise around -49..-37 dBFS after "nudge" can cancel a stop.
  *
  * Not thread-safe: callers serialise access.
  */
@@ -56,6 +62,20 @@ class NudgeStopDecider(
         const val SPEECH_MARGIN_DB = 10f
 
         /**
+         * Cap relative to the spoken keyword's own level. Because the keyword itself is known
+         * speech, capping the hit's threshold [KEYWORD_SPEECH_MARGIN_DB] below it stops
+         * continuous speech from raising the bar above the speaker's voice while still keeping
+         * steady noise at >= 10 dB SNR below the bar.
+         */
+        const val KEYWORD_SPEECH_MARGIN_DB = 6f
+
+        /** Window before a hit used to estimate the spoken keyword's level. */
+        const val KEYWORD_LEVEL_WINDOW_MS = 500L
+
+        /** Percentile of frames in [KEYWORD_LEVEL_WINDOW_MS] representing the keyword's level. */
+        const val KEYWORD_LEVEL_PERCENTILE = 0.80f
+
+        /**
          * Lowest adaptive threshold, ~-50 dBFS. Over digital silence or a very quiet mic the floor
          * can drop to -90 dBFS; without this bound a breath or a click would count as speech.
          */
@@ -63,8 +83,7 @@ class NudgeStopDecider(
 
         /**
          * Highest adaptive threshold, ~-24.4 dBFS. Above the fixed -36.5 dBFS so steady car or
-         * street noise around -30 dBFS is not speech, yet low enough that close speech (-30..-15
-         * dBFS) still counts when the floor estimate is pushed up by talking with few pauses.
+         * street noise around -30 dBFS is not counted as resumed speech.
          */
         const val MAX_SPEECH_RMS = 0.06f
 
@@ -75,11 +94,14 @@ class NudgeStopDecider(
         const val FLOOR_MIN_MS = 1_000L
 
         /**
-         * Share of the quietest frames that defines the floor. Speech has short gaps between
-         * words; the 10th percentile lands in those gaps, while a single dropout frame (e.g. the
-         * zeros AudioRecord can deliver at start) does not drag the floor down like a minimum.
+         * Share of the quietest non-zero frames that defines the floor. Speech has short gaps
+         * between words; the 10th percentile lands in those gaps without letting a single quiet
+         * dropout drag the floor down.
          */
         const val FLOOR_PERCENTILE = 0.10f
+
+        /** Default frame duration assumed for the first frame when a listener attaches late. */
+        private const val FIRST_FRAME_MAX_DURATION_MS = 32L
 
         /** Level used for frames with zero energy, so log10 stays finite. */
         private const val SILENCE_DB = -120f
@@ -95,16 +117,38 @@ class NudgeStopDecider(
          */
         const val MAX_KEYWORD_SPEECH_MS = 750L
 
+        /**
+         * Latest speech frame allowed to anchor the keyword walk-back. If no speech was seen
+         * within this lag before the hit (for instance a very quiet keyword), fall back to
+         * [FALLBACK_KEYWORD_MS] before the hit rather than cutting into an earlier word.
+         */
+        const val MAX_KEYWORD_LAG_MS = 500L
+
         /** Keyword length cut from the end of speech when no pause precedes it. */
         const val FALLBACK_KEYWORD_MS = 500L
     }
 
-    private class Frame(val endMs: Long, val durationMs: Long, val levelDb: Float, val speech: Boolean)
+    private class Frame(val endMs: Long, val durationMs: Long, val levelDb: Float)
+
+    private val defaultThresholdDb: Float
+    private val minSpeechDb: Float
+    private val maxSpeechDb: Float
+
+    init {
+        require(minSpeechRms <= maxSpeechRms) {
+            "minSpeechRms ($minSpeechRms) must be <= maxSpeechRms ($maxSpeechRms)"
+        }
+        defaultThresholdDb = toDb(speechRmsThreshold)
+        minSpeechDb = toDb(minSpeechRms)
+        maxSpeechDb = toDb(maxSpeechRms)
+    }
 
     private val history = ArrayDeque<Frame>()
-    private var floorScratch = FloatArray(128)
+    private var scratch = FloatArray(128)
+    private var hasSeenFrame = false
     private var lastFrameEndMs = 0L
     private var pendingHitMs: Long? = null
+    private var pendingThresholdDb: Float? = null
     private var stopped = false
 
     val hasStopped: Boolean get() = stopped
@@ -115,11 +159,15 @@ class NudgeStopDecider(
 
     fun onFrame(timestampMs: Long, rmsEnergy: Float): Decision {
         if (stopped) return Decision.NONE
-        val duration = (timestampMs - lastFrameEndMs).coerceAtLeast(0L)
+        val duration = if (hasSeenFrame) {
+            (timestampMs - lastFrameEndMs).coerceAtLeast(0L)
+        } else {
+            timestampMs.coerceIn(0L, FIRST_FRAME_MAX_DURATION_MS)
+        }
+        hasSeenFrame = true
         lastFrameEndMs = maxOf(lastFrameEndMs, timestampMs)
         val levelDb = toDb(rmsEnergy)
-        val speech = levelDb >= speechThresholdDb()
-        history.addLast(Frame(timestampMs, duration, levelDb, speech))
+        history.addLast(Frame(timestampMs, duration, levelDb))
         while (history.isNotEmpty() && history.first().endMs < lastFrameEndMs - HISTORY_MS) {
             history.removeFirst()
         }
@@ -129,46 +177,74 @@ class NudgeStopDecider(
     fun onKeywordHit(timestampMs: Long): Decision {
         if (stopped || timestampMs < ignoreInitialMs) return Decision.NONE
         pendingHitMs = timestampMs
+        pendingThresholdDb = thresholdForHitDb(timestampMs)
         return evaluatePending()
     }
 
     /**
-     * Current speech threshold in dBFS, from the frames already in [history] (the new frame is
-     * classified against the background before it, so a sudden loud word cannot raise its own bar).
+     * Speech threshold in dBFS for a hit at [hitMs]. Combines the room noise floor before [hitMs]
+     * with a cap derived from the keyword's own level so continuous speech can never raise the
+     * threshold above the speaker's voice.
      */
-    private fun speechThresholdDb(): Float {
-        val windowStart = lastFrameEndMs - FLOOR_WINDOW_MS
+    private fun thresholdForHitDb(hitMs: Long): Float {
+        val floorThreshold = floorThresholdDb(hitMs)
+        val keywordLevel = keywordLevelDb(hitMs) ?: return floorThreshold
+        val keywordCap = (keywordLevel - KEYWORD_SPEECH_MARGIN_DB).coerceIn(minSpeechDb, maxSpeechDb)
+        return minOf(floorThreshold, keywordCap)
+    }
+
+    private fun floorThresholdDb(referenceMs: Long): Float {
+        val windowStart = referenceMs - FLOOR_WINDOW_MS
         var count = 0
         var coveredMs = 0L
         for (frame in history) {
-            if (frame.endMs <= windowStart) continue
-            if (count == floorScratch.size) floorScratch = floorScratch.copyOf(count * 2)
-            floorScratch[count++] = frame.levelDb
+            if (frame.endMs <= windowStart || frame.endMs > referenceMs) continue
+            if (frame.levelDb <= SILENCE_DB) continue
+            if (count == scratch.size) scratch = scratch.copyOf(count * 2)
+            scratch[count++] = frame.levelDb
             coveredMs += frame.durationMs
         }
-        if (coveredMs < FLOOR_MIN_MS) return toDb(speechRmsThreshold)
-        floorScratch.sort(0, count)
-        val floorDb = floorScratch[((count - 1) * FLOOR_PERCENTILE).toInt()]
-        return (floorDb + speechMarginDb).coerceIn(toDb(minSpeechRms), toDb(maxSpeechRms))
+        if (count == 0 || coveredMs < FLOOR_MIN_MS) return defaultThresholdDb
+        scratch.sort(0, count)
+        val floorDb = scratch[((count - 1) * FLOOR_PERCENTILE).toInt()]
+        return (floorDb + speechMarginDb).coerceIn(minSpeechDb, maxSpeechDb)
+    }
+
+    private fun keywordLevelDb(hitMs: Long): Float? {
+        val windowStart = hitMs - KEYWORD_LEVEL_WINDOW_MS
+        var count = 0
+        for (frame in history) {
+            if (frame.endMs <= windowStart || frame.endMs > hitMs) continue
+            if (frame.levelDb <= SILENCE_DB) continue
+            if (count == scratch.size) scratch = scratch.copyOf(count * 2)
+            scratch[count++] = frame.levelDb
+        }
+        if (count == 0) return null
+        scratch.sort(0, count)
+        return scratch[((count - 1) * KEYWORD_LEVEL_PERCENTILE).toInt()]
     }
 
     private fun toDb(rms: Float): Float =
-        if (rms <= 0f) SILENCE_DB else (20.0 * log10(rms.toDouble())).toFloat().coerceAtLeast(SILENCE_DB)
+        if (!rms.isFinite() || rms <= 0f) SILENCE_DB
+        else (20.0 * log10(rms.toDouble())).toFloat().coerceAtLeast(SILENCE_DB)
 
     private fun evaluatePending(): Decision {
         val hit = pendingHitMs ?: return Decision.NONE
+        val thresholdDb = pendingThresholdDb ?: thresholdForHitDb(hit)
         val windowEnd = hit + confirmWindowMs
         val speechMs = history
-            .filter { it.endMs > hit && it.endMs <= windowEnd && it.speech }
+            .filter { it.endMs > hit && it.endMs <= windowEnd && it.levelDb >= thresholdDb }
             .sumOf { it.durationMs }
         if (speechMs >= speechResumeMs) {
             pendingHitMs = null
+            pendingThresholdDb = null
             return Decision.NONE
         }
         if (lastFrameEndMs >= windowEnd) {
             pendingHitMs = null
+            pendingThresholdDb = null
             stopped = true
-            stopCutMs = keywordStartMs(hit)
+            stopCutMs = keywordStartMs(hit, thresholdDb)
             return Decision.STOP
         }
         return Decision.NONE
@@ -176,21 +252,23 @@ class NudgeStopDecider(
 
     /**
      * Walks back from the hit through the last burst of speech (the keyword) to the pause that
-     * precedes it. If that burst is longer than [MAX_KEYWORD_SPEECH_MS] (no pause before the
-     * keyword), only a fixed [FALLBACK_KEYWORD_MS] is cut from the end of speech so the words
-     * said right before "nudge" are kept.
+     * precedes it. If no speech was seen within [MAX_KEYWORD_LAG_MS] of the hit, or if that burst
+     * is longer than [MAX_KEYWORD_SPEECH_MS] (no pause before the keyword), only a fixed
+     * [FALLBACK_KEYWORD_MS] is cut so words said before "nudge" are kept.
      */
-    private fun keywordStartMs(hitMs: Long): Long {
+    private fun keywordStartMs(hitMs: Long, thresholdDb: Float): Long {
         val frames = history.filter { it.endMs <= hitMs }
-        val lastSpeech = frames.indexOfLast { it.speech }
-        if (lastSpeech < 0) return (hitMs - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
+        val lastSpeech = frames.indexOfLast { it.levelDb >= thresholdDb }
+        if (lastSpeech < 0 || hitMs - frames[lastSpeech].endMs > MAX_KEYWORD_LAG_MS) {
+            return (hitMs - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
+        }
         val speechEnd = frames[lastSpeech].endMs
         val fallback = (speechEnd - FALLBACK_KEYWORD_MS).coerceAtLeast(0L)
         var start = frames[lastSpeech].endMs - frames[lastSpeech].durationMs
         var silenceMs = 0L
         for (i in lastSpeech - 1 downTo 0) {
             val frame = frames[i]
-            if (frame.speech) {
+            if (frame.levelDb >= thresholdDb) {
                 silenceMs = 0L
                 start = frame.endMs - frame.durationMs
             } else {

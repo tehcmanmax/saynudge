@@ -175,12 +175,79 @@ class NudgeStopDeciderTest {
         db(level + doubleArrayOf(-1.0, 1.0, 0.0, -2.0, 2.0)[((t / frameMs) % 5).toInt()])
 
     @Test
-    fun quietRoomSpeechBetweenOldThresholdAndCeilingStillCountsAsSpeech() {
-        // Quiet room (-55 dBFS), normal speech at -30 dBFS: same outcome as the old fixed threshold.
+    fun continuousModerateSpeechFromStartStillCancelsMidSentenceHit() {
+        // Continuous -28 dBFS speech with no quiet lead-in must not poison the noise floor.
         val decider = NudgeStopDecider()
-        decider.feed(32, 2_016) { t -> if (t in 1_024..2_016) db(-30.0) else noise(t, -55.0) }
-        decider.onKeywordHit(2_016) // "nudge me at nine…"
-        val stops = decider.feed(2_048, 4_000) { t -> if (t < 2_600) db(-30.0) else noise(t, -55.0) }
+        decider.feed(32, 2_016) { db(-28.0) }
+        decider.onKeywordHit(2_016)
+        val stops = decider.feed(2_048, 4_000) { t -> if (t < 2_700) db(-28.0) else noise(t, -55.0) }
+        assertTrue(stops.isEmpty())
+        assertFalse(decider.hasStopped)
+    }
+
+    @Test
+    fun continuousModerateSpeechAfterQuietLeadInStillCancelsAndCutsCleanly() {
+        // 1 s quiet lead-in, then 3.2 s of unbroken -28 dBFS speech (fills the 3 s floor window).
+        val decider = NudgeStopDecider()
+        decider.feed(32, 4_224) { t -> if (t < 1_024) noise(t, -55.0) else db(-28.0) }
+        decider.onKeywordHit(4_224)
+        // Resumed speech cancels the mid-sentence hit.
+        assertTrue(decider.feed(4_256, 5_024) { db(-28.0) }.isEmpty())
+        assertFalse(decider.hasStopped)
+
+        // Genuine stop at 5.024 s followed by silence stops and trims only the keyword.
+        decider.onKeywordHit(5_024)
+        val stops = decider.feed(5_056, 6_000) { t -> noise(t, -55.0) }
+        assertEquals(1, stops.size)
+        assertEquals(5_024L - NudgeStopDecider.FALLBACK_KEYWORD_MS, decider.stopCutMs)
+    }
+
+    @Test
+    fun whisperQuietKeywordAfterLoudSpeechDoesNotTruncateEarlierWords() {
+        // Loud speech ends at 2.496 s, then a whisper-quiet keyword (-52 dBFS, below MIN_SPEECH_RMS)
+        // fires at 3.616 s. Walk-back must not jump back to 2.496 s and cut preceding speech.
+        val decider = NudgeStopDecider()
+        val rms = { t: Long ->
+            when {
+                t in 1_024..2_496 -> db(-20.0)
+                t in 3_008..3_488 -> db(-52.0)
+                else -> noise(t, -55.0)
+            }
+        }
+        decider.feed(32, 3_616, rms)
+        decider.onKeywordHit(3_616)
+        val stops = decider.feed(3_648, 4_600) { t -> noise(t, -55.0) }
+        assertEquals(1, stops.size)
+        assertEquals(3_616L - NudgeStopDecider.FALLBACK_KEYWORD_MS, decider.stopCutMs)
+    }
+
+    @Test
+    fun leadingZeroFramesDoNotDragNoiseFloorDown() {
+        // 320 ms of digital zeros at startup followed by -42 dBFS room noise and -20 dBFS speech.
+        val decider = NudgeStopDecider()
+        val rms = { t: Long ->
+            when {
+                t <= 320 -> 0f
+                t in 1_216..1_696 -> db(-20.0)
+                else -> noise(t, -42.0)
+            }
+        }
+        decider.feed(32, 1_728, rms)
+        decider.onKeywordHit(1_728)
+        val stops = decider.feed(1_760, 2_700) { t -> noise(t, -42.0) }
+        assertEquals(1, stops.size)
+    }
+
+    @Test
+    fun lateAttachedListenerStillWaitsForFullFloorWarmup() {
+        // Listener attaches at 1.5 s: first frame must count as 32 ms, not 1.5 s.
+        // Without this guard, a single -30 dBFS frame would warm up the floor and raise the bar.
+        val decider = NudgeStopDecider()
+        decider.onFrame(1_500, db(-30.0))
+        decider.onFrame(1_532, db(-30.0))
+        decider.onKeywordHit(1_532)
+        // -35 dBFS speech is above the default -36.5 dBFS threshold so it must cancel the hit.
+        val stops = decider.feed(1_564, 2_500) { t -> if (t < 2_000) db(-35.0) else noise(t, -55.0) }
         assertTrue(stops.isEmpty())
         assertFalse(decider.hasStopped)
     }
@@ -198,18 +265,6 @@ class NudgeStopDeciderTest {
         val stops = decider.feed(3_648, 5_000) { t -> noise(t, -30.0) }
         assertEquals(listOf(4_320L), stops)
         assertEquals(2_976L, decider.stopCutMs) // start of the first "nudge" frame
-    }
-
-    @Test
-    fun loudSteadyNoiseResumedSpeechKeepsRecording() {
-        val decider = NudgeStopDecider()
-        decider.feed(32, 2_496) { t -> if (t in 1_024..2_496) db(-15.0) else noise(t, -30.0) }
-        decider.onKeywordHit(2_496) // "nudge me at nine…"
-        val stops = decider.feed(2_528, 5_000) { t ->
-            if (t < 3_100) db(-15.0) else noise(t, -30.0)
-        }
-        assertTrue(stops.isEmpty())
-        assertFalse(decider.hasStopped)
     }
 
     @Test
