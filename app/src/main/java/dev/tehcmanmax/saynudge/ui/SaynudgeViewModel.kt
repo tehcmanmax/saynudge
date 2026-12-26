@@ -80,12 +80,16 @@ class SaynudgeViewModel(application: Application) : AndroidViewModel(application
     /** The latest single-reminder action that the Undo snackbar can reverse. */
     val undoEvent: StateFlow<UndoEvent?> = _undoEvent.asStateFlow()
 
-    val activeReminders: StateFlow<List<ReminderEntity>> = repository.activeReminders
+    /**
+     * Null until Room delivers the first list, so the Reminders screen can tell "still loading"
+     * from "this reminder is gone" when a notification or widget asks it to open one.
+     */
+    val activeReminders: StateFlow<List<ReminderEntity>?> = repository.activeReminders
         .combine(pendingDeleteIds) { list, pending -> list.filterNot { it.id in pending } }
         .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList()
+        initialValue = null
     )
 
     val binnedReminders: StateFlow<List<ReminderEntity>> = repository.binnedReminders

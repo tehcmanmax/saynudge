@@ -70,6 +70,7 @@ import dev.tehcmanmax.saynudge.triggers.VolumeChordDetector
 import dev.tehcmanmax.saynudge.ui.screens.BinScreen
 import dev.tehcmanmax.saynudge.ui.screens.EditReminderDialog
 import dev.tehcmanmax.saynudge.ui.screens.RemindersScreen
+import dev.tehcmanmax.saynudge.ui.screens.pendingFocusAfterConsume
 import dev.tehcmanmax.saynudge.ui.screens.SettingsScreen
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeTheme
 import dev.tehcmanmax.saynudge.ui.theme.SaynudgeThemeDefaults
@@ -80,6 +81,7 @@ import dev.tehcmanmax.saynudge.BuildConfig
 import dev.tehcmanmax.saynudge.SaynudgeApplication
 
 internal const val ARCHIVE_TAB_LABEL = "Settled"
+private const val EXTRA_OPEN_REMINDER_ID = "open_reminder_id"
 
 private enum class MainTab(val label: String) {
     CAPTURE("Capture"),
@@ -102,6 +104,7 @@ class HomeActivity : ComponentActivity() {
     private var isBatteryUnrestrictedState by mutableStateOf(true)
     private var requestedRemindersTabNonce by mutableStateOf(0)
     private var requestedCaptureTabNonce by mutableStateOf(0)
+    private var focusReminderIdState by mutableStateOf<Long?>(null)
 
     /** Storage Access Framework picker: user-granted, read-only, zero storage permissions. */
     private val importAudioLauncher = registerForActivityResult(
@@ -135,10 +138,13 @@ class HomeActivity : ComponentActivity() {
         refreshPermissionStates()
         requestNotificationPermissionIfNeeded()
 
-        val initialTab = if (intent?.hasExtra("open_reminder_id") == true) {
+        val initialTab = if (intent?.hasExtra(EXTRA_OPEN_REMINDER_ID) == true) {
             MainTab.REMINDERS
         } else {
             MainTab.CAPTURE
+        }
+        if (savedInstanceState == null) {
+            extractOpenReminderId(intent)?.let { focusReminderIdState = it }
         }
         handleAudioShareIntent(intent, isRestoredInstance = savedInstanceState != null)
 
@@ -149,7 +155,8 @@ class HomeActivity : ComponentActivity() {
                 freshNudgesNotes = resolveFreshNudges()
             }
             var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
-            val activeReminders by viewModel.activeReminders.collectAsStateWithLifecycle()
+            val activeRemindersOrNull by viewModel.activeReminders.collectAsStateWithLifecycle()
+            val activeReminders = activeRemindersOrNull.orEmpty()
             val binnedReminders by viewModel.binnedReminders.collectAsStateWithLifecycle()
             val isRecording by viewModel.recorder.isRecording.collectAsStateWithLifecycle()
             val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
@@ -381,6 +388,11 @@ class HomeActivity : ComponentActivity() {
                                     onMoveToBin = viewModel::moveToBin,
                                     onDeleteForever = viewModel::deleteForever,
                                     onClearAll = viewModel::clearAllActiveReminders,
+                                    remindersLoaded = activeRemindersOrNull != null,
+                                    focusReminderId = focusReminderIdState,
+                                    onFocusReminderConsumed = { consumedId ->
+                                        focusReminderIdState = pendingFocusAfterConsume(focusReminderIdState, consumedId)
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -505,12 +517,19 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.hasExtra("open_reminder_id")) {
+        if (intent.hasExtra(EXTRA_OPEN_REMINDER_ID)) {
+            extractOpenReminderId(intent)?.let { focusReminderIdState = it }
             requestedRemindersTabNonce++
         }
         if (handleAudioShareIntent(intent, isRestoredInstance = false)) {
             requestedCaptureTabNonce++
         }
+    }
+
+    private fun extractOpenReminderId(intent: Intent?): Long? {
+        if (intent == null) return null
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        return intent.getLongExtra(EXTRA_OPEN_REMINDER_ID, -1L).takeIf { it > 0L }
     }
 
     private fun launchAudioPicker() {
