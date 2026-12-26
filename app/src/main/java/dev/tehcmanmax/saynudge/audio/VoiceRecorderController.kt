@@ -183,6 +183,8 @@ class VoiceRecorderController(
 
             recordJob = scope.launch(Dispatchers.IO) {
                 val pcmBuffer = ShortArray(READ_CHUNK_SHORTS)
+                // Fresh state per recording so one take's rumble never leaks into the next.
+                val highPass = HighPassFilter(SAMPLE_RATE)
                 val byteBuffer = ByteBuffer.allocate(pcmBuffer.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 val rolling = ArrayDeque<Float>(WAVEFORM_SAMPLES).apply {
                     repeat(WAVEFORM_SAMPLES) { addLast(0.04f) }
@@ -201,6 +203,9 @@ class VoiceRecorderController(
                         while (isActive && _isRecording.value) {
                             val readShorts = audioRecord.read(pcmBuffer, 0, pcmBuffer.size)
                             if (readShorts > 0) {
+                                // Filter in place first: the WAV, the level meter and every frame
+                                // tap (keyword spotter, silence auto-stop) see the same clean PCM.
+                                highPass.process(pcmBuffer, readShorts)
                                 byteBuffer.clear()
                                 var sumSquares = 0.0
                                 var peakAbs = 0
@@ -282,11 +287,19 @@ class VoiceRecorderController(
         }
     }
 
+    /**
+     * Opens the microphone, preferring [MediaRecorder.AudioSource.VOICE_RECOGNITION]. The Android
+     * CDD requires that source to have noise suppression and automatic gain control off by default
+     * and recommends a flat response (±3 dB, 100 Hz to 4 kHz): the steady, unprocessed speech that
+     * Whisper, Silero VAD and the keyword spotter were trained on. [MediaRecorder.AudioSource.MIC]
+     * may carry device-specific AGC or noise gating that pumps the level between words, so it is
+     * only the fallback for devices that refuse to initialise VOICE_RECOGNITION.
+     */
     @SuppressLint("MissingPermission")
     private fun createAudioRecord(bufferBytes: Int): AudioRecord? {
         val sources = intArrayOf(
-            MediaRecorder.AudioSource.MIC,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
         )
         for (source in sources) {
             val candidate = try {
