@@ -460,6 +460,49 @@ class OfflineModeGateAndAiClientsTest {
     }
 
     @Test
+    fun delayedStaleSettingsReadDoesNotReopenGateAfterSetOfflineModeCompletes() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = true)
+        val stalePrefs = emptyPreferences()
+        val staleFlowGate = CompletableDeferred<Unit>()
+        val prefsFlow = MutableStateFlow<Preferences>(stalePrefs)
+        val slowDataStore = object : DataStore<Preferences> {
+            override val data = kotlinx.coroutines.flow.flow {
+                emit(stalePrefs)
+                staleFlowGate.await()
+                emit(stalePrefs)
+            }
+
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                val updated = transform(prefsFlow.value)
+                prefsFlow.value = updated
+                return updated
+            }
+        }
+        val repo = SettingsRepository(slowDataStore, gate)
+
+        val collected = mutableListOf<AppSettings>()
+        val collector = launch(Dispatchers.Default) {
+            repo.settingsFlow.collect { settings ->
+                collected.add(settings)
+            }
+        }
+        // Wait for initial hydration (offline = false).
+        while (collected.isEmpty()) kotlinx.coroutines.delay(5)
+        assertFalse(gate.isOffline())
+
+        // Toggle offline mode ON and complete persistence.
+        repo.setOfflineMode(true)
+        assertTrue(gate.isOffline())
+
+        // Release a delayed stale emission carrying offline = false after persistence completed.
+        staleFlowGate.complete(Unit)
+        while (collected.size < 2) kotlinx.coroutines.delay(5)
+        collector.cancelAndJoin()
+
+        assertTrue("Delayed stale emission must never reopen OfflineModeGate", gate.isOffline())
+    }
+
+    @Test
     fun detectsDavx5AccountTypesAccurately() {
         assertTrue(CalendarSyncManager.isDavx5AccountType("bitfire.at.davdroid"))
         assertTrue(CalendarSyncManager.isDavx5AccountType("at.bitfire.davdroid.address_book"))

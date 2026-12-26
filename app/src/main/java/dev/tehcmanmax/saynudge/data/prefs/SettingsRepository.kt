@@ -69,12 +69,13 @@ class SettingsRepository internal constructor(
 
     private val offlineWriteMutex = Mutex()
     private val offlineGateLock = Any()
-    private var pendingOfflineWrites = 0
+    private var offlineGateHydrated = false
 
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
         val offline = prefs[Keys.OFFLINE_MODE] ?: false
         synchronized(offlineGateLock) {
-            if (pendingOfflineWrites == 0) {
+            if (!offlineGateHydrated) {
+                offlineGateHydrated = true
                 offlineModeGate.setOffline(offline)
             }
         }
@@ -122,16 +123,10 @@ class SettingsRepository internal constructor(
     suspend fun setOfflineMode(enabled: Boolean) {
         offlineWriteMutex.withLock {
             synchronized(offlineGateLock) {
-                pendingOfflineWrites++
+                offlineGateHydrated = true
                 offlineModeGate.setOffline(enabled)
             }
-            try {
-                dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
-            } finally {
-                synchronized(offlineGateLock) {
-                    pendingOfflineWrites--
-                }
-            }
+            dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
         }
     }
 
