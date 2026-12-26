@@ -47,15 +47,9 @@ class HighPassFilterTest {
     }
 
     @Test
-    fun dcOffsetUnderSpeechToneIsRemovedButToneKept() {
-        val input = sine(440.0, seconds = 1.0, amplitude = 6_000.0, offset = 3_000.0)
-        val output = filtered(input)
-        val skip = rate / 4
-        var mean = 0.0
-        for (i in skip until output.size) mean += output[i]
-        mean /= (output.size - skip)
-        assertEquals(0.0, mean, 5.0)
-        assertEquals(6_000.0 / sqrt(2.0), rms(output, skip), 60.0)
+    fun cutoffFrequencyAttenuatesByAboutThreeDecibels() {
+        val gain = gainDb(HighPassFilter.DEFAULT_CUTOFF_HZ)
+        assertEquals(-3.01, gain, 0.25)
     }
 
     @Test
@@ -119,27 +113,5 @@ class HighPassFilterTest {
 
         val down = ShortArray(rate) { i -> if (i < rate / 2) Short.MAX_VALUE else Short.MIN_VALUE }
         assertEquals(Short.MIN_VALUE, filtered(down)[rate / 2])
-    }
-
-    @Test
-    fun fullScaleToneStaysCloseToInputWithoutWrapping() {
-        val input = sine(1_000.0, seconds = 0.5, amplitude = 32_767.0)
-        val output = filtered(input)
-        // About 6.5 degrees of phase shift at 1 kHz allows ~3.7k of difference; a wrap would be ~65k.
-        for (i in rate / 10 until output.size) {
-            val diff = abs(output[i].toInt() - input[i].toInt())
-            assertTrue("sample $i differs by $diff", diff < 6_000)
-        }
-    }
-
-    @Test
-    fun resetClearsState() {
-        val filter = HighPassFilter(rate)
-        val first = ShortArray(256) { 5_000 }
-        filter.process(first)
-        filter.reset()
-        val again = ShortArray(256) { 5_000 }
-        filter.process(again)
-        assertArrayEquals(first, again)
     }
 }

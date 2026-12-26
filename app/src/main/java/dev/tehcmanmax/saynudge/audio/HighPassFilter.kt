@@ -12,9 +12,9 @@ import kotlin.math.sqrt
  * Many phone microphones deliver a DC offset plus low-frequency rumble from handling, wind or a
  * car. That energy carries no speech, yet it inflates the level meter's RMS and can push the
  * silence detector, the keyword spotter and speech-to-text away from the clean speech they were
- * trained on. Cutting below ~80 Hz removes it while leaving the speech band (male fundamentals
- * start around 85 Hz) untouched: at 16 kHz the filter keeps 1 kHz within 0.01 dB and attenuates
- * 30 Hz by about 17 dB. DC is removed completely (double zero at z = 1).
+ * trained on. Cutting at 80 Hz removes rumble while keeping the main speech band intact: at
+ * 16 kHz the filter is -3.0 dB at 80 Hz, -2.5 dB at 85 Hz, -0.11 dB at 200 Hz, within 0.01 dB
+ * at 1 kHz, and attenuates 30 Hz by about 17 dB. DC is removed completely (double zero at z = 1).
  *
  * Coefficients follow the RBJ Audio EQ Cookbook high-pass biquad with Q = 1/sqrt(2). The filter
  * runs in transposed direct form II with double precision state that persists across [process]
@@ -73,11 +73,5 @@ class HighPassFilter(
         }
         z1 = s1
         z2 = s2
-    }
-
-    /** Clears the filter memory, as if no samples had been processed yet. */
-    fun reset() {
-        z1 = 0.0
-        z2 = 0.0
     }
 }
