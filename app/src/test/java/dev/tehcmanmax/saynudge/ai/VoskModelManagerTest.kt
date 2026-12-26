@@ -9,11 +9,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.junit.After
@@ -29,6 +32,7 @@ import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class VoskModelManagerTest {
 
@@ -37,6 +41,7 @@ class VoskModelManagerTest {
     private lateinit var cacheDir: File
     private lateinit var managerScope: CoroutineScope
     private lateinit var manager: VoskModelManager
+    private val canceledCalls = AtomicInteger(0)
 
     @Before
     fun setUp() {
@@ -47,7 +52,13 @@ class VoskModelManagerTest {
         manager = VoskModelManager(
             filesDirProvider = { filesDir },
             cacheDirProvider = { cacheDir },
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = OkHttpClient.Builder()
+                .eventListener(object : EventListener() {
+                    override fun canceled(call: Call) {
+                        canceledCalls.incrementAndGet()
+                    }
+                })
+                .build(),
             scope = managerScope,
             sherpaEngine = SherpaOnnxRecognizerEngine(assets = null)
         )
@@ -191,28 +202,16 @@ class VoskModelManagerTest {
         assertEquals("existing-weights", File(targetDir, "model.onnx").readText())
     }
 
-    @Test
-    fun cancelledDownloadResetsStatePropagatesCancellationAndPreservesExistingModel() = runBlocking {
-        val targetDir = File(filesDir, "${VoskModelManager.SHERPA_MODELS_DIR}/cancel-model").apply {
-            mkdirs()
-        }
-        File(targetDir, "tokens.txt").writeText("keep-me")
-
-        val requestStarted = CountDownLatch(1)
-        val releaseServer = CountDownLatch(1)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                requestStarted.countDown()
-                releaseServer.await(5, TimeUnit.SECONDS)
-                return MockResponse().setResponseCode(200).setBody("too late")
-            }
-        }
-
+    /**
+     * Starts a download of [targetDir] on another thread, waits for the request to reach the
+     * server plus [settleMs], cancels it, and returns how long cancel-and-join took in ms.
+     */
+    private fun cancelStalledDownload(targetDir: File, settleMs: Long = 0): Long = runBlocking {
         val sawCancellation = AtomicBoolean(false)
         val job = launch(Dispatchers.Default) {
             try {
                 manager.downloadAndExtract(
-                    modelId = "cancel-model",
+                    modelId = targetDir.name,
                     downloadUrl = server.url("/slow.tar.bz2").toString(),
                     targetDir = targetDir,
                     validateExtractedDir = { true },
@@ -225,15 +224,53 @@ class VoskModelManagerTest {
                 throw ce
             }
         }
+        assertTrue("Expected download request to start", server.takeRequest(5, TimeUnit.SECONDS) != null)
+        if (settleMs > 0) Thread.sleep(settleMs)
 
-        try {
-            assertTrue("Expected download request to start", requestStarted.await(5, TimeUnit.SECONDS))
-            job.cancelAndJoin()
-            assertTrue("Expected CancellationException to propagate", sawCancellation.get())
-            assertEquals(OfflineModelDownloadState(), manager.downloadState.value)
-            assertEquals("keep-me", File(targetDir, "tokens.txt").readText())
-        } finally {
-            releaseServer.countDown()
+        val start = System.nanoTime()
+        job.cancelAndJoin()
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue("Expected CancellationException to propagate", sawCancellation.get())
+        elapsedMs
+    }
+
+    private fun existingModel(name: String): File =
+        File(filesDir, "${VoskModelManager.SHERPA_MODELS_DIR}/$name").apply {
+            mkdirs()
+            File(this, "tokens.txt").writeText("keep-me")
         }
+
+    @Test
+    fun cancelWhileServerSendsNoResponseStopsCallPromptlyAndKeepsExistingModel() {
+        val targetDir = existingModel("cancel-model")
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        val elapsedMs = cancelStalledDownload(targetDir)
+
+        assertTrue("Cancel took $elapsedMs ms with the server stalled", elapsedMs < 500)
+        assertEquals("OkHttp call must be canceled", 1, canceledCalls.get())
+        assertEquals(OfflineModelDownloadState(), manager.downloadState.value)
+        assertEquals("keep-me", File(targetDir, "tokens.txt").readText())
+    }
+
+    @Test
+    fun cancelDuringThrottledBodyStopsCallPromptlyAndKeepsExistingModel() {
+        val targetDir = existingModel("throttled-model")
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(Buffer().write(ByteArray(1_000_000)))
+                .throttleBody(1_024, 1, TimeUnit.SECONDS)
+        )
+
+        val elapsedMs = cancelStalledDownload(targetDir, settleMs = 200)
+
+        assertTrue("Cancel took $elapsedMs ms during a stalled body read", elapsedMs < 500)
+        assertEquals("OkHttp call must be canceled", 1, canceledCalls.get())
+        assertEquals(OfflineModelDownloadState(), manager.downloadState.value)
+        assertEquals("keep-me", File(targetDir, "tokens.txt").readText())
+        val leftovers = targetDir.parentFile!!.list().orEmpty().filter { it.startsWith(".") }
+        assertTrue("Staging directories must be cleaned up: $leftovers", leftovers.isEmpty())
+        assertTrue(cacheDir.list().orEmpty().none { it.endsWith(".part") })
     }
 }

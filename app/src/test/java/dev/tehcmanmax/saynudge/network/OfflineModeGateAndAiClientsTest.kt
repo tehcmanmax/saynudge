@@ -23,10 +23,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +39,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -368,15 +366,9 @@ class OfflineModeGateAndAiClientsTest {
             .addInterceptor(OfflineGuardInterceptor(gate))
             .build()
 
-        val requestStarted = CountDownLatch(1)
-        val releaseServer = CountDownLatch(1)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                requestStarted.countDown()
-                releaseServer.await(5, TimeUnit.SECONDS)
-                return MockResponse().setResponseCode(200).setBody("""{"text":"late"}""")
-            }
-        }
+        // The server accepts the request and never answers, so only a real call cancel
+        // can unblock the router.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
 
         val offlineFallbackInvocations = AtomicInteger(0)
         val fakeOffline = object : SpeechTranscriptionEngine {
@@ -417,14 +409,13 @@ class OfflineModeGateAndAiClientsTest {
             }
         }
 
-        try {
-            assertTrue("Expected outbound request to start", requestStarted.await(5, TimeUnit.SECONDS))
-            job.cancelAndJoin()
-            assertTrue("Expected CancellationException to be propagated", sawCancellation.get())
-            assertEquals("Cancelled transcription must not fall back to offline engine", 0, offlineFallbackInvocations.get())
-        } finally {
-            releaseServer.countDown()
-        }
+        assertTrue("Expected outbound request to start", server.takeRequest(5, TimeUnit.SECONDS) != null)
+        val start = System.nanoTime()
+        job.cancelAndJoin()
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue("Cancel took $elapsedMs ms with the server stalled", elapsedMs < 500)
+        assertTrue("Expected CancellationException to be propagated", sawCancellation.get())
+        assertEquals("Cancelled transcription must not fall back to offline engine", 0, offlineFallbackInvocations.get())
     }
 
     @Test

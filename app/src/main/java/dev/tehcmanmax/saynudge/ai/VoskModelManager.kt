@@ -150,46 +150,36 @@ class VoskModelManager internal constructor(
             )
 
             val request = Request.Builder().url(downloadUrl).get().build()
-            val call = httpClient.newCall(request)
-            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                if (cause is CancellationException) {
-                    call.cancel()
+            // Cancels the HTTP call at cancellation time, including a stalled body read.
+            httpClient.newCall(request).executeCancellable { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("Download failed (HTTP ${response.code})")
                 }
-            }
-            try {
-                currentCoroutineContext().ensureActive()
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("Download failed (HTTP ${response.code})")
-                    }
-                    val body = response.body ?: throw IOException("Empty download body")
-                    val totalBytes = body.contentLength()
-                    var downloaded = 0L
+                val body = response.body ?: throw IOException("Empty download body")
+                val totalBytes = body.contentLength()
+                var downloaded = 0L
 
-                    FileOutputStream(tempArchive).use { output ->
-                        body.byteStream().use { input ->
-                            val buffer = ByteArray(32_768)
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val read = input.read(buffer)
-                                if (read <= 0) break
-                                output.write(buffer, 0, read)
-                                downloaded += read
-                                if (totalBytes > 0L) {
-                                    val pct = ((downloaded * 85L) / totalBytes).toInt().coerceIn(1, 85)
-                                    if (pct != _downloadState.value.progressPercent) {
-                                        _downloadState.value = OfflineModelDownloadState(
-                                            downloadingModelId = modelId,
-                                            progressPercent = pct
-                                        )
-                                    }
+                FileOutputStream(tempArchive).use { output ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(32_768)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0L) {
+                                val pct = ((downloaded * 85L) / totalBytes).toInt().coerceIn(1, 85)
+                                if (pct != _downloadState.value.progressPercent) {
+                                    _downloadState.value = OfflineModelDownloadState(
+                                        downloadingModelId = modelId,
+                                        progressPercent = pct
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            } finally {
-                cancelHandle?.dispose()
             }
 
             currentCoroutineContext().ensureActive()
