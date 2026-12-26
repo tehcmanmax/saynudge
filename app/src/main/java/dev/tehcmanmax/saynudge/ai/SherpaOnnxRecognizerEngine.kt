@@ -207,11 +207,37 @@ class SherpaOnnxRecognizerEngine internal constructor(
         }
     }
 
-    private val recognizerLock = Any()
+    /**
+     * Serializes recognizer loading and decoding. Only [transcribeWav] takes it, so a
+     * release request never waits behind a decode that can run for seconds.
+     */
+    private val decodeLock = Any()
+
+    /**
+     * Guards the cache fields below. Every critical section is a few field reads and
+     * writes, so release callers on the main thread (`onTrimMemory`) return at once.
+     * Native `release()` calls always run after this lock is dropped.
+     */
+    private val stateLock = Any()
 
     private var cachedModelId: String? = null
 
     private var cachedRecognizer: RecognizerHandle? = null
+
+    /** Recognizer the decode thread holds right now. Release paths must never free it. */
+    private var activeRecognizer: RecognizerHandle? = null
+
+    /**
+     * Set when a release request arrives during a decode. The decode thread frees
+     * [activeRecognizer] as soon as its decode returns, so the request still takes effect.
+     */
+    private var releasePending = false
+
+    /** Model the decode thread is loading outside [stateLock]; null when no load runs. */
+    private var loadingModelId: String? = null
+
+    /** Set when a release request matches [loadingModelId] while that load runs. */
+    private var loadInvalidated = false
 
     fun isValidModelDirectory(dir: File, architecture: SherpaArchitecture): Boolean {
         if (!dir.isDirectory) return false
@@ -226,9 +252,13 @@ class SherpaOnnxRecognizerEngine internal constructor(
         val samples = trimToSpeech(readWavPcm16ToFloatArray(wavFile))
         if (samples.isEmpty()) return null
 
-        val rawText = synchronized(recognizerLock) {
-            val recognizer = getOrLoadRecognizerLocked(modelDir, option) ?: return null
-            recognizer.decode(samples, SAMPLE_RATE_HZ)
+        val rawText = synchronized(decodeLock) {
+            val recognizer = acquireRecognizerLocked(modelDir, option) ?: return null
+            try {
+                recognizer.decode(samples, SAMPLE_RATE_HZ)
+            } finally {
+                finishDecode(recognizer)
+            }
         }
         return cleanNeuralTranscript(rawText)
     }
@@ -286,39 +316,102 @@ class SherpaOnnxRecognizerEngine internal constructor(
         }
     }
 
+    /**
+     * Frees the cached recognizer. Never blocks on a decode: when a decode is using the
+     * recognizer, this detaches it from the cache and the decode thread frees it when the
+     * decode returns. Safe to call from the main thread.
+     */
     fun releaseCachedRecognizer() {
-        synchronized(recognizerLock) {
-            runCatching { cachedRecognizer?.release() }
+        releaseMatching { true }
+    }
+
+    /**
+     * Frees the cached recognizer when it belongs to [modelId], with the same deferral as
+     * [releaseCachedRecognizer]. After this returns, no later [transcribeWav] reuses that
+     * recognizer, so a deleted model is never decoded again.
+     */
+    fun releaseIfModelMatches(modelId: String) {
+        releaseMatching { it == modelId }
+    }
+
+    private inline fun releaseMatching(matches: (String) -> Boolean) {
+        val toFree = synchronized(stateLock) {
+            loadingModelId?.let { if (matches(it)) loadInvalidated = true }
+            val modelId = cachedModelId
+            val recognizer = cachedRecognizer
+            if (modelId == null || recognizer == null || !matches(modelId)) return
             cachedRecognizer = null
             cachedModelId = null
-        }
-    }
-
-    fun releaseIfModelMatches(modelId: String) {
-        synchronized(recognizerLock) {
-            if (cachedModelId == modelId) {
-                runCatching { cachedRecognizer?.release() }
-                cachedRecognizer = null
-                cachedModelId = null
+            if (recognizer === activeRecognizer) {
+                releasePending = true
+                null
+            } else {
+                recognizer
             }
         }
+        toFree?.let { runCatching { it.release() } }
     }
 
-    private fun getOrLoadRecognizerLocked(
+    /**
+     * Returns a recognizer for [option] and marks it active. Caller holds [decodeLock], so
+     * no other decode runs and any recognizer left in the cache is idle.
+     */
+    private fun acquireRecognizerLocked(
         modelDir: File,
         option: OfflineModelOption
     ): RecognizerHandle? {
-        if (cachedModelId == option.id && cachedRecognizer != null) {
-            return cachedRecognizer
+        val stale = synchronized(stateLock) {
+            val cached = cachedRecognizer
+            if (cachedModelId == option.id && cached != null) {
+                activeRecognizer = cached
+                return cached
+            }
+            cachedRecognizer = null
+            cachedModelId = null
+            loadingModelId = option.id
+            loadInvalidated = false
+            cached
         }
-        runCatching { cachedRecognizer?.release() }
-        cachedRecognizer = null
-        cachedModelId = null
+        // Free the old model before loading the new one so two models never share RAM.
+        stale?.let { runCatching { it.release() } }
 
-        val created = recognizerFactory(modelDir, option) ?: return null
-        cachedRecognizer = created
-        cachedModelId = option.id
+        val created = try {
+            recognizerFactory(modelDir, option)
+        } catch (error: Throwable) {
+            synchronized(stateLock) {
+                loadingModelId = null
+                loadInvalidated = false
+            }
+            throw error
+        }
+        synchronized(stateLock) {
+            loadingModelId = null
+            if (created == null) return null
+            activeRecognizer = created
+            if (loadInvalidated) {
+                // A release for this model arrived during the load: decode once, then free.
+                releasePending = true
+            } else {
+                cachedRecognizer = created
+                cachedModelId = option.id
+            }
+            loadInvalidated = false
+        }
         return created
+    }
+
+    /** Clears [activeRecognizer] and frees it when a release request came in meanwhile. */
+    private fun finishDecode(recognizer: RecognizerHandle) {
+        val toFree = synchronized(stateLock) {
+            activeRecognizer = null
+            if (releasePending) {
+                releasePending = false
+                recognizer
+            } else {
+                null
+            }
+        }
+        toFree?.let { runCatching { it.release() } }
     }
 
     private fun readWavPcm16ToFloatArray(wavFile: File): FloatArray {
