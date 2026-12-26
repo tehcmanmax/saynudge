@@ -21,6 +21,8 @@ import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.saynudgeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "saynudge_settings"
@@ -65,9 +67,17 @@ class SettingsRepository internal constructor(
         val AUTO_STOP_SILENCE_MS = longPreferencesKey("auto_stop_silence_ms")
     }
 
+    private val offlineWriteMutex = Mutex()
+    private val offlineGateLock = Any()
+    private var pendingOfflineWrites = 0
+
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
         val offline = prefs[Keys.OFFLINE_MODE] ?: false
-        offlineModeGate.setOffline(offline)
+        synchronized(offlineGateLock) {
+            if (pendingOfflineWrites == 0) {
+                offlineModeGate.setOffline(offline)
+            }
+        }
         AppSettings(
             offlineMode = offline,
             themePreset = prefs[Keys.THEME_PRESET]
@@ -110,8 +120,19 @@ class SettingsRepository internal constructor(
     }
 
     suspend fun setOfflineMode(enabled: Boolean) {
-        offlineModeGate.setOffline(enabled)
-        dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
+        offlineWriteMutex.withLock {
+            synchronized(offlineGateLock) {
+                pendingOfflineWrites++
+                offlineModeGate.setOffline(enabled)
+            }
+            try {
+                dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
+            } finally {
+                synchronized(offlineGateLock) {
+                    pendingOfflineWrites--
+                }
+            }
+        }
     }
 
     suspend fun setThemePreset(preset: AppThemePreset) {

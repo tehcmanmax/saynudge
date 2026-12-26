@@ -1,6 +1,11 @@
 package dev.tehcmanmax.saynudge.network
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import dev.tehcmanmax.saynudge.ai.ExtractionJsonHelper
 import dev.tehcmanmax.saynudge.ai.GeminiFreeTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.OpenAiCompatibleTranscriptionEngine
@@ -416,6 +421,42 @@ class OfflineModeGateAndAiClientsTest {
         assertTrue("Cancel took $elapsedMs ms with the server stalled", elapsedMs < 500)
         assertTrue("Expected CancellationException to be propagated", sawCancellation.get())
         assertEquals("Cancelled transcription must not fall back to offline engine", 0, offlineFallbackInvocations.get())
+    }
+
+    @Test
+    fun concurrentSettingsReadDoesNotReopenGateWhileSetOfflineModePersists() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = false)
+        val writeEntered = CompletableDeferred<Unit>()
+        val allowWriteFinish = CompletableDeferred<Unit>()
+        val prefsFlow = MutableStateFlow<Preferences>(emptyPreferences())
+        val slowDataStore = object : DataStore<Preferences> {
+            override val data = prefsFlow
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                writeEntered.complete(Unit)
+                allowWriteFinish.await()
+                val updated = transform(prefsFlow.value)
+                prefsFlow.value = updated
+                return updated
+            }
+        }
+        val repo = SettingsRepository(slowDataStore, gate)
+        assertFalse(repo.currentSettings().offlineMode)
+        assertFalse(gate.isOffline())
+
+        val writeJob = launch(Dispatchers.Default) {
+            repo.setOfflineMode(true)
+        }
+        writeEntered.await()
+        assertTrue("Gate must close immediately when setOfflineMode(true) starts", gate.isOffline())
+
+        // Concurrent reader sees the pre-edit false value in DataStore, but must not reopen the gate.
+        assertFalse(repo.currentSettings().offlineMode)
+        assertTrue("Concurrent settings read must not reopen OfflineModeGate during toggle", gate.isOffline())
+
+        allowWriteFinish.complete(Unit)
+        writeJob.join()
+        assertTrue(repo.currentSettings().offlineMode)
+        assertTrue(gate.isOffline())
     }
 
     @Test
