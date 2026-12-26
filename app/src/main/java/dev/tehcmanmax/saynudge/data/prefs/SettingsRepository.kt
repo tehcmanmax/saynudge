@@ -21,6 +21,8 @@ import dev.tehcmanmax.saynudge.network.OfflineModeGate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.saynudgeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "saynudge_settings"
@@ -30,11 +32,14 @@ interface ReminderSettingsProvider {
     suspend fun currentSettings(): AppSettings
 }
 
-class SettingsRepository(
-    context: Context,
+class SettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
     private val offlineModeGate: OfflineModeGate
 ) : ReminderSettingsProvider {
-    private val dataStore = context.applicationContext.saynudgeDataStore
+    constructor(
+        context: Context,
+        offlineModeGate: OfflineModeGate
+    ) : this(context.applicationContext.saynudgeDataStore, offlineModeGate)
 
     private object Keys {
         val OFFLINE_MODE = booleanPreferencesKey("offline_mode")
@@ -62,9 +67,18 @@ class SettingsRepository(
         val AUTO_STOP_SILENCE_MS = longPreferencesKey("auto_stop_silence_ms")
     }
 
+    private val offlineWriteMutex = Mutex()
+    private val offlineGateLock = Any()
+    private var offlineGateHydrated = false
+
     val settingsFlow: Flow<AppSettings> = dataStore.data.map { prefs ->
         val offline = prefs[Keys.OFFLINE_MODE] ?: false
-        offlineModeGate.setOffline(offline)
+        synchronized(offlineGateLock) {
+            if (!offlineGateHydrated) {
+                offlineGateHydrated = true
+                offlineModeGate.setOffline(offline)
+            }
+        }
         AppSettings(
             offlineMode = offline,
             themePreset = prefs[Keys.THEME_PRESET]
@@ -107,8 +121,13 @@ class SettingsRepository(
     }
 
     suspend fun setOfflineMode(enabled: Boolean) {
-        offlineModeGate.setOffline(enabled)
-        dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
+        offlineWriteMutex.withLock {
+            synchronized(offlineGateLock) {
+                offlineGateHydrated = true
+                offlineModeGate.setOffline(enabled)
+            }
+            dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
+        }
     }
 
     suspend fun setThemePreset(preset: AppThemePreset) {

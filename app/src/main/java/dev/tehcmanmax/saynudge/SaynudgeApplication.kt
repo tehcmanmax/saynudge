@@ -46,7 +46,7 @@ class SaynudgeContainer(private val app: Application) {
     }
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val offlineModeGate = OfflineModeGate(initialOffline = false)
+    val offlineModeGate = OfflineModeGate(initialOffline = true)
 
     val httpClient: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OkHttpClient.Builder()
@@ -245,9 +245,9 @@ class SaynudgeApplication : Application() {
         // Accessibility Service wakeups stay instant and lightweight.
         container.appScope.launch(Dispatchers.IO) {
             NotificationHelper.ensureChannels(this@SaynudgeApplication)
-            val settings = container.settingsRepository.currentSettings()
-            container.offlineModeGate.setOffline(settings.offlineMode)
-            // Reschedule all active reminder alarms (exact, Doze-safe)  and sweep expired items
+            // Hydrate SettingsRepository so OfflineModeGate reflects persisted DataStore state.
+            container.settingsRepository.currentSettings()
+            // Reschedule all active reminder alarms (exact, Doze-safe) and sweep expired items
             container.reminderRepository.rescheduleAllActiveAlarms()
         }
         container.appScope.launch(Dispatchers.IO) {

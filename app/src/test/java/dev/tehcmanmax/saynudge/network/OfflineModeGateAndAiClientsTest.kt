@@ -1,19 +1,36 @@
 package dev.tehcmanmax.saynudge.network
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import dev.tehcmanmax.saynudge.ai.ExtractionJsonHelper
 import dev.tehcmanmax.saynudge.ai.GeminiFreeTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.OpenAiCompatibleTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.SpeechTranscriptionEngine
 import dev.tehcmanmax.saynudge.ai.TranscriptionRouter
 import dev.tehcmanmax.saynudge.calendar.CalendarSyncManager
+import dev.tehcmanmax.saynudge.data.prefs.SettingsRepository
 import dev.tehcmanmax.saynudge.domain.AiProviderType
 import dev.tehcmanmax.saynudge.domain.AppSettings
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,10 +39,14 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class OfflineModeGateAndAiClientsTest {
 
@@ -219,8 +240,95 @@ class OfflineModeGateAndAiClientsTest {
     }
 
     @Test
+    fun offlineModeGateDefaultsFailClosedAndHydratesFromSettingsRepository() = runTest {
+        val gate = OfflineModeGate()
+        assertTrue("OfflineModeGate must fail closed before DataStore hydrates", gate.isOffline())
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+        server.enqueue(MockResponse().setBody("blocked before hydration"))
+
+        try {
+            client.newCall(Request.Builder().url(server.url("/early")).build()).execute()
+            fail("Expected early outbound request to be blocked before hydration")
+        } catch (_: OfflineModeBlockedException) {
+            // Expected
+        }
+        assertEquals(0, server.requestCount)
+        assertEquals(1, gate.blockedCount())
+
+        val tempDir = Files.createTempDirectory("saynudge_prefs_test").toFile()
+        val dsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = dsScope,
+                produceFile = { File(tempDir, "settings.preferences_pb") }
+            )
+            val repo = SettingsRepository(dataStore, gate)
+
+            // Default stored preference is offlineMode = false; hydrating opens the gate.
+            val hydrated = repo.currentSettings()
+            assertFalse(hydrated.offlineMode)
+            assertFalse(gate.isOffline())
+
+            // Turning Offline Mode on closes the gate immediately.
+            repo.setOfflineMode(true)
+            assertTrue(gate.isOffline())
+            assertTrue(repo.currentSettings().offlineMode)
+        } finally {
+            dsScope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun staleSettingsSnapshotCannotFlipOfflineModeGateOff() = runTest {
+        val gate = OfflineModeGate(initialOffline = true)
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+        server.enqueue(MockResponse().setBody("should never be reached"))
+
+        val fakeOffline = object : SpeechTranscriptionEngine {
+            override suspend fun transcribeAndParse(
+                audioFile: File,
+                now: ZonedDateTime,
+                resetTime: LocalTime
+            ) = TranscriptionResult(
+                rawTranscript = "Buy coffee beans",
+                reminderTitle = "Buy coffee beans",
+                scheduledDate = null,
+                scheduledTime = null,
+                hasExplicitDate = false,
+                engineLabel = "Offline Vosk",
+                usedNetwork = false
+            )
+        }
+
+        val router = TranscriptionRouter(client, gate, fakeOffline)
+        val staleOnlineSettings = AppSettings(
+            offlineMode = false,
+            aiProvider = AiProviderType.CUSTOM_OPENAI,
+            customBaseUrl = server.url("/v1").toString(),
+            customApiKey = "secret"
+        )
+
+        val result = router.processAudio(tempWav, staleOnlineSettings, now)
+        assertFalse(result.usedNetwork)
+        assertEquals("Offline Vosk", result.engineLabel)
+        assertTrue("Router must never flip OfflineModeGate off", gate.isOffline())
+        assertEquals(0, server.requestCount)
+
+        val testResult = router.testOnlineProvider(staleOnlineSettings)
+        assertTrue(testResult.isFailure)
+        assertTrue("testOnlineProvider must never flip OfflineModeGate off", gate.isOffline())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun transcriptionRouterNeverHitsNetworkWhenOfflineModeIsOn() = runTest {
-        val gate = OfflineModeGate(initialOffline = false)
+        val gate = OfflineModeGate(initialOffline = true)
         val client = OkHttpClient.Builder()
             .addInterceptor(OfflineGuardInterceptor(gate))
             .build()
@@ -254,6 +362,144 @@ class OfflineModeGateAndAiClientsTest {
         assertEquals("Offline Vosk", result.engineLabel)
         assertEquals(0, server.requestCount)
         assertTrue(gate.isOffline())
+    }
+
+    @Test
+    fun transcriptionRouterPropagatesCancellationWithoutOfflineFallback() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = false)
+        val client = OkHttpClient.Builder()
+            .addInterceptor(OfflineGuardInterceptor(gate))
+            .build()
+
+        // The server accepts the request and never answers, so only a real call cancel
+        // can unblock the router.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        val offlineFallbackInvocations = AtomicInteger(0)
+        val fakeOffline = object : SpeechTranscriptionEngine {
+            override suspend fun transcribeAndParse(
+                audioFile: File,
+                now: ZonedDateTime,
+                resetTime: LocalTime
+            ): TranscriptionResult {
+                offlineFallbackInvocations.incrementAndGet()
+                return TranscriptionResult(
+                    rawTranscript = "fallback",
+                    reminderTitle = "fallback",
+                    scheduledDate = null,
+                    scheduledTime = null,
+                    hasExplicitDate = false,
+                    engineLabel = "Offline",
+                    usedNetwork = false
+                )
+            }
+        }
+
+        val router = TranscriptionRouter(client, gate, fakeOffline)
+        val settings = AppSettings(
+            offlineMode = false,
+            aiProvider = AiProviderType.CUSTOM_OPENAI,
+            customBaseUrl = server.url("/v1").toString(),
+            customApiKey = "secret"
+        )
+
+        val sawCancellation = AtomicBoolean(false)
+        val job = launch(Dispatchers.Default) {
+            try {
+                router.processAudio(tempWav, settings, now)
+                fail("Expected CancellationException to propagate")
+            } catch (ce: CancellationException) {
+                sawCancellation.set(true)
+                throw ce
+            }
+        }
+
+        assertTrue("Expected outbound request to start", server.takeRequest(5, TimeUnit.SECONDS) != null)
+        val start = System.nanoTime()
+        job.cancelAndJoin()
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        assertTrue("Cancel took $elapsedMs ms with the server stalled", elapsedMs < 500)
+        assertTrue("Expected CancellationException to be propagated", sawCancellation.get())
+        assertEquals("Cancelled transcription must not fall back to offline engine", 0, offlineFallbackInvocations.get())
+    }
+
+    @Test
+    fun concurrentSettingsReadDoesNotReopenGateWhileSetOfflineModePersists() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = false)
+        val writeEntered = CompletableDeferred<Unit>()
+        val allowWriteFinish = CompletableDeferred<Unit>()
+        val prefsFlow = MutableStateFlow<Preferences>(emptyPreferences())
+        val slowDataStore = object : DataStore<Preferences> {
+            override val data = prefsFlow
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                writeEntered.complete(Unit)
+                allowWriteFinish.await()
+                val updated = transform(prefsFlow.value)
+                prefsFlow.value = updated
+                return updated
+            }
+        }
+        val repo = SettingsRepository(slowDataStore, gate)
+        assertFalse(repo.currentSettings().offlineMode)
+        assertFalse(gate.isOffline())
+
+        val writeJob = launch(Dispatchers.Default) {
+            repo.setOfflineMode(true)
+        }
+        writeEntered.await()
+        assertTrue("Gate must close immediately when setOfflineMode(true) starts", gate.isOffline())
+
+        // Concurrent reader sees the pre-edit false value in DataStore, but must not reopen the gate.
+        assertFalse(repo.currentSettings().offlineMode)
+        assertTrue("Concurrent settings read must not reopen OfflineModeGate during toggle", gate.isOffline())
+
+        allowWriteFinish.complete(Unit)
+        writeJob.join()
+        assertTrue(repo.currentSettings().offlineMode)
+        assertTrue(gate.isOffline())
+    }
+
+    @Test
+    fun delayedStaleSettingsReadDoesNotReopenGateAfterSetOfflineModeCompletes() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = true)
+        val stalePrefs = emptyPreferences()
+        val staleFlowGate = CompletableDeferred<Unit>()
+        val prefsFlow = MutableStateFlow<Preferences>(stalePrefs)
+        val slowDataStore = object : DataStore<Preferences> {
+            override val data = kotlinx.coroutines.flow.flow {
+                emit(stalePrefs)
+                staleFlowGate.await()
+                emit(stalePrefs)
+            }
+
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                val updated = transform(prefsFlow.value)
+                prefsFlow.value = updated
+                return updated
+            }
+        }
+        val repo = SettingsRepository(slowDataStore, gate)
+
+        val collected = mutableListOf<AppSettings>()
+        val collector = launch(Dispatchers.Default) {
+            repo.settingsFlow.collect { settings ->
+                collected.add(settings)
+            }
+        }
+        // Wait for initial hydration (offline = false).
+        while (collected.isEmpty()) kotlinx.coroutines.delay(5)
+        assertFalse(gate.isOffline())
+
+        // Toggle offline mode ON and complete persistence.
+        repo.setOfflineMode(true)
+        assertTrue(gate.isOffline())
+
+        // Release a delayed stale emission carrying offline = false after persistence completed.
+        staleFlowGate.complete(Unit)
+        while (collected.size < 2) kotlinx.coroutines.delay(5)
+        collector.cancelAndJoin()
+
+        assertTrue("Delayed stale emission must never reopen OfflineModeGate", gate.isOffline())
     }
 
     @Test

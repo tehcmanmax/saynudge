@@ -2,7 +2,12 @@ package dev.tehcmanmax.saynudge.ai
 
 import dev.tehcmanmax.saynudge.domain.NaturalDateParser
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -86,7 +91,16 @@ class OpenAiCompatibleTranscriptionEngine(
             )
         }
 
-        val llmExtraction = runCatching { requestDateExtraction(transcript, now, resetTime) }.getOrNull()
+        val llmExtraction = try {
+            requestDateExtraction(transcript, now, resetTime)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            if (!currentCoroutineContext().isActive) {
+                currentCoroutineContext().ensureActive()
+            }
+            null
+        }
         if (llmExtraction != null) {
             ExtractionJsonHelper.parsePayloadToResult(
                 jsonBody = llmExtraction,
@@ -111,7 +125,7 @@ class OpenAiCompatibleTranscriptionEngine(
     }
 
     suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val cleanKey = apiKey.trim()
             val reqBuilder = Request.Builder()
                 .url("${baseUrl.trimEnd('/')}/models")
@@ -119,16 +133,23 @@ class OpenAiCompatibleTranscriptionEngine(
             if (cleanKey.isNotBlank()) {
                 reqBuilder.header("Authorization", "Bearer $cleanKey")
             }
-            httpClient.newCall(reqBuilder.build()).execute().use { response ->
+            httpClient.executeCancellable(reqBuilder.build()) { response ->
                 if (!response.isSuccessful) {
                     throw IOException("HTTP ${response.code}: check your API key or endpoint URL.")
                 }
-                sttModel
+                Result.success(sttModel)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Throwable) {
+            if (!currentCoroutineContext().isActive) {
+                currentCoroutineContext().ensureActive()
+            }
+            Result.failure(error)
         }
     }
 
-    private fun requestAudioTranscription(audioFile: File): String {
+    private suspend fun requestAudioTranscription(audioFile: File): String {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart(
@@ -147,18 +168,18 @@ class OpenAiCompatibleTranscriptionEngine(
             requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
         }
 
-        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+        return httpClient.executeCancellable(requestBuilder.build()) { response ->
             val bodyString = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw IOException("Transcription HTTP ${response.code}: ${bodyString.take(240)}")
             }
-            return ExtractionJsonHelper.json
+            ExtractionJsonHelper.json
                 .decodeFromString(WhisperResponse.serializer(), bodyString)
                 .text
         }
     }
 
-    private fun requestDateExtraction(
+    private suspend fun requestDateExtraction(
         transcript: String,
         now: ZonedDateTime,
         resetTime: LocalTime
@@ -185,12 +206,12 @@ class OpenAiCompatibleTranscriptionEngine(
             requestBuilder.header("Authorization", "Bearer ${apiKey.trim()}")
         }
 
-        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+        return httpClient.executeCancellable(requestBuilder.build()) { response ->
             val bodyString = response.body?.string().orEmpty()
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) return@executeCancellable null
             val parsed = ExtractionJsonHelper.json
                 .decodeFromString(ChatResponse.serializer(), bodyString)
-            return parsed.choices.firstOrNull()?.message?.content
+            parsed.choices.firstOrNull()?.message?.content
         }
     }
 }
