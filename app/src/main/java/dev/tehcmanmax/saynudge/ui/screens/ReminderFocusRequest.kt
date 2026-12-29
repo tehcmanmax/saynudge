@@ -1,7 +1,10 @@
 package dev.tehcmanmax.saynudge.ui.screens
 
 import dev.tehcmanmax.saynudge.data.db.ReminderEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /**
  * How long a loaded list may miss the requested reminder before the request is dropped.
@@ -64,7 +67,14 @@ internal suspend fun runReminderFocusAction(
         ReminderFocusAction.None, ReminderFocusAction.AwaitLoad -> Unit
         is ReminderFocusAction.ScrollTo -> {
             onFocus(action)
-            scrollToIndex(action.index)
+            try {
+                scrollToIndex(action.index)
+            } catch (cancel: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw cancel
+                // User drag interrupted animateScrollToItem while the effect stayed active;
+                // consume the request so manual scrolling wins and tapping the same reminder
+                // again later can restart the effect.
+            }
             onConsumed(action.reminderId)
         }
         is ReminderFocusAction.Drop -> {

@@ -189,4 +189,21 @@ class ReminderFocusRequestTest {
         assertEquals(listOf(42L), screen.consumed)
         assertNull(screen.pending)
     }
+
+    @Test
+    fun manualDragCancellationConsumesRequestSoSameReminderCanRetrigger() = runTest {
+        val focused = mutableListOf<Long>()
+        val consumed = mutableListOf<Long>()
+        val action = ReminderFocusAction.ScrollTo(reminderId = 7L, index = 4, expandNote = true)
+
+        runReminderFocusAction(
+            action = action,
+            scrollToIndex = { throw kotlinx.coroutines.CancellationException("User drag interrupted scroll") },
+            onFocus = { focused += it.reminderId },
+            onConsumed = { consumed += it }
+        )
+
+        assertEquals(listOf(7L), focused)
+        assertEquals(listOf(7L), consumed)
+    }
 }
