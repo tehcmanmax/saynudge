@@ -331,8 +331,8 @@ class VoiceRecorderController(
 
     /**
      * Starts [record]. If the preferred VOICE_RECOGNITION source initialised but fails to enter
-     * [AudioRecord.RECORDSTATE_RECORDING] on this device, falls back to [MediaRecorder.AudioSource.MIC]
-     * while the session is still active.
+     * [AudioRecord.RECORDSTATE_RECORDING] on this device, releases it first and falls back to
+     * [MediaRecorder.AudioSource.MIC] while the session is still active.
      */
     @SuppressLint("MissingPermission")
     private fun startOrFallbackToMic(record: AudioRecord, bufferBytes: Int): AudioRecord? {
@@ -340,23 +340,39 @@ class VoiceRecorderController(
         if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) return record
         if (record.audioSource == MediaRecorder.AudioSource.MIC || !_isRecording.value) return null
 
-        val fallback = createAudioRecord(bufferBytes, intArrayOf(MediaRecorder.AudioSource.MIC))
-            ?: return null
-        val swapped = synchronized(recorderLock) {
+        // Release the failed VOICE_RECOGNITION instance first so single-capture HALs allow MIC.
+        val releasedFirst = synchronized(recorderLock) {
             if (_isRecording.value && activeAudioRecord === record) {
-                activeAudioRecord = fallback
+                activeAudioRecord = null
                 true
             } else {
                 false
             }
         }
-        if (!swapped) {
+        if (!releasedFirst) return null
+        runCatching { record.release() }
+
+        val fallback = createAudioRecord(bufferBytes, intArrayOf(MediaRecorder.AudioSource.MIC))
+            ?: return null
+        val started = synchronized(recorderLock) {
+            if (!_isRecording.value || activeAudioRecord != null) {
+                false
+            } else {
+                activeAudioRecord = fallback
+                runCatching { fallback.startRecording() }
+                if (fallback.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    true
+                } else {
+                    activeAudioRecord = null
+                    false
+                }
+            }
+        }
+        if (!started) {
             runCatching { fallback.release() }
             return null
         }
-        runCatching { record.release() }
-        runCatching { fallback.startRecording() }
-        return if (fallback.recordingState == AudioRecord.RECORDSTATE_RECORDING) fallback else null
+        return fallback
     }
 
     /**

@@ -48,7 +48,7 @@ class HighPassFilterTest {
 
     @Test
     fun cutoffFrequencyAttenuatesByAboutThreeDecibels() {
-        val gain = gainDb(HighPassFilter.DEFAULT_CUTOFF_HZ)
+        val gain = gainDb(80.0)
         assertEquals(-3.01, gain, 0.25)
     }
 
