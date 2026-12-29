@@ -3,7 +3,10 @@ package dev.tehcmanmax.saynudge.ui.screens
 import android.content.ClipData
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,10 +93,12 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val EDIT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
+private const val FOCUS_HIGHLIGHT_DURATION_MS = 2_000L
 internal const val CLEAR_ALL_BUTTON_LABEL = "Clear All"
 internal const val SHARE_AUDIO_AND_TEXT_CONTENT_DESCRIPTION = "Share audio and text"
 internal const val EXPORT_ICS_CONTENT_DESCRIPTION = "Export .ics"
@@ -156,6 +163,31 @@ internal fun shouldShowClearAllAction(reminders: List<ReminderEntity>): Boolean 
 internal fun clearAllButtonContentColor(palette: SaynudgePalette): Color =
     palette.accent
 
+/**
+ * Computes the exact [LazyColumn] item index for [targetId] given the sectioned reminder lists,
+ * accounting for the "Today" and "Upcoming" section headers rendered above each non-empty section.
+ * Returns null if [targetId] is not present in either section.
+ */
+internal fun findReminderListIndex(
+    todayItems: List<ReminderEntity>,
+    upcomingItems: List<ReminderEntity>,
+    targetId: Long
+): Int? {
+    var offset = 0
+    if (todayItems.isNotEmpty()) {
+        offset += 1 // "section_today" header
+        val todayIndex = todayItems.indexOfFirst { it.id == targetId }
+        if (todayIndex >= 0) return offset + todayIndex
+        offset += todayItems.size
+    }
+    if (upcomingItems.isNotEmpty()) {
+        offset += 1 // "section_upcoming" header
+        val upcomingIndex = upcomingItems.indexOfFirst { it.id == targetId }
+        if (upcomingIndex >= 0) return offset + upcomingIndex
+    }
+    return null
+}
+
 @Composable
 fun RemindersScreen(
     reminders: List<ReminderEntity>,
@@ -170,12 +202,42 @@ fun RemindersScreen(
     onMoveToBin: (Long) -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
-    onDeleteForever: (Long) -> Unit = {}
+    onDeleteForever: (Long) -> Unit = {},
+    remindersLoaded: Boolean = true,
+    focusReminderId: Long? = null,
+    onFocusReminderConsumed: (Long) -> Unit = {}
 ) {
     val palette = SaynudgeThemeDefaults.palette
     val sections = sectionReminders(reminders, sortOrder, todaySectionEndMillis(resetTime))
     val todayItems = sections.today
     val upcomingItems = sections.upcoming
+    val listState = rememberLazyListState()
+    val currentOnFocusReminderConsumed by rememberUpdatedState(onFocusReminderConsumed)
+    var highlightedReminderId by remember { mutableStateOf<Long?>(null) }
+    var highlightNonce by remember { mutableStateOf(0) }
+    var expandedNoteIds by remember { mutableStateOf(emptySet<Long>()) }
+
+    // A list update restarts this effect mid-scroll. That cancels the old scroll without
+    // consuming the request, so the new run scrolls to the reminder's updated position.
+    LaunchedEffect(focusReminderId, remindersLoaded, todayItems, upcomingItems) {
+        runReminderFocusAction(
+            action = resolveReminderFocusAction(focusReminderId, remindersLoaded, todayItems, upcomingItems),
+            scrollToIndex = { listState.animateScrollToItem(it) },
+            onFocus = { target ->
+                if (target.expandNote) expandedNoteIds = expandedNoteIds + target.reminderId
+                highlightedReminderId = target.reminderId
+                highlightNonce++
+            },
+            onConsumed = { currentOnFocusReminderConsumed(it) }
+        )
+    }
+
+    LaunchedEffect(highlightedReminderId, highlightNonce) {
+        if (highlightedReminderId != null) {
+            delay(FOCUS_HIGHLIGHT_DURATION_MS)
+            highlightedReminderId = null
+        }
+    }
 
     Column(
         modifier = modifier
@@ -253,27 +315,39 @@ fun RemindersScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val reminderCardItem: @Composable androidx.compose.foundation.lazy.LazyItemScope.(ReminderEntity) -> Unit = { reminder ->
+                    ActiveReminderCard(
+                        reminder = reminder,
+                        isPlaying = playingReminderId == reminder.id,
+                        isHighlighted = highlightedReminderId == reminder.id,
+                        isFullNoteExpanded = reminder.id in expandedNoteIds,
+                        onToggleFullNote = {
+                            expandedNoteIds = if (reminder.id in expandedNoteIds) {
+                                expandedNoteIds - reminder.id
+                            } else {
+                                expandedNoteIds + reminder.id
+                            }
+                        },
+                        onPlayToggle = { onPlayToggle(reminder) },
+                        onEdit = { onEdit(reminder) },
+                        onShareReminder = { onShareReminder(reminder) },
+                        onShareIcs = { onShareIcs(reminder) },
+                        onComplete = { onMoveToBin(reminder.id) },
+                        onDeleteForever = { onDeleteForever(reminder.id) },
+                        modifier = Modifier.animateItem()
+                    )
+                }
+
                 if (todayItems.isNotEmpty()) {
                     item(key = "section_today") {
                         SectionLabel(title = "Today (${todayItems.size})")
                     }
-                    items(todayItems, key = { it.id }) { reminder ->
-                        ActiveReminderCard(
-                            reminder = reminder,
-                            isPlaying = playingReminderId == reminder.id,
-                            onPlayToggle = { onPlayToggle(reminder) },
-                            onEdit = { onEdit(reminder) },
-                            onShareReminder = { onShareReminder(reminder) },
-                            onShareIcs = { onShareIcs(reminder) },
-                            onComplete = { onMoveToBin(reminder.id) },
-                            onDeleteForever = { onDeleteForever(reminder.id) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
+                    items(todayItems, key = { it.id }, itemContent = reminderCardItem)
                 }
 
                 if (upcomingItems.isNotEmpty()) {
@@ -281,19 +355,7 @@ fun RemindersScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         SectionLabel(title = "Upcoming (${upcomingItems.size})")
                     }
-                    items(upcomingItems, key = { it.id }) { reminder ->
-                        ActiveReminderCard(
-                            reminder = reminder,
-                            isPlaying = playingReminderId == reminder.id,
-                            onPlayToggle = { onPlayToggle(reminder) },
-                            onEdit = { onEdit(reminder) },
-                            onShareReminder = { onShareReminder(reminder) },
-                            onShareIcs = { onShareIcs(reminder) },
-                            onComplete = { onMoveToBin(reminder.id) },
-                            onDeleteForever = { onDeleteForever(reminder.id) },
-                            modifier = Modifier.animateItem()
-                        )
-                    }
+                    items(upcomingItems, key = { it.id }, itemContent = reminderCardItem)
                 }
             }
         }
@@ -358,6 +420,9 @@ private fun SectionLabel(title: String) {
 private fun ActiveReminderCard(
     reminder: ReminderEntity,
     isPlaying: Boolean,
+    isHighlighted: Boolean,
+    isFullNoteExpanded: Boolean,
+    onToggleFullNote: () -> Unit,
     onPlayToggle: () -> Unit,
     onEdit: () -> Unit,
     onShareReminder: () -> Unit,
@@ -370,7 +435,16 @@ private fun ActiveReminderCard(
     val copyTranscript = rememberCopyTranscriptAction()
     val timingText = formatCompactReminderTiming(reminder)
     val fullNote = fullNoteTextOrNull(reminder)
-    var showFullNote by remember(reminder.id) { mutableStateOf(false) }
+    val borderColor by animateColorAsState(
+        targetValue = if (isHighlighted) palette.accent else palette.border.copy(alpha = 0.65f),
+        animationSpec = tween(durationMillis = 300),
+        label = "reminderCardBorderColor"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isHighlighted) 2.dp else 1.dp,
+        animationSpec = tween(durationMillis = 300),
+        label = "reminderCardBorderWidth"
+    )
 
     // Swipe right-to-left archives, left-to-right deletes forever (see SwipeActionCard).
     SwipeActionCard(
@@ -386,13 +460,14 @@ private fun ActiveReminderCard(
             shape = CARD_SHAPE,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, palette.border.copy(alpha = 0.65f), CARD_SHAPE)
+                .border(borderWidth, borderColor, CARD_SHAPE)
                 .clip(CARD_SHAPE)
                 // Tap the card to read the whole note inline; tap again to fold it.
                 .clickable(
                     enabled = fullNote != null,
-                    onClickLabel = if (showFullNote) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL
-                ) { showFullNote = !showFullNote }
+                    onClickLabel = if (isFullNoteExpanded) HIDE_FULL_NOTE_LABEL else SHOW_FULL_NOTE_LABEL,
+                    onClick = onToggleFullNote
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -412,7 +487,7 @@ private fun ActiveReminderCard(
 
                     if (fullNote != null) {
                         Icon(
-                            imageVector = if (showFullNote) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            imageVector = if (isFullNoteExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = null,
                             tint = palette.textSecondary,
                             modifier = Modifier
@@ -437,7 +512,7 @@ private fun ActiveReminderCard(
                     }
                 }
 
-                if (showFullNote && fullNote != null) {
+                if (isFullNoteExpanded && fullNote != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Column(
                         modifier = Modifier
