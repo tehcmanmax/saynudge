@@ -37,7 +37,9 @@ data class OfflineModelDownloadState(
 
 data class LocalSttResult(
     val transcript: String,
-    val engineLabel: String
+    val engineLabel: String,
+    /** The model's VAD found no speech, so [transcript] is empty on purpose and nothing was decoded. */
+    val noSpeech: Boolean = false
 )
 
 /**
@@ -265,16 +267,17 @@ class VoskModelManager internal constructor(
 
             unloadJob?.cancel()
             try {
-                val transcript = sherpaEngine.transcribeWav(
+                val engineLabel = "Offline ${optionToUse.shortEngineLabel}"
+                val activeJob = coroutineContext[kotlinx.coroutines.Job]
+                when (val transcript = sherpaEngine.transcribeWav(
                     modelDir = modelDirectory(optionToUse),
                     option = optionToUse,
-                    wavFile = wavFile
-                )
-                transcript?.let {
-                    LocalSttResult(
-                        transcript = it,
-                        engineLabel = "Offline ${optionToUse.shortEngineLabel}"
-                    )
+                    wavFile = wavFile,
+                    isCancelled = { activeJob?.isActive == false }
+                )) {
+                    is OfflineTranscript.Text -> LocalSttResult(transcript.text, engineLabel)
+                    OfflineTranscript.NoSpeech -> LocalSttResult("", engineLabel, noSpeech = true)
+                    null -> null
                 }
             } finally {
                 scheduleIdleUnload()
