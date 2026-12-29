@@ -15,6 +15,7 @@ import android.speech.SpeechRecognizer
 import dev.tehcmanmax.saynudge.domain.NaturalDateParser
 import dev.tehcmanmax.saynudge.domain.OfflineModelOption
 import dev.tehcmanmax.saynudge.domain.TranscriptionResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -108,9 +109,13 @@ class OnDeviceOfflineEngine(
         }
 
         // 1. Local self-contained offline model (Sherpa-ONNX Parakeet/Whisper/Moonshine/SenseVoice or Vosk)
-        val localResult = runCatching {
+        val localResult = try {
             voskModelManager.transcribeWav(audioFile, preferredVoskModelId)
-        }.getOrNull()?.let { it.copy(transcript = transcriptCleaner(it.transcript)) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }?.let { it.copy(transcript = transcriptCleaner(it.transcript)) }
 
         if (localResult != null && localResult.transcript.isNotBlank()) {
             val parsed = NaturalDateParser.parse(localResult.transcript, now, resetTime)

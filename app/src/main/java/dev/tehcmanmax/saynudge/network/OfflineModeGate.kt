@@ -17,7 +17,7 @@ class OfflineModeBlockedException(
  * Process-wide synchronous privacy gate mirrored from DataStore.
  * Checked at the lowest HTTP layer by [OfflineGuardInterceptor] before any socket or DNS call occurs.
  */
-class OfflineModeGate(initialOffline: Boolean = false) {
+class OfflineModeGate(initialOffline: Boolean = true) {
     private val offline = AtomicBoolean(initialOffline)
     private val blockedRequests = AtomicInteger(0)
 

@@ -7,6 +7,7 @@ import dev.tehcmanmax.saynudge.domain.stripTrailingNudge
 import dev.tehcmanmax.saynudge.domain.withLowercaseMeridiem
 import dev.tehcmanmax.saynudge.network.OfflineModeBlockedException
 import dev.tehcmanmax.saynudge.network.OfflineModeGate
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.ZonedDateTime
@@ -40,7 +41,6 @@ class TranscriptionRouter(
         now: ZonedDateTime,
         stripTrailingKeyword: Boolean
     ): TranscriptionResult {
-        offlineModeGate.setOffline(settings.offlineMode)
         if (offlineEngine is OnDeviceOfflineEngine) {
             offlineEngine.preferredVoskModelId = settings.offlineVoskModelId
             offlineEngine.useParakeetype = settings.useParakeetype
@@ -53,7 +53,7 @@ class TranscriptionRouter(
                 engine.transcribeAndParse(audioFile, now, resetTime)
             }
 
-        if (settings.offlineMode || settings.aiProvider == AiProviderType.OFFLINE_ONLY) {
+        if (settings.offlineMode || offlineModeGate.isOffline() || settings.aiProvider == AiProviderType.OFFLINE_ONLY) {
             return transcribeWith(offlineEngine)
         }
 
@@ -64,6 +64,8 @@ class TranscriptionRouter(
 
         return try {
             transcribeWith(onlineEngine)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (blocked: OfflineModeBlockedException) {
             transcribeWith(offlineEngine)
         } catch (error: Exception) {
@@ -75,10 +77,9 @@ class TranscriptionRouter(
     }
 
     suspend fun testOnlineProvider(settings: AppSettings): Result<String> {
-        if (settings.offlineMode) {
+        if (settings.offlineMode || offlineModeGate.isOffline()) {
             return Result.failure(IllegalStateException("Turn OFF Offline Mode first to test cloud AI keys."))
         }
-        offlineModeGate.setOffline(false)
         return when (settings.aiProvider) {
             AiProviderType.GROQ_FREE -> {
                 if (settings.groqApiKey.isBlank()) {

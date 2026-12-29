@@ -258,7 +258,7 @@ class VoiceEditCoordinatorTest {
 
         try {
             server.enqueue(MockResponse().setBody("should never be hit"))
-            val gate = OfflineModeGate(initialOffline = false)
+            val gate = OfflineModeGate(initialOffline = true)
             val httpClient = OkHttpClient.Builder()
                 .addInterceptor(OfflineGuardInterceptor(gate))
                 .build()
