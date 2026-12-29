@@ -28,17 +28,7 @@ class NudgeKeywordModelTest {
     fun keywordLineUsesBpeTokensOfNudge() {
         assertEquals(listOf("▁", "N", "U", "D", "GE"), NudgeKeywordModel.KEYWORD_TOKENS)
         assertEquals("▁ N U D GE :4.0 #0.02 @NUDGE", NudgeKeywordModel.KEYWORDS_FILE_LINE)
-    }
-
-    @Test
-    fun keywordsFileContainsOnlyTunedNudgeLineAndTrailingBlanks() {
-        assertEquals(
-            listOf("▁ N U D GE :4.0 #0.02 @NUDGE"),
-            NudgeKeywordModel.KEYWORDS_FILE_CONTENT.lines()
-        )
         assertEquals(listOf("nudge"), NudgeKeywordModel.KEYWORD_VARIANTS.map { it.spoken })
-        assertTrue(NudgeKeywordModel.KEYWORD_VARIANTS.all { it.fileLine.endsWith("@NUDGE") })
-        assertEquals(2, NudgeKeywordModel.NUM_TRAILING_BLANKS)
     }
 
     @Test

@@ -57,7 +57,8 @@ object NudgeKeywordModel {
     /**
      * Keyword entries written to [KEYWORDS_FILE], each as its exact bpe.model encoding.
      * Soundalike lines ("notch", "nodge", "nadge") were removed after offline evaluation showed
-     * they caused 74% of false stops while slightly reducing recall on "nudge".
+     * they caused over half of false stops while slightly reducing recall on "nudge"; combining
+     * their removal with [NUM_TRAILING_BLANKS] = 2 cut false stops by ~76% overall.
      */
     val KEYWORD_VARIANTS: List<KeywordVariant> = listOf(
         KeywordVariant("nudge", KEYWORD_TOKENS, KEYWORD_BOOST, KEYWORD_THRESHOLD)
