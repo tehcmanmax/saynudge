@@ -49,16 +49,18 @@ object NudgeKeywordModel {
 
     /**
      * Trailing blank frames required after the final token before firing a hit.
-     * Setting this to 2 cuts false triggers on prefix words ("nudged") and mid-sentence speech
-     * while adding ~40 ms to trigger latency (well within NudgeStopDecider's 900 ms lag bound).
+     * Setting this to 2 cuts raw false triggers by a further ~31% (135.6 -> 93.3 FT/h) and trims
+     * mid-sentence false stops while adding ~40 ms to trigger latency (within NudgeStopDecider's
+     * 900 ms lag bound).
      */
     const val NUM_TRAILING_BLANKS = 2
 
     /**
      * Keyword entries written to [KEYWORDS_FILE], each as its exact bpe.model encoding.
      * Soundalike lines ("notch", "nodge", "nadge") were removed after offline evaluation showed
-     * they caused over half of false stops while slightly reducing recall on "nudge"; combining
-     * their removal with [NUM_TRAILING_BLANKS] = 2 cut false stops by ~76% overall.
+     * they caused over half of false stops while slightly reducing recall on "nudge"; together
+     * with [NUM_TRAILING_BLANKS] = 2, false stops drop by ~53% on long-tail negatives (and ~76%
+     * under the suite's 1.0 s trailing-silence assumption).
      */
     val KEYWORD_VARIANTS: List<KeywordVariant> = listOf(
         KeywordVariant("nudge", KEYWORD_TOKENS, KEYWORD_BOOST, KEYWORD_THRESHOLD)
