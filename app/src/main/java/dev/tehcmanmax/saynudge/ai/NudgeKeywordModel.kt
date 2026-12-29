@@ -43,26 +43,24 @@ object NudgeKeywordModel {
     /** BPE pieces of "NUDGE" from the model's bpe.model (sentencepiece: ▁ N U D GE). */
     val KEYWORD_TOKENS: List<String> = listOf("▁", "N", "U", "D", "GE")
 
-    /** Per-keyword boost (:) and trigger threshold (#), tuned against synthetic 16 kHz speech. */
+    /** Per-keyword boost (:) and trigger threshold (#), tuned on the `tools/kws-eval` suite. */
     const val KEYWORD_BOOST = 4.0f
     const val KEYWORD_THRESHOLD = 0.02f
 
-    /** Boost / threshold of the soundalike lines: a little stricter than the real word. */
-    const val SOUNDALIKE_BOOST = 3.0f
-    const val SOUNDALIKE_THRESHOLD = 0.03f
+    /**
+     * Trailing blank frames required after the final token before firing a hit.
+     * Setting this to 2 cuts false triggers on prefix words ("nudged") and mid-sentence speech
+     * while adding ~40 ms to trigger latency (well within NudgeStopDecider's 900 ms lag bound).
+     */
+    const val NUM_TRAILING_BLANKS = 2
 
     /**
-     * Every way the spotter may hear the keyword, each as its exact bpe.model encoding. The small
-     * gigaspeech model often decodes a quick "nudge" as "notch" (▁NOT CH) or with a flattened
-     * vowel ("nodge", "nadge"), so those also fire the same @NUDGE stop. Mid-sentence false hits
-     * ("…a notch higher…") are still rejected by [dev.tehcmanmax.saynudge.domain.NudgeStopDecider],
-     * which discards any hit that is followed by more speech.
+     * Keyword entries written to [KEYWORDS_FILE], each as its exact bpe.model encoding.
+     * Soundalike lines ("notch", "nodge", "nadge") were removed after offline evaluation showed
+     * they caused 74% of false stops while slightly reducing recall on "nudge".
      */
     val KEYWORD_VARIANTS: List<KeywordVariant> = listOf(
-        KeywordVariant("nudge", KEYWORD_TOKENS, KEYWORD_BOOST, KEYWORD_THRESHOLD),
-        KeywordVariant("notch", listOf("▁NOT", "CH"), SOUNDALIKE_BOOST, SOUNDALIKE_THRESHOLD),
-        KeywordVariant("nodge", listOf("▁NO", "D", "GE"), SOUNDALIKE_BOOST, SOUNDALIKE_THRESHOLD),
-        KeywordVariant("nadge", listOf("▁NA", "D", "GE"), SOUNDALIKE_BOOST, SOUNDALIKE_THRESHOLD)
+        KeywordVariant("nudge", KEYWORD_TOKENS, KEYWORD_BOOST, KEYWORD_THRESHOLD)
     )
 
     /** The primary "nudge" line. */

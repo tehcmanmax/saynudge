@@ -109,7 +109,7 @@ class BundledNudgeKeywordModelTest {
         assertEquals(BundledKeywordModelStatus.READY, NudgeKeywordModel.checkBundledModel(fake(goodTokens, "$line\n")))
         assertEquals(
             BundledKeywordModelStatus.KEYWORDS_MISMATCH,
-            NudgeKeywordModel.checkBundledModel(fake(goodTokens, NudgeKeywordModel.KEYWORDS_FILE_LINE))
+            NudgeKeywordModel.checkBundledModel(fake(goodTokens, "$line\n▁NOT CH :3.0 #0.03 @NUDGE"))
         )
         assertEquals(
             BundledKeywordModelStatus.UNSUPPORTED_TOKENS,

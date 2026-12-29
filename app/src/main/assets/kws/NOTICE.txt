@@ -21,7 +21,6 @@ The following files are unmodified copies of files from that archive:
   fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53     5006  tokens.txt
 
 nudge_keywords.txt is not part of the archive: it is Saynudge's own keyword
-definition ("NUDGE" as BPE tokens, boost 4.0, threshold 0.02, plus the soundalikes
-"notch", "nodge" and "nadge" at boost 3.0, threshold 0.03), part of Saynudge
+definition ("NUDGE" as BPE tokens, boost 4.0, threshold 0.02), part of Saynudge
 (GPL-3.0-or-later). Saynudge as a whole is distributed under GPL-3.0-or-later, which is
 compatible with including these Apache-2.0 files.
