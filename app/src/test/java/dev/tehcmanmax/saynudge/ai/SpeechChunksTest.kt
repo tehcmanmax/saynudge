@@ -1,11 +1,12 @@
 package dev.tehcmanmax.saynudge.ai
 
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.MAX_CHUNK_SAMPLES
-import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.QUIET_WINDOW_SAMPLES
+import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.MIN_TAIL_SAMPLES
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.SPLIT_SEARCH_SAMPLES
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.groupRanges
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.joinChunkTexts
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.keepRanges
+import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.mergePaddedRanges
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.speechChunks
 import dev.tehcmanmax.saynudge.ai.SherpaOnnxRecognizerEngine.Companion.splitAtQuietest
 import org.junit.Assert.assertArrayEquals
@@ -105,17 +106,25 @@ class SpeechChunksTest {
     }
 
     @Test
-    fun `a pause outside the search window is ignored`() {
-        val gap = 5 * rate until 5 * rate + 2 * QUIET_WINDOW_SAMPLES
-        val samples = clip(30, gap)
-        val first = splitAtQuietest(samples, samples.indices).first()
-        assertTrue(first.last + 1 > MAX_CHUNK_SAMPLES - SPLIT_SEARCH_SAMPLES)
+    fun `segment slightly over 25 seconds ending in silence leaves no tiny silent tail chunk`() {
+        // 24.844 s of speech + 0.25 s trailing silence = 25.094 s padded range.
+        // Without a minimum tail guard, the cut lands inside the trailing silence and sends
+        // a pure-silence scrap to Whisper, which hallucinates "[ Silence ]".
+        val speechEnd = 24 * rate + 13_504 // 24.844 s
+        val samples = clip(26, speechEnd until 26 * rate)
+        val chunks = speechChunks(samples, listOf(0 until speechEnd), pad)
+        assertEquals(2, chunks.size)
+        chunks.forEach { chunk ->
+            assertTrue("chunk length ${chunk.size} exceeds limit", chunk.size <= MAX_CHUNK_SAMPLES)
+            assertTrue("chunk tail ${chunk.size} is too short", chunk.size >= MIN_TAIL_SAMPLES)
+            assertTrue("chunk must contain actual speech energy", chunk.any { it != 0f })
+        }
     }
 
     @Test
-    fun `segment within the limit is left whole`() {
-        val samples = clip(30)
-        assertEquals(listOf(0..MAX_CHUNK_SAMPLES - 1), splitAtQuietest(samples, 0..MAX_CHUNK_SAMPLES - 1))
+    fun `empty ranges in mergePaddedRanges are ignored`() {
+        val merged = mergePaddedRanges(10 * rate, listOf(5 * rate until 5 * rate), pad)
+        assertTrue(merged.isEmpty())
     }
 
     @Test

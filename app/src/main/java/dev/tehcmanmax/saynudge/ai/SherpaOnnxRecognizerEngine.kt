@@ -91,14 +91,24 @@ class SherpaOnnxRecognizerEngine internal constructor(
         /** An over-long stretch of speech is cut at its quietest point within the last 5 s. */
         internal const val SPLIT_SEARCH_SAMPLES = 5 * SAMPLE_RATE_HZ
 
+        /** Minimum tail left after a forced cut so trailing padding is never decoded alone. */
+        internal const val MIN_TAIL_SAMPLES = 2 * SAMPLE_RATE_HZ
+
         /** Loudness is measured over 0.1 s windows, so a cut lands in a pause, not inside a word. */
         internal const val QUIET_WINDOW_SAMPLES = SAMPLE_RATE_HZ / 10
         private const val QUIET_STEP_SAMPLES = SAMPLE_RATE_HZ / 100
+
+        /** Peak target used to retry VAD when quiet speech is missed on the first pass. */
+        private const val VAD_NORMALIZE_TARGET_PEAK = 0.5f
+
+        /** Below this peak (~-80 dBFS), audio is digital silence and must not be amplified. */
+        private const val VAD_MIN_NORMALIZE_PEAK = 1e-4f
 
         /** Widens each range by [pad], clamps it to `0 until size`, and merges overlaps. */
         internal fun mergePaddedRanges(size: Int, ranges: List<IntRange>, pad: Int): List<IntRange> {
             val merged = mutableListOf<IntRange>()
             for (r in ranges.sortedBy { it.first }) {
+                if (r.isEmpty()) continue
                 val start = (r.first - pad).coerceAtLeast(0)
                 val end = (r.last + pad).coerceAtMost(size - 1)
                 if (start > end) continue
@@ -115,19 +125,23 @@ class SherpaOnnxRecognizerEngine internal constructor(
         /**
          * Cuts [range] into pieces of at most [maxLen] samples. Each cut goes in the middle of
          * the quietest [window]-long stretch within the last [searchLen] samples before the
-         * limit, so the cut usually falls between words.
+         * limit, leaving at least [minTail] samples so a segment slightly over [maxLen] does
+         * not cut inside trailing silence and leave a tiny scrap for the decoder.
          */
         internal fun splitAtQuietest(
             samples: FloatArray,
             range: IntRange,
             maxLen: Int = MAX_CHUNK_SAMPLES,
             searchLen: Int = SPLIT_SEARCH_SAMPLES,
-            window: Int = QUIET_WINDOW_SAMPLES
+            window: Int = QUIET_WINDOW_SAMPLES,
+            minTail: Int = MIN_TAIL_SAMPLES
         ): List<IntRange> {
             val pieces = mutableListOf<IntRange>()
             var start = range.first
+            val effectiveMinTail = minOf(minTail, maxLen / 4)
             while (range.last - start + 1 > maxLen) {
-                val limit = start + maxLen
+                val maxEnd = minOf(start + maxLen, range.last + 1 - effectiveMinTail)
+                val limit = if (maxEnd > start) maxEnd else start + maxLen
                 val cut = quietestCut(samples, maxOf(start + 1, limit - searchLen), limit, window)
                 pieces += start until cut
                 start = cut
@@ -177,6 +191,34 @@ class SherpaOnnxRecognizerEngine internal constructor(
         }
 
         /**
+         * Range groups to decode, one group per decoder stream. When [speech] is non-null, any
+         * split piece that contains only padding (no overlap with an unpadded VAD segment) is
+         * dropped so silence-only scraps never reach the decoder.
+         */
+        internal fun speechChunkRanges(
+            samples: FloatArray,
+            speech: List<IntRange>?,
+            pad: Int = VAD_PAD_SAMPLES,
+            maxLen: Int = MAX_CHUNK_SAMPLES
+        ): List<List<IntRange>> {
+            if (samples.isEmpty()) return emptyList()
+            val kept = if (speech == null) {
+                listOf(samples.indices)
+            } else {
+                mergePaddedRanges(samples.size, speech, pad)
+            }
+            val rawPieces = kept.flatMap { splitAtQuietest(samples, it, maxLen) }
+            val pieces = if (speech == null) {
+                rawPieces
+            } else {
+                rawPieces.filter { piece ->
+                    speech.any { s -> !s.isEmpty() && s.first <= piece.last && piece.first <= s.last }
+                }
+            }
+            return groupRanges(pieces, maxLen)
+        }
+
+        /**
          * Audio to decode, one array per decoder stream. [speech] is what VAD found (null when
          * VAD is unavailable, so the whole clip counts as speech); an empty [speech] gives no
          * chunks. Speech within [maxLen] comes back as a single chunk, exactly what
@@ -187,16 +229,8 @@ class SherpaOnnxRecognizerEngine internal constructor(
             speech: List<IntRange>?,
             pad: Int = VAD_PAD_SAMPLES,
             maxLen: Int = MAX_CHUNK_SAMPLES
-        ): List<FloatArray> {
-            if (samples.isEmpty()) return emptyList()
-            val kept = if (speech == null) {
-                listOf(samples.indices)
-            } else {
-                mergePaddedRanges(samples.size, speech, pad)
-            }
-            val pieces = kept.flatMap { splitAtQuietest(samples, it, maxLen) }
-            return groupRanges(pieces, maxLen).map { keepRanges(samples, it, pad = 0) }
-        }
+        ): List<FloatArray> =
+            speechChunkRanges(samples, speech, pad, maxLen).map { keepRanges(samples, it, pad = 0) }
 
         /** Joins the cleaned text of each chunk with single spaces; null when every chunk is blank. */
         internal fun joinChunkTexts(texts: List<String?>): String? =
@@ -372,17 +406,29 @@ class SherpaOnnxRecognizerEngine internal constructor(
      * unusable or the model heard nothing, and [OfflineTranscript.NoSpeech] when VAD found no
      * speech at all.
      */
-    fun transcribeWav(modelDir: File, option: OfflineModelOption, wavFile: File): OfflineTranscript? {
+    fun transcribeWav(
+        modelDir: File,
+        option: OfflineModelOption,
+        wavFile: File,
+        isCancelled: () -> Boolean = { false }
+    ): OfflineTranscript? {
         if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_BYTES) return null
         val samples = readWavPcm16ToFloatArray(wavFile)
         if (samples.isEmpty()) return null
-        val chunks = speechChunks(samples, detectSpeechOrNull(samples))
-        if (chunks.isEmpty()) return OfflineTranscript.NoSpeech
+        val chunkGroups = speechChunkRanges(samples, detectSpeechOrNull(samples))
+        if (chunkGroups.isEmpty()) return OfflineTranscript.NoSpeech
 
         val texts = synchronized(decodeLock) {
+            if (isCancelled()) throw kotlinx.coroutines.CancellationException("Offline transcription cancelled")
             val recognizer = acquireRecognizerLocked(modelDir, option) ?: return null
             try {
-                chunks.map { chunk -> cleanNeuralTranscript(recognizer.decode(chunk, SAMPLE_RATE_HZ)) }
+                chunkGroups.map { group ->
+                    if (isCancelled()) {
+                        throw kotlinx.coroutines.CancellationException("Offline transcription cancelled")
+                    }
+                    val chunk = keepRanges(samples, group, pad = 0)
+                    cleanNeuralTranscript(recognizer.decode(chunk, SAMPLE_RATE_HZ))
+                }
             } finally {
                 finishDecode(recognizer)
             }
@@ -392,12 +438,27 @@ class SherpaOnnxRecognizerEngine internal constructor(
 
     /**
      * Finds speech with Silero VAD so silence and background noise between and around it are
-     * never decoded. Returns null when VAD is unavailable (no assets, or it threw), which makes
-     * the caller decode the whole clip as before.
+     * never decoded. When the first pass finds nothing on quiet audio, retries once on a
+     * peak-normalised copy so quiet speech is not misclassified as silence. Returns null when
+     * VAD is unavailable (no assets, or it threw), which makes the caller decode the whole clip.
      */
     private fun detectSpeechOrNull(samples: FloatArray): List<IntRange>? {
         val am = assets ?: return null
-        return runCatching { detectSpeech(am, samples) }.getOrNull()
+        return runCatching {
+            val firstPass = detectSpeech(am, samples)
+            if (firstPass.isNotEmpty()) return@runCatching firstPass
+            var peak = 0f
+            for (s in samples) {
+                val a = kotlin.math.abs(s)
+                if (a > peak) peak = a
+            }
+            if (peak < VAD_MIN_NORMALIZE_PEAK || peak >= VAD_NORMALIZE_TARGET_PEAK) {
+                return@runCatching firstPass
+            }
+            val gain = VAD_NORMALIZE_TARGET_PEAK / peak
+            val normalized = FloatArray(samples.size) { i -> (samples[i] * gain).coerceIn(-1f, 1f) }
+            detectSpeech(am, normalized)
+        }.getOrNull()
     }
 
     private fun detectSpeech(am: AssetManager, samples: FloatArray): List<IntRange> {
@@ -408,7 +469,7 @@ class SherpaOnnxRecognizerEngine internal constructor(
                     model = VAD_MODEL_ASSET,
                     threshold = 0.5f,
                     minSilenceDuration = 0.5f,
-                    minSpeechDuration = 0.25f,
+                    minSpeechDuration = 0.15f,
                     windowSize = VAD_WINDOW,
                     maxSpeechDuration = 30f
                 ),
@@ -423,7 +484,8 @@ class SherpaOnnxRecognizerEngine internal constructor(
                 while (!vad.empty()) {
                     val segment = vad.front()
                     val start = segment.start.toInt()
-                    found += start until start + segment.samples.size
+                    val end = (start + segment.samples.size).coerceAtMost(samples.size)
+                    if (start < end) found += start until end
                     vad.pop()
                 }
             }
@@ -432,6 +494,12 @@ class SherpaOnnxRecognizerEngine internal constructor(
                 vad.acceptWaveform(samples.copyOfRange(i, i + VAD_WINDOW))
                 drain()
                 i += VAD_WINDOW
+            }
+            if (i < samples.size) {
+                val tail = FloatArray(VAD_WINDOW)
+                samples.copyInto(tail, 0, i, samples.size)
+                vad.acceptWaveform(tail)
+                drain()
             }
             vad.flush()
             drain()

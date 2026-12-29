@@ -268,10 +268,12 @@ class VoskModelManager internal constructor(
             unloadJob?.cancel()
             try {
                 val engineLabel = "Offline ${optionToUse.shortEngineLabel}"
+                val activeJob = coroutineContext[kotlinx.coroutines.Job]
                 when (val transcript = sherpaEngine.transcribeWav(
                     modelDir = modelDirectory(optionToUse),
                     option = optionToUse,
-                    wavFile = wavFile
+                    wavFile = wavFile,
+                    isCancelled = { activeJob?.isActive == false }
                 )) {
                     is OfflineTranscript.Text -> LocalSttResult(transcript.text, engineLabel)
                     OfflineTranscript.NoSpeech -> LocalSttResult("", engineLabel, noSpeech = true)
