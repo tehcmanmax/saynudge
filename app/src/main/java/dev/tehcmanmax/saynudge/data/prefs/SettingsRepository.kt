@@ -122,11 +122,21 @@ class SettingsRepository internal constructor(
 
     suspend fun setOfflineMode(enabled: Boolean) {
         offlineWriteMutex.withLock {
-            synchronized(offlineGateLock) {
-                offlineGateHydrated = true
-                offlineModeGate.setOffline(enabled)
+            if (enabled) {
+                // Fail closed immediately so no outbound request slips through while saving.
+                synchronized(offlineGateLock) {
+                    offlineGateHydrated = true
+                    offlineModeGate.setOffline(true)
+                }
+                dataStore.edit { it[Keys.OFFLINE_MODE] = true }
+            } else {
+                // Only open the gate after disabling offline mode persists cleanly.
+                dataStore.edit { it[Keys.OFFLINE_MODE] = false }
+                synchronized(offlineGateLock) {
+                    offlineGateHydrated = true
+                    offlineModeGate.setOffline(false)
+                }
             }
-            dataStore.edit { it[Keys.OFFLINE_MODE] = enabled }
         }
     }
 

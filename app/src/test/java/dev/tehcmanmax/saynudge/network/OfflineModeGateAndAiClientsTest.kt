@@ -480,14 +480,16 @@ class OfflineModeGateAndAiClientsTest {
         }
         val repo = SettingsRepository(slowDataStore, gate)
 
-        val collected = mutableListOf<AppSettings>()
+        val collected = java.util.Collections.synchronizedList(mutableListOf<AppSettings>())
         val collector = launch(Dispatchers.Default) {
             repo.settingsFlow.collect { settings ->
                 collected.add(settings)
             }
         }
         // Wait for initial hydration (offline = false).
-        while (collected.isEmpty()) kotlinx.coroutines.delay(5)
+        kotlinx.coroutines.withTimeout(5_000) {
+            while (collected.isEmpty()) kotlinx.coroutines.delay(5)
+        }
         assertFalse(gate.isOffline())
 
         // Toggle offline mode ON and complete persistence.
@@ -496,10 +498,37 @@ class OfflineModeGateAndAiClientsTest {
 
         // Release a delayed stale emission carrying offline = false after persistence completed.
         staleFlowGate.complete(Unit)
-        while (collected.size < 2) kotlinx.coroutines.delay(5)
+        kotlinx.coroutines.withTimeout(5_000) {
+            while (collected.size < 2) kotlinx.coroutines.delay(5)
+        }
         collector.cancelAndJoin()
 
         assertTrue("Delayed stale emission must never reopen OfflineModeGate", gate.isOffline())
+    }
+
+    @Test
+    fun failedDisableOfflineModePersistenceKeepsGateClosed() = runBlocking {
+        val gate = OfflineModeGate(initialOffline = true)
+        val offlinePrefs = emptyPreferences().toMutablePreferences().apply {
+            this[androidx.datastore.preferences.core.booleanPreferencesKey("offline_mode")] = true
+        }
+        val failingDataStore = object : DataStore<Preferences> {
+            override val data = MutableStateFlow<Preferences>(offlinePrefs)
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                throw java.io.IOException("Simulated disk full")
+            }
+        }
+        val repo = SettingsRepository(failingDataStore, gate)
+
+        assertTrue(repo.currentSettings().offlineMode)
+        assertTrue(gate.isOffline())
+
+        val failure = runCatching { repo.setOfflineMode(false) }.exceptionOrNull()
+        assertTrue("Expected IOException from failing DataStore", failure is java.io.IOException)
+        assertTrue(
+            "OfflineModeGate must remain closed when disabling offline mode fails to persist",
+            gate.isOffline()
+        )
     }
 
     @Test
