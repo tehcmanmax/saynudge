@@ -108,10 +108,6 @@ class BundledNudgeKeywordModelTest {
         val line = NudgeKeywordModel.KEYWORDS_FILE_CONTENT
         assertEquals(BundledKeywordModelStatus.READY, NudgeKeywordModel.checkBundledModel(fake(goodTokens, "$line\n")))
         assertEquals(
-            BundledKeywordModelStatus.KEYWORDS_MISMATCH,
-            NudgeKeywordModel.checkBundledModel(fake(goodTokens, NudgeKeywordModel.KEYWORDS_FILE_LINE))
-        )
-        assertEquals(
             BundledKeywordModelStatus.UNSUPPORTED_TOKENS,
             NudgeKeywordModel.checkBundledModel(fake(goodTokens.lines().filterNot { it.startsWith("GE ") }.joinToString("\n"), line))
         )

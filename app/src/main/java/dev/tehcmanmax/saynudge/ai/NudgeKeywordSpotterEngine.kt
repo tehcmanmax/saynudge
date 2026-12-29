@@ -70,7 +70,7 @@ class NudgeKeywordSpotterEngine(
             keywordsFile = NudgeKeywordModel.assetPath(NudgeKeywordModel.KEYWORDS_FILE),
             keywordsScore = 1.0f,
             keywordsThreshold = 0.25f,
-            numTrailingBlanks = 1
+            numTrailingBlanks = NudgeKeywordModel.NUM_TRAILING_BLANKS
         )
         val spotter = KeywordSpotter(assetManager = assetManager, config = config)
         cachedSpotter = spotter

@@ -28,33 +28,16 @@ class NudgeKeywordModelTest {
     fun keywordLineUsesBpeTokensOfNudge() {
         assertEquals(listOf("▁", "N", "U", "D", "GE"), NudgeKeywordModel.KEYWORD_TOKENS)
         assertEquals("▁ N U D GE :4.0 #0.02 @NUDGE", NudgeKeywordModel.KEYWORDS_FILE_LINE)
-    }
-
-    @Test
-    fun notchAndOtherSoundalikesAlsoFireTheNudgeStop() {
-        // "nudge" is often heard as "notch" by the small KWS model; every soundalike reports @NUDGE.
-        assertEquals(
-            listOf(
-                "▁ N U D GE :4.0 #0.02 @NUDGE",
-                "▁NOT CH :3.0 #0.03 @NUDGE",
-                "▁NO D GE :3.0 #0.03 @NUDGE",
-                "▁NA D GE :3.0 #0.03 @NUDGE"
-            ),
-            NudgeKeywordModel.KEYWORDS_FILE_CONTENT.lines()
-        )
-        assertEquals(listOf("nudge", "notch", "nodge", "nadge"), NudgeKeywordModel.KEYWORD_VARIANTS.map { it.spoken })
-        assertTrue(NudgeKeywordModel.KEYWORD_VARIANTS.all { it.fileLine.endsWith("@NUDGE") })
+        assertEquals(listOf("nudge"), NudgeKeywordModel.KEYWORD_VARIANTS.map { it.spoken })
     }
 
     @Test
     fun keywordTokensMustAllExistInVocabulary() {
         val full = listOf(
-            "<blk> 0", "N 9", "D 11", "▁ 20", "U 28", "GE 161", "▁THE 5",
-            "▁NOT 200", "CH 201", "▁NO 202", "▁NA 203"
+            "<blk> 0", "N 9", "D 11", "▁ 20", "U 28", "GE 161", "▁THE 5"
         )
         assertTrue(NudgeKeywordModel.keywordTokensSupported(full))
         assertFalse(NudgeKeywordModel.keywordTokensSupported(full - "GE 161"))
-        assertFalse(NudgeKeywordModel.keywordTokensSupported(full - "CH 201"))
         assertFalse(NudgeKeywordModel.keywordTokensSupported(emptyList()))
         assertFalse(NudgeKeywordModel.keywordTokensSupported(listOf("garbage")))
     }
