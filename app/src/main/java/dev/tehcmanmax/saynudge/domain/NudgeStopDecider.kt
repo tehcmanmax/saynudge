@@ -67,13 +67,21 @@ class NudgeStopDecider(
          * continuous speech from raising the bar above the speaker's voice while still keeping
          * steady noise at >= 10 dB SNR below the bar.
          */
-        const val KEYWORD_SPEECH_MARGIN_DB = 6f
+        const val KEYWORD_SPEECH_MARGIN_DB = 8f
 
-        /** Window before a hit used to estimate the spoken keyword's level. */
-        const val KEYWORD_LEVEL_WINDOW_MS = 500L
+        /**
+         * Window before a hit used to estimate the spoken keyword's level. The bundled KWS model
+         * typically fires 200–760 ms after the word ends, so 1.2 s captures the spoken "nudge"
+         * even at p90+ detector lag.
+         */
+        const val KEYWORD_LEVEL_WINDOW_MS = 1_200L
 
-        /** Percentile of frames in [KEYWORD_LEVEL_WINDOW_MS] representing the keyword's level. */
-        const val KEYWORD_LEVEL_PERCENTILE = 0.80f
+        /**
+         * Rank from the loudest frame in [KEYWORD_LEVEL_WINDOW_MS] used as the keyword's level.
+         * Taking the 5th loudest 32 ms frame (~160 ms of speech energy) ignores single-frame pops
+         * and stays inside the spoken word even when most of the 1.2 s window is trailing noise.
+         */
+        const val KEYWORD_LEVEL_TOP_RANK = 5
 
         /**
          * Lowest adaptive threshold, ~-50 dBFS. Over digital silence or a very quiet mic the floor
@@ -118,11 +126,12 @@ class NudgeStopDecider(
         const val MAX_KEYWORD_SPEECH_MS = 750L
 
         /**
-         * Latest speech frame allowed to anchor the keyword walk-back. If no speech was seen
-         * within this lag before the hit (for instance a very quiet keyword), fall back to
-         * [FALLBACK_KEYWORD_MS] before the hit rather than cutting into an earlier word.
+         * Latest speech frame allowed to anchor the keyword walk-back. Covers the bundled KWS
+         * model's real-world lag (up to ~760 ms after the word ends); if no speech was seen
+         * within this lag before the hit, fall back to [FALLBACK_KEYWORD_MS] before the hit
+         * rather than cutting into an earlier word.
          */
-        const val MAX_KEYWORD_LAG_MS = 500L
+        const val MAX_KEYWORD_LAG_MS = 900L
 
         /** Keyword length cut from the end of speech when no pause precedes it. */
         const val FALLBACK_KEYWORD_MS = 500L
@@ -221,7 +230,7 @@ class NudgeStopDecider(
         }
         if (count == 0) return null
         scratch.sort(0, count)
-        return scratch[((count - 1) * KEYWORD_LEVEL_PERCENTILE).toInt()]
+        return scratch[(count - KEYWORD_LEVEL_TOP_RANK).coerceAtLeast(0)]
     }
 
     private fun toDb(rms: Float): Float =
