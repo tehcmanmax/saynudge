@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,10 +21,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -106,180 +110,187 @@ fun CaptureScreen(
     val palette = SaynudgeThemeDefaults.palette
     val headerSubtitle = captureHeaderSubtitle(isLockScreenMode)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
-            .padding(horizontal = 22.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top minimal status bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text(
-                    text = "Saynudge",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary
-                )
-                if (headerSubtitle != null) {
-                    Text(
-                        text = headerSubtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (settings.offlineMode) "Offline" else "Online",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (settings.offlineMode) palette.textPrimary else palette.textSecondary,
-                    fontWeight = if (settings.offlineMode) FontWeight.SemiBold else FontWeight.Normal
-                )
-                if (isLockScreenMode && onCloseLockScreen != null) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(onClick = onCloseLockScreen) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close capture screen",
-                            tint = palette.textSecondary
-                        )
-                    }
-                }
-            }
-        }
-
-        // Centerpiece: Real-time moving voice waveform & timer
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (isRecording) formatDuration(elapsedMs) else "00:00",
-                style = MaterialTheme.typography.headlineMedium,
-                color = if (isRecording) palette.accent else palette.textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(palette.surface)
-                    .border(
-                        width = 1.dp,
-                        color = if (isRecording) palette.accent.copy(alpha = 0.65f) else palette.border.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                LiveWaveformCanvas(
-                    amplitudes = amplitudes,
-                    currentLevel = currentLevel,
-                    isRecording = isRecording
-                )
-            }
-
-            if (!hasMicPermission) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Microphone access is required to record voice reminders.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(onClick = onRequestMicPermission) {
-                    Text("Grant Microphone Permission", color = palette.accent)
-                }
-            }
-        }
-
-        // Centered cross (×) button shown only while recording to finish & save immediately
-        AnimatedVisibility(
-            visible = isRecording,
-            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                scaleIn(initialScale = 0.82f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = FastOutSlowInEasing))
-        ) {
-            FinishRecordingCrossButton(onFinishRecording = onFinishRecording)
-        }
-
-        // Captured confirmation card (appears right after stopping via × or Vol+ & Vol-)
-        AnimatedVisibility(visible = lastCaptured != null && !isRecording) {
-            lastCaptured?.let { banner ->
-                CapturedConfirmationCard(
-                    banner = banner,
-                    isPlaying = playingReminderId == banner.reminder.id,
-                    onPlay = { onPlayReminder(banner.reminder) },
-                    onEdit = { onEditReminder(banner.reminder) },
-                    onShare = { onShareReminder(banner.reminder) },
-                    onMoveToBin = { onUndoToBin(banner.reminder.id) },
-                    onDismiss = onDismissBanner,
-                    onRedo = onRedoRecording,
-                    onDeleteForever = onDeleteForever?.let { delete -> { delete(banner.reminder.id) } }
-                )
-            }
-        }
-
-        // On-screen mic start button + Volume Up + Volume Down indicator
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = if (isLockScreenMode) 18.dp else 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 22.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            VolumeTriggerStatusIndicator(
-                isRecording = isRecording,
-                isProcessing = isProcessing,
-                onStartRecording = onStartRecording,
-                isImporting = isImporting,
-                isVoiceStopAvailable = isVoiceStopAvailable,
-                isSilenceStopEnabled = settings.autoStopOnSilence
-            )
-
-            val importState = importAudioButtonState(
-                isLockScreenMode = isLockScreenMode,
-                isRecording = isRecording,
-                isProcessing = isProcessing,
-                hasImportAction = onImportAudio != null
-            )
-            if (importState != ImportAudioButtonState.HIDDEN && onImportAudio != null) {
-                val enabled = importState == ImportAudioButtonState.ENABLED
-                val tint = if (enabled) palette.accent else palette.textSecondary.copy(alpha = 0.6f)
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(onClick = onImportAudio, enabled = enabled) {
-                    Icon(
-                        imageVector = Icons.Rounded.AudioFile,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+            // Top minimal status bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
                     Text(
-                        text = IMPORT_AUDIO_LABEL,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tint
+                        text = "Saynudge",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.textPrimary
+                    )
+                    if (headerSubtitle != null) {
+                        Text(
+                            text = headerSubtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (settings.offlineMode) "Offline" else "Online",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (settings.offlineMode) palette.textPrimary else palette.textSecondary,
+                        fontWeight = if (settings.offlineMode) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                    if (isLockScreenMode && onCloseLockScreen != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        IconButton(onClick = onCloseLockScreen) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close capture screen",
+                                tint = palette.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Centerpiece: Real-time moving voice waveform & timer
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (isRecording) formatDuration(elapsedMs) else "00:00",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = if (isRecording) palette.accent else palette.textSecondary
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(palette.surface)
+                        .border(
+                            width = 1.dp,
+                            color = if (isRecording) palette.accent.copy(alpha = 0.65f) else palette.border.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    LiveWaveformCanvas(
+                        amplitudes = amplitudes,
+                        currentLevel = currentLevel,
+                        isRecording = isRecording
+                    )
+                }
+
+                if (!hasMicPermission) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Microphone access is required to record voice reminders.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(onClick = onRequestMicPermission) {
+                        Text("Grant Microphone Permission", color = palette.accent)
+                    }
+                }
+            }
+
+            // Centered cross (×) button shown only while recording to finish & save immediately
+            AnimatedVisibility(
+                visible = isRecording,
+                enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.82f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                    scaleOut(targetScale = 0.85f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+            ) {
+                FinishRecordingCrossButton(onFinishRecording = onFinishRecording)
+            }
+
+            // Captured confirmation card (appears right after stopping via × or Vol+ & Vol-)
+            AnimatedVisibility(visible = lastCaptured != null && !isRecording) {
+                lastCaptured?.let { banner ->
+                    CapturedConfirmationCard(
+                        banner = banner,
+                        isPlaying = playingReminderId == banner.reminder.id,
+                        onPlay = { onPlayReminder(banner.reminder) },
+                        onEdit = { onEditReminder(banner.reminder) },
+                        onShare = { onShareReminder(banner.reminder) },
+                        onMoveToBin = { onUndoToBin(banner.reminder.id) },
+                        onDismiss = onDismissBanner,
+                        onRedo = onRedoRecording,
+                        onDeleteForever = onDeleteForever?.let { delete -> { delete(banner.reminder.id) } }
                     )
                 }
             }
 
-            if (!isVolumeShortcutEnabled && !isLockScreenMode) {
-                Spacer(modifier = Modifier.height(6.dp))
-                TextButton(onClick = onOpenVolumeShortcutSettings) {
-                    Text(
-                        text = "Enable Lock-Screen Vol+ & Vol− Shortcut in Accessibility",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.accent
-                    )
+            // On-screen mic start button + Volume Up + Volume Down indicator
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = if (isLockScreenMode) 18.dp else 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                VolumeTriggerStatusIndicator(
+                    isRecording = isRecording,
+                    isProcessing = isProcessing,
+                    onStartRecording = onStartRecording,
+                    isImporting = isImporting,
+                    isVoiceStopAvailable = isVoiceStopAvailable,
+                    isSilenceStopEnabled = settings.autoStopOnSilence
+                )
+
+                val importState = importAudioButtonState(
+                    isLockScreenMode = isLockScreenMode,
+                    isRecording = isRecording,
+                    isProcessing = isProcessing,
+                    hasImportAction = onImportAudio != null
+                )
+                if (importState != ImportAudioButtonState.HIDDEN && onImportAudio != null) {
+                    val enabled = importState == ImportAudioButtonState.ENABLED
+                    val tint = if (enabled) palette.accent else palette.textSecondary.copy(alpha = 0.6f)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(onClick = onImportAudio, enabled = enabled) {
+                        Icon(
+                            imageVector = Icons.Rounded.AudioFile,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = IMPORT_AUDIO_LABEL,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tint
+                        )
+                    }
+                }
+
+                if (!isVolumeShortcutEnabled && !isLockScreenMode) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(onClick = onOpenVolumeShortcutSettings) {
+                        Text(
+                            text = "Enable Lock-Screen Vol+ & Vol− Shortcut in Accessibility",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.accent
+                        )
+                    }
                 }
             }
         }
@@ -374,7 +385,10 @@ private fun CapturedConfirmationCard(
                             Text(text = CAPTURE_REDO_ACTION_LABEL, color = palette.accent)
                         }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(CAPTURE_DISMISS_BUTTON_SIZE)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Dismiss",
@@ -486,6 +500,7 @@ internal const val NOT_SCHEDULED_LABEL = "No date set"
 internal const val CAPTURED_AT_PREFIX = "Captured"
 
 internal const val CAPTURE_SHARE_ACTION_LABEL = "Share"
+internal val CAPTURE_DISMISS_BUTTON_SIZE = 40.dp
 private val CAPTURED_CARD_SHAPE = RoundedCornerShape(20.dp)
 
 /** Discards (archives) the just-saved take and starts recording it again. */
